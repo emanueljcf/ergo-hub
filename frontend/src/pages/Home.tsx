@@ -1,11 +1,5 @@
 import { useState } from 'react'
-import { useWallet } from '../hooks/useWallet.tsx'
-
-interface TickerStat {
-  label: string
-  value: string
-  change?: 'up' | 'down'
-}
+import { Flame, ArrowUpRight, ArrowDownRight } from 'lucide-react'
 
 interface TokenRow {
   rank: number
@@ -19,18 +13,34 @@ interface TokenRow {
   sparkline: string
 }
 
-const ticker: TickerStat[] = [
-  { label: 'ERG', value: '$0.212' },
-  { label: 'Market Cap', value: '$70.4M' },
-  { label: '24h Volume', value: '$118K' },
-  { label: 'Block Height', value: '1,412,988' },
-  { label: 'Hashrate', value: '14.2 TH/s' },
-  { label: 'Difficulty', value: '1.89 P' },
-  { label: 'Mempool', value: '6 tx' },
-  { label: 'Peers', value: '32 connected', change: 'up' },
-]
+interface MiniToken {
+  symbol: string
+  pair: string
+  color: string
+  price: string
+  change: number
+  sparkline: string
+}
 
 const tabs = ['Trending', 'Top Gainers', 'Top Losers', 'New'] as const
+
+const trending: MiniToken[] = [
+  { symbol: 'CMT', pair: 'CMT/ERG', color: '#8B5CF6', price: '$0.0842', change: 18.6, sparkline: '0,18 12,17 24,14 36,15 48,9 60,7 70,4' },
+  { symbol: 'SU', pair: 'SigUSD/ERG', color: '#3B82F6', price: '$1.001', change: 0.1, sparkline: '0,14 12,13 24,15 36,12 48,13 60,11 70,10' },
+  { symbol: 'RSN', pair: 'RSN/ERG', color: '#EC4899', price: '$0.318', change: 5.7, sparkline: '0,15 12,14 24,16 36,11 48,10 60,8 70,6' },
+]
+
+const gainers: MiniToken[] = [
+  { symbol: 'CMT', pair: 'CMT/ERG', color: '#8B5CF6', price: '$0.0842', change: 18.6, sparkline: '0,18 12,17 24,14 36,15 48,9 60,7 70,4' },
+  { symbol: 'THZ', pair: 'THZ/ERG', color: '#F97316', price: '$0.0091', change: 12.4, sparkline: '0,17 12,16 24,15 36,13 48,10 60,8 70,5' },
+  { symbol: 'RSN', pair: 'RSN/ERG', color: '#EC4899', price: '$0.318', change: 5.7, sparkline: '0,15 12,14 24,16 36,11 48,10 60,8 70,6' },
+]
+
+const losers: MiniToken[] = [
+  { symbol: 'EXLE', pair: 'EXLE/ERG', color: '#EAB308', price: '$0.441', change: -9.1, sparkline: '0,6 12,9 24,8 36,12 48,14 60,17 70,19' },
+  { symbol: 'PAI', pair: 'PAI/ERG', color: '#10B981', price: '$0.0117', change: -2.3, sparkline: '0,8 12,10 24,9 36,13 48,12 60,16 70,15' },
+  { symbol: 'NET', pair: 'NET/ERG', color: '#06B6D4', price: '$0.0034', change: -1.6, sparkline: '0,9 12,11 24,10 36,12 48,13 60,14 70,16' },
+]
 
 const tokens: TokenRow[] = [
   {
@@ -116,78 +126,67 @@ function TokenIcon({ symbol, color }: { symbol: string; color: string }) {
 
 function Sparkline({ points, up }: { points: string; up: boolean }) {
   return (
-    <svg width="70" height="24" viewBox="0 0 70 24">
-      <polyline
-        fill="none"
-        stroke={up ? '#3FB950' : '#F85149'}
-        strokeWidth="1.5"
-        points={points}
-      />
+    <svg width="60" height="22" viewBox="0 0 70 24" className="flex-none">
+      <polyline fill="none" stroke={up ? '#3FB950' : '#F85149'} strokeWidth="1.5" points={points} />
     </svg>
+  )
+}
+
+function MiniTokenPanel({
+  title,
+  icon: Icon,
+  items,
+}: {
+  title: string
+  icon: typeof Flame
+  items: MiniToken[]
+}) {
+  return (
+    <div className="bg-ergo-panel border border-ergo-border rounded-lg p-4 flex flex-col gap-3.5">
+      <div className="flex items-center gap-1.5 text-sm font-semibold">
+        <Icon size={14} className="text-ergo-orange" />
+        {title}
+      </div>
+      <div className="flex flex-col gap-3">
+        {items.map((item) => (
+          <div key={item.pair} className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <TokenIcon symbol={item.symbol} color={item.color} />
+              <div className="min-w-0">
+                <div className="font-semibold text-sm truncate">{item.symbol}</div>
+                <div className="text-ergo-muted text-xs font-mono truncate">{item.pair}</div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 flex-none">
+              <div className="text-right">
+                <div className="font-mono text-sm">{item.price}</div>
+                <ChangeChip value={item.change} />
+              </div>
+              <Sparkline points={item.sparkline} up={item.change >= 0} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
   )
 }
 
 export function Home() {
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>('Trending')
-  const wallet = useWallet()
 
   return (
-    <div>
-      <div className="bg-[#10151c] border-b border-ergo-border px-6 py-2.5 flex gap-8 overflow-x-auto text-sm">
-        {ticker.map((item) => (
-          <div key={item.label} className="flex items-baseline gap-1.5 whitespace-nowrap flex-none">
-            <span className="text-ergo-muted text-xs">{item.label}</span>
-            <span className={`font-mono font-semibold ${item.change === 'up' ? 'text-ergo-up' : ''}`}>
-              {item.value}
-            </span>
-          </div>
-        ))}
-      </div>
+    <div className="px-6 py-6">
+      <h1 className="text-xl font-bold tracking-tight">Today's Ergo Token Market</h1>
+      <p className="text-ergo-muted text-sm mt-1 mb-6">
+        $2.1M locked in ecosystem liquidity — up 1.4% since yesterday.
+      </p>
 
-      <div className="max-w-6xl mx-auto px-6 py-7 grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-6 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-[1fr_300px] gap-6 items-start">
         <div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 mb-6">
-            <div className="bg-ergo-panel border border-ergo-border rounded-lg p-4 flex flex-col gap-2">
-              <span className="text-ergo-muted text-xs uppercase tracking-wider">Top Gainer · 24h</span>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <TokenIcon symbol="CMT" color="#8B5CF6" />
-                  <div>
-                    <div className="font-semibold text-sm">Comet</div>
-                    <div className="text-ergo-muted text-xs font-mono">CMT/ERG</div>
-                  </div>
-                </div>
-                <ChangeChip value={18.6} />
-              </div>
-            </div>
-            <div className="bg-ergo-panel border border-ergo-border rounded-lg p-4 flex flex-col gap-2">
-              <span className="text-ergo-muted text-xs uppercase tracking-wider">Top Loser · 24h</span>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <TokenIcon symbol="EXL" color="#EAB308" />
-                  <div>
-                    <div className="font-semibold text-sm">EXLE</div>
-                    <div className="text-ergo-muted text-xs font-mono">EXLE/ERG</div>
-                  </div>
-                </div>
-                <ChangeChip value={-9.1} />
-              </div>
-            </div>
-            <div className="bg-ergo-panel border border-ergo-border rounded-lg p-4 flex flex-col gap-2">
-              <span className="text-ergo-muted text-xs uppercase tracking-wider">Most Traded · 24h</span>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <TokenIcon symbol="SU" color="#3B82F6" />
-                  <div>
-                    <div className="font-semibold text-sm">SigUSD</div>
-                    <div className="text-ergo-muted text-xs font-mono">SigUSD/ERG</div>
-                  </div>
-                </div>
-                <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded text-ergo-orange bg-ergo-orange/10">
-                  $41.2K
-                </span>
-              </div>
-            </div>
+            <MiniTokenPanel title="Trending" icon={Flame} items={trending} />
+            <MiniTokenPanel title="Top Gainers" icon={ArrowUpRight} items={gainers} />
+            <MiniTokenPanel title="Top Losers" icon={ArrowDownRight} items={losers} />
           </div>
 
           <section className="bg-ergo-panel border border-ergo-border rounded-lg">
@@ -261,21 +260,6 @@ export function Home() {
 
         <div className="flex flex-col gap-6">
           <section className="bg-ergo-panel border border-ergo-border rounded-lg p-4.5 flex flex-col gap-3">
-            <h3 className="font-semibold text-sm">Your Portfolio</h3>
-            <p className="text-ergo-muted text-sm leading-relaxed">
-              Connect Nautilus Wallet (EIP-12) or paste a public address to see balances, total value, and
-              history on a dedicated page.
-            </p>
-            <button
-              onClick={() => wallet.connect()}
-              disabled={wallet.status === 'connecting' || wallet.status === 'connected'}
-              className="border border-ergo-orange/35 bg-ergo-orange/10 text-ergo-orange text-sm font-semibold py-2 rounded-md disabled:opacity-60"
-            >
-              {wallet.status === 'connected' ? 'Wallet Connected' : 'Connect Wallet'}
-            </button>
-          </section>
-
-          <section className="bg-ergo-panel border border-ergo-border rounded-lg p-4.5 flex flex-col gap-3">
             <h3 className="font-semibold text-sm">Network Pulse</h3>
             <div className="flex items-center justify-between text-sm">
               <span className="text-ergo-muted">Node</span>
@@ -325,7 +309,7 @@ export function Home() {
         </div>
       </div>
 
-      <footer className="max-w-6xl mx-auto px-6 pb-10 text-ergo-muted text-xs">
+      <footer className="pt-8 text-ergo-muted text-xs">
         Illustrative numbers — not yet wired to the Explorer API or CoinGecko.
       </footer>
     </div>

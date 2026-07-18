@@ -6,9 +6,10 @@ export default {
       colors: {
         ergo: {
           orange: '#FF5722',
-          dark: '#0D1117',
-          panel: '#161B22',
-          border: '#30363D',
+          dark: '#000000',
+          panel: '#0D1117',
+          raised: '#161B22',
+          border: '#242A33',
           text: '#C9D1D9',
           muted: '#8B949E',
           up: '#3FB950',
