@@ -1,0 +1,18 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  @apply bg-ergo-dark text-ergo-text;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  @apply bg-ergo-dark;
+}
+::-webkit-scrollbar-thumb {
+  @apply bg-ergo-border rounded;
+}
