@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Flame, ArrowUpRight, ArrowDownRight } from 'lucide-react'
 import { ChangeChip } from '../components/ChangeChip.tsx'
+import ergoLogo from '../assets/ergo-logo.svg'
 
 interface TokenRow {
   rank: number
@@ -101,6 +102,14 @@ const tokens: TokenRow[] = [
   },
 ]
 
+const erg = {
+  price: '$0.212',
+  change24h: 2.1,
+  volume24h: '$118K',
+  holders: '312,406',
+  sparkline: '0,16 12,14 24,15 36,11 48,9 60,7 70,5',
+}
+
 function TokenIcon({ symbol, color }: { symbol: string; color: string }) {
   return (
     <span
@@ -112,9 +121,9 @@ function TokenIcon({ symbol, color }: { symbol: string; color: string }) {
   )
 }
 
-function Sparkline({ points, up }: { points: string; up: boolean }) {
+function Sparkline({ points, up, width = 60, height = 22 }: { points: string; up: boolean; width?: number; height?: number }) {
   return (
-    <svg width="60" height="22" viewBox="0 0 70 24" className="flex-none">
+    <svg width={width} height={height} viewBox="0 0 70 24" className="flex-none">
       <polyline fill="none" stroke={up ? '#3FB950' : '#F85149'} strokeWidth="1.5" points={points} />
     </svg>
   )
@@ -164,138 +173,112 @@ export function Home() {
 
   return (
     <div className="px-6 py-6">
-      <h1 className="text-xl font-bold tracking-tight">Today's Ergo Token Market</h1>
-      <p className="text-ergo-muted text-sm mt-1 mb-6">
-        $2.1M locked in ecosystem liquidity — up 1.4% since yesterday.
-      </p>
-
-      <div className="grid grid-cols-1 xl:grid-cols-[1fr_300px] gap-6 items-start">
-        <div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 mb-6">
-            <MiniTokenPanel title="Trending" icon={Flame} items={trending} />
-            <MiniTokenPanel title="Top Gainers" icon={ArrowUpRight} items={gainers} />
-            <MiniTokenPanel title="Top Losers" icon={ArrowDownRight} items={losers} />
-          </div>
-
-          <section className="bg-ergo-panel border border-ergo-border rounded-lg">
-            <div className="flex items-center justify-between px-4.5 py-3.5 border-b border-ergo-border">
-              <h2 className="font-semibold text-sm">Ecosystem Tokens</h2>
-              <span className="text-ergo-muted text-xs">62 tokens tracked</span>
-            </div>
-            <div className="flex gap-4 px-4.5 pt-2.5">
-              {tabs.map((tab) => (
-                <button
-                  key={tab}
-                  onClick={() => setActiveTab(tab)}
-                  className={`pb-2 text-sm font-semibold border-b-2 transition-colors ${
-                    activeTab === tab
-                      ? 'text-ergo-text border-ergo-orange'
-                      : 'text-ergo-muted border-transparent hover:text-ergo-text'
-                  }`}
-                >
-                  {tab}
-                </button>
-              ))}
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm min-w-[620px]">
-                <thead>
-                  <tr className="text-ergo-muted text-xs uppercase tracking-wide">
-                    <th className="text-left font-medium px-4.5 py-2.5 border-b border-ergo-border">#</th>
-                    <th className="text-left font-medium px-4.5 py-2.5 border-b border-ergo-border">Token</th>
-                    <th className="text-right font-medium px-4.5 py-2.5 border-b border-ergo-border">Price</th>
-                    <th className="text-right font-medium px-4.5 py-2.5 border-b border-ergo-border">24h</th>
-                    <th className="text-right font-medium px-4.5 py-2.5 border-b border-ergo-border">7d</th>
-                    <th className="text-right font-medium px-4.5 py-2.5 border-b border-ergo-border">24h Volume</th>
-                    <th className="text-right font-medium px-4.5 py-2.5 border-b border-ergo-border">Holders</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {tokens.map((t) => (
-                    <tr key={t.symbol} className="hover:bg-white/[0.025] cursor-pointer">
-                      <td className="text-ergo-muted font-mono px-4.5 py-2.5 border-b border-ergo-border">
-                        {t.rank}
-                      </td>
-                      <td className="px-4.5 py-2.5 border-b border-ergo-border">
-                        <div className="flex items-center gap-2">
-                          <TokenIcon symbol={t.symbol} color={t.color} />
-                          <div>
-                            <div className="font-semibold">{t.name}</div>
-                            <div className="text-ergo-muted text-xs font-mono">{t.symbol}</div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="text-right font-mono px-4.5 py-2.5 border-b border-ergo-border">{t.price}</td>
-                      <td className="text-right px-4.5 py-2.5 border-b border-ergo-border">
-                        <ChangeChip value={t.change24h} />
-                      </td>
-                      <td className="text-right px-4.5 py-2.5 border-b border-ergo-border">
-                        <Sparkline points={t.sparkline} up={t.change24h >= 0} />
-                      </td>
-                      <td className="text-right font-mono px-4.5 py-2.5 border-b border-ergo-border">
-                        {t.volume24h}
-                      </td>
-                      <td className="text-right font-mono px-4.5 py-2.5 border-b border-ergo-border">
-                        {t.holders}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </div>
-
-        <div className="flex flex-col gap-6">
-          <section className="bg-ergo-panel border border-ergo-border rounded-lg p-4.5 flex flex-col gap-3">
-            <h3 className="font-semibold text-sm">Network Pulse</h3>
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-ergo-muted">Node</span>
-              <span className="font-mono font-semibold text-ergo-up">syncing</span>
-            </div>
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-ergo-muted">Height</span>
-              <span className="font-mono font-semibold">1,412,988</span>
-            </div>
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-ergo-muted">Connected Peers</span>
-              <span className="font-mono font-semibold">32</span>
-            </div>
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-ergo-muted">Network Hashrate</span>
-              <span className="font-mono font-semibold">14.2 TH/s</span>
-            </div>
-          </section>
-
-          <section className="bg-ergo-panel border border-ergo-border rounded-lg p-4.5 flex flex-col gap-3">
-            <h3 className="font-semibold text-sm">New Tokens · 24h</h3>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <TokenIcon symbol="THZ" color="#F97316" />
-                <div>
-                  <div className="font-semibold text-sm">Terahertz</div>
-                  <div className="text-ergo-muted text-xs font-mono">minted 6h ago</div>
-                </div>
-              </div>
-              <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded text-ergo-orange bg-ergo-orange/10">
-                new
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <TokenIcon symbol="NET" color="#06B6D4" />
-                <div>
-                  <div className="font-semibold text-sm">Neta</div>
-                  <div className="text-ergo-muted text-xs font-mono">minted 19h ago</div>
-                </div>
-              </div>
-              <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded text-ergo-orange bg-ergo-orange/10">
-                new
-              </span>
-            </div>
-          </section>
-        </div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 mb-6">
+        <MiniTokenPanel title="Trending" icon={Flame} items={trending} />
+        <MiniTokenPanel title="Top Gainers" icon={ArrowUpRight} items={gainers} />
+        <MiniTokenPanel title="Top Losers" icon={ArrowDownRight} items={losers} />
       </div>
+
+      <section className="bg-ergo-panel border border-ergo-orange/30 rounded-lg p-4.5 mb-8 flex flex-wrap items-center gap-x-8 gap-y-3">
+        <div className="flex items-center gap-3 flex-none">
+          <span className="w-11 h-11 rounded-full bg-ergo-orange flex items-center justify-center p-2 flex-none">
+            <img src={ergoLogo} alt="Ergo" className="w-full h-full" />
+          </span>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="font-semibold">Ergo</span>
+              <span className="text-ergo-muted text-xs font-mono">ERG</span>
+              <span className="font-mono text-[0.65rem] font-bold px-1.5 py-0.5 rounded text-ergo-orange bg-ergo-orange/10 uppercase tracking-wide">
+                L1 Asset
+              </span>
+            </div>
+            <span className="text-ergo-muted text-xs">Ergo Layer-1 native currency</span>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-0.5">
+          <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">Price</span>
+          <span className="font-mono font-bold">{erg.price}</span>
+        </div>
+        <div className="flex flex-col gap-0.5">
+          <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">24h</span>
+          <ChangeChip value={erg.change24h} />
+        </div>
+        <div className="flex flex-col gap-0.5">
+          <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">7d</span>
+          <Sparkline points={erg.sparkline} up={erg.change24h >= 0} width={72} height={26} />
+        </div>
+        <div className="flex flex-col gap-0.5">
+          <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">24h Volume</span>
+          <span className="font-mono font-semibold">{erg.volume24h}</span>
+        </div>
+        <div className="flex flex-col gap-0.5">
+          <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">Holders</span>
+          <span className="font-mono font-semibold">{erg.holders}</span>
+        </div>
+      </section>
+
+      <section className="bg-ergo-panel border border-ergo-border rounded-lg">
+        <div className="flex items-center justify-between px-4.5 py-3.5 border-b border-ergo-border">
+          <h2 className="font-semibold text-sm">Native Assets</h2>
+          <span className="text-ergo-muted text-xs">62 tokens tracked</span>
+        </div>
+        <div className="flex gap-4 px-4.5 pt-2.5">
+          {tabs.map((tab) => (
+            <button
+              key={tab}
+              onClick={() => setActiveTab(tab)}
+              className={`pb-2 text-sm font-semibold border-b-2 transition-colors ${
+                activeTab === tab
+                  ? 'text-ergo-text border-ergo-orange'
+                  : 'text-ergo-muted border-transparent hover:text-ergo-text'
+              }`}
+            >
+              {tab}
+            </button>
+          ))}
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm min-w-[620px]">
+            <thead>
+              <tr className="text-ergo-muted text-xs uppercase tracking-wide">
+                <th className="text-left font-medium px-4.5 py-2.5 border-b border-ergo-border">#</th>
+                <th className="text-left font-medium px-4.5 py-2.5 border-b border-ergo-border">Token</th>
+                <th className="text-right font-medium px-4.5 py-2.5 border-b border-ergo-border">Price</th>
+                <th className="text-right font-medium px-4.5 py-2.5 border-b border-ergo-border">24h</th>
+                <th className="text-right font-medium px-4.5 py-2.5 border-b border-ergo-border">7d</th>
+                <th className="text-right font-medium px-4.5 py-2.5 border-b border-ergo-border">24h Volume</th>
+                <th className="text-right font-medium px-4.5 py-2.5 border-b border-ergo-border">Holders</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tokens.map((t) => (
+                <tr key={t.symbol} className="hover:bg-white/[0.025] cursor-pointer">
+                  <td className="text-ergo-muted font-mono px-4.5 py-2.5 border-b border-ergo-border">{t.rank}</td>
+                  <td className="px-4.5 py-2.5 border-b border-ergo-border">
+                    <div className="flex items-center gap-2">
+                      <TokenIcon symbol={t.symbol} color={t.color} />
+                      <div>
+                        <div className="font-semibold">{t.name}</div>
+                        <div className="text-ergo-muted text-xs font-mono">{t.symbol}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="text-right font-mono px-4.5 py-2.5 border-b border-ergo-border">{t.price}</td>
+                  <td className="text-right px-4.5 py-2.5 border-b border-ergo-border">
+                    <ChangeChip value={t.change24h} />
+                  </td>
+                  <td className="text-right px-4.5 py-2.5 border-b border-ergo-border">
+                    <Sparkline points={t.sparkline} up={t.change24h >= 0} />
+                  </td>
+                  <td className="text-right font-mono px-4.5 py-2.5 border-b border-ergo-border">{t.volume24h}</td>
+                  <td className="text-right font-mono px-4.5 py-2.5 border-b border-ergo-border">{t.holders}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       <footer className="pt-8 text-ergo-muted text-xs">
         Illustrative numbers — not yet wired to the Explorer API or CoinGecko.
