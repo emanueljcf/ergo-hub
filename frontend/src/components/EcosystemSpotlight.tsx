@@ -31,7 +31,7 @@ export function EcosystemSpotlight({ projects }: { projects: SpotlightProject[] 
   return (
     <section className="relative rounded-lg overflow-hidden border border-ergo-chrome/20 mb-6">
       <div
-        className="relative h-64 overflow-hidden cursor-pointer group"
+        className="relative h-[218px] overflow-hidden cursor-pointer group"
         onClick={() => window.open(project.url, '_blank', 'noopener,noreferrer')}
       >
         {project.image ? (
