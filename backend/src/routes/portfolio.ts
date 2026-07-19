@@ -1,10 +1,69 @@
 import type { FastifyInstance } from 'fastify'
 import { ExplorerClient } from '../ergo/explorerClient.js'
+import { getErgPriceUsd } from '../prices/coingecko.js'
 
 const explorer = new ExplorerClient()
+const NANOERG_PER_ERG = 1_000_000_000
+
+interface AggregatedToken {
+  tokenId: string
+  name: string
+  rawAmount: number
+  decimals: number
+}
 
 export async function portfolioRoutes(app: FastifyInstance) {
-  app.get<{ Params: { address: string } }>('/:address', async (req) => {
-    return explorer.getAddressBalance(req.params.address)
+  // :addresses accepts one address or several, comma-separated, so a whole
+  // wallet (primary + secondary addresses) can be aggregated in one call.
+  app.get<{ Params: { addresses: string } }>('/:addresses', async (req) => {
+    const addressList = [...new Set(req.params.addresses.split(',').map((a) => a.trim()).filter(Boolean))]
+
+    const [balances, ergPriceUsd] = await Promise.all([
+      Promise.all(addressList.map((addr) => explorer.getAddressBalance(addr))),
+      getErgPriceUsd().catch(() => null),
+    ])
+
+    const nanoErgs = balances.reduce((sum, b) => sum + b.nanoErgs, 0)
+    const ergAmount = nanoErgs / NANOERG_PER_ERG
+    const ergValueUsd = ergPriceUsd != null ? ergAmount * ergPriceUsd : null
+
+    const merged = new Map<string, AggregatedToken>()
+    for (const balance of balances) {
+      for (const t of balance.tokens ?? []) {
+        const existing = merged.get(t.tokenId)
+        if (existing) {
+          existing.rawAmount += t.amount
+        } else {
+          merged.set(t.tokenId, {
+            tokenId: t.tokenId,
+            name: t.name ?? 'Unknown Token',
+            rawAmount: t.amount,
+            decimals: t.decimals,
+          })
+        }
+      }
+    }
+
+    const tokens = Array.from(merged.values()).map((t) => ({
+      tokenId: t.tokenId,
+      name: t.name,
+      amount: t.rawAmount / 10 ** t.decimals,
+      decimals: t.decimals,
+      // Heuristic: EIP-004 NFTs are minted with 0 decimals and a supply of 1.
+      // decimals === 0 alone isn't enough — plenty of fungible meme tokens
+      // use 0 decimals too. Reading the issuance box registers (R7-R9) would
+      // be the precise way to do this but isn't wired up yet.
+      isNft: t.decimals === 0 && t.rawAmount === 1,
+    }))
+
+    return {
+      addresses: addressList,
+      ergAmount,
+      ergPriceUsd,
+      ergValueUsd,
+      totalValueUsd: ergValueUsd,
+      tokens: tokens.filter((t) => !t.isNft),
+      nfts: tokens.filter((t) => t.isNft),
+    }
   })
 }
