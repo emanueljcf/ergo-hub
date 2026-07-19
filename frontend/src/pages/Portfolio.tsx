@@ -40,7 +40,7 @@ function TokenAvatar({ name }: { name: string }) {
 
 function KpiTile({ label, value }: { label: string; value: string }) {
   return (
-    <div className="bg-ergo-panel border border-ergo-border rounded-lg p-4 flex flex-col gap-1">
+    <div className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-4 flex flex-col gap-1">
       <span className="text-ergo-muted text-xs uppercase tracking-wider">{label}</span>
       <span className="font-mono font-bold text-xl">{value}</span>
     </div>
@@ -132,7 +132,7 @@ export function Portfolio() {
             <KpiTile label="NFTs" value={String(data.nfts.length)} />
           </div>
 
-          <section className="bg-ergo-panel border border-ergo-border rounded-lg p-4.5 mb-6">
+          <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-4.5 mb-6">
             <h2 className="font-semibold text-sm mb-3">Wallet Summary</h2>
             <div className="flex items-center justify-between text-sm py-1.5">
               <div className="flex items-center gap-2">
@@ -149,7 +149,7 @@ export function Portfolio() {
             </p>
           </section>
 
-          <section className="bg-ergo-panel border border-ergo-border rounded-lg mb-6">
+          <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg mb-6">
             <div className="px-4.5 py-3.5 border-b border-ergo-border">
               <h2 className="font-semibold text-sm">Token Positions</h2>
             </div>
@@ -188,7 +188,7 @@ export function Portfolio() {
             )}
           </section>
 
-          <section className="bg-ergo-panel border border-ergo-border rounded-lg">
+          <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg">
             <div className="px-4.5 py-3.5 border-b border-ergo-border">
               <h2 className="font-semibold text-sm">NFTs & Collectibles</h2>
             </div>
