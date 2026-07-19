@@ -6,15 +6,17 @@ import { useWallet } from '../hooks/useWallet.tsx'
 import { useFavorites } from '../hooks/useFavorites.tsx'
 import ergoLogo from '../assets/ergo-logo.svg'
 import rosenImg from '../assets/spotlight/rosen.png'
-import lithosImg from '../assets/spotlight/lithos.png'
 import mewImg from '../assets/spotlight/mew.png'
+import useLogo from '../assets/spotlight/use-logo.jpg'
 
 const spotlightProjects: SpotlightProject[] = [
   {
     name: 'USE',
     tagline: 'Algorithmic stablecoin',
     url: 'https://docs.ergoplatform.com/eco/dexy/',
-    gradient: 'bg-gradient-to-br from-emerald-600 to-teal-900',
+    logo: useLogo,
+    gradient: 'bg-white',
+    light: true,
   },
   {
     name: 'Rosen Bridge',
@@ -28,23 +30,15 @@ const spotlightProjects: SpotlightProject[] = [
     name: 'Lithos Protocol',
     tagline: 'Decentralized mining pools',
     url: 'https://lithos.work',
-    image: lithosImg,
-    objectPosition: 'center 22%',
-    gradient: 'bg-gradient-to-br from-purple-700 to-cyan-900',
+    gradient: 'bg-gradient-to-br from-purple-700 via-fuchsia-800 to-cyan-800',
   },
   {
     name: 'Mew Finance',
     tagline: 'Playful DeFi on Ergo',
     url: 'https://mewfinance.com',
     image: mewImg,
-    objectPosition: '70% 45%',
+    objectPosition: 'center',
     gradient: 'bg-gradient-to-br from-fuchsia-700 to-indigo-900',
-  },
-  {
-    name: 'ErgoDEX',
-    tagline: 'Decentralized exchange',
-    url: 'https://ergodex.io',
-    gradient: 'bg-gradient-to-br from-cyan-700 to-blue-950',
   },
 ]
 
