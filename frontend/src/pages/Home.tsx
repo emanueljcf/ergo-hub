@@ -1,9 +1,52 @@
 import { useMemo, useState } from 'react'
-import { Flame, ArrowUpRight, ArrowDownRight, ChevronUp, ChevronDown, Star } from 'lucide-react'
+import { ChevronUp, ChevronDown, Star } from 'lucide-react'
 import { ChangeChip } from '../components/ChangeChip.tsx'
+import { EcosystemSpotlight, type SpotlightProject } from '../components/EcosystemSpotlight.tsx'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { useFavorites } from '../hooks/useFavorites.tsx'
 import ergoLogo from '../assets/ergo-logo.svg'
+import rosenImg from '../assets/spotlight/rosen.png'
+import lithosImg from '../assets/spotlight/lithos.png'
+import mewImg from '../assets/spotlight/mew.png'
+
+const spotlightProjects: SpotlightProject[] = [
+  {
+    name: 'USE',
+    tagline: 'Algorithmic stablecoin',
+    url: 'https://docs.ergoplatform.com/eco/dexy/',
+    gradient: 'bg-gradient-to-br from-emerald-600 to-teal-900',
+  },
+  {
+    name: 'Rosen Bridge',
+    tagline: 'Cross-chain asset bridge',
+    url: 'https://rosen.tech',
+    image: rosenImg,
+    objectPosition: 'center',
+    gradient: 'bg-gradient-to-br from-orange-600 to-rose-900',
+  },
+  {
+    name: 'Lithos Protocol',
+    tagline: 'Decentralized mining pools',
+    url: 'https://lithos.work',
+    image: lithosImg,
+    objectPosition: 'center 22%',
+    gradient: 'bg-gradient-to-br from-purple-700 to-cyan-900',
+  },
+  {
+    name: 'Mew Finance',
+    tagline: 'Playful DeFi on Ergo',
+    url: 'https://mewfinance.com',
+    image: mewImg,
+    objectPosition: '70% 45%',
+    gradient: 'bg-gradient-to-br from-fuchsia-700 to-indigo-900',
+  },
+  {
+    name: 'ErgoDEX',
+    tagline: 'Decentralized exchange',
+    url: 'https://ergodex.io',
+    gradient: 'bg-gradient-to-br from-cyan-700 to-blue-950',
+  },
+]
 
 interface PricePoint {
   changePct: number
@@ -27,15 +70,6 @@ interface TokenRow {
   volume24h: number
   marketCap: number
   holders: number
-}
-
-interface MiniToken {
-  symbol: string
-  pair: string
-  color: string
-  price: string
-  change: number
-  sparkline: string
 }
 
 const tabs = ['Trending', 'Top Gainers', 'Top Losers', 'New'] as const
@@ -64,24 +98,6 @@ function periods(h1: number, h24: number, d7: number, m1: number, seed: number):
     m1: { changePct: m1, sparkline: genSparkline(seed + 4, m1 >= 0) },
   }
 }
-
-const trending: MiniToken[] = [
-  { symbol: 'CMT', pair: 'CMT/ERG', color: '#8B5CF6', price: '$0.0842', change: 18.6, sparkline: '0,18 12,17 24,14 36,15 48,9 60,7 70,4' },
-  { symbol: 'SU', pair: 'SigUSD/ERG', color: '#3B82F6', price: '$1.001', change: 0.1, sparkline: '0,14 12,13 24,15 36,12 48,13 60,11 70,10' },
-  { symbol: 'RSN', pair: 'RSN/ERG', color: '#EC4899', price: '$0.318', change: 5.7, sparkline: '0,15 12,14 24,16 36,11 48,10 60,8 70,6' },
-]
-
-const gainers: MiniToken[] = [
-  { symbol: 'CMT', pair: 'CMT/ERG', color: '#8B5CF6', price: '$0.0842', change: 18.6, sparkline: '0,18 12,17 24,14 36,15 48,9 60,7 70,4' },
-  { symbol: 'THZ', pair: 'THZ/ERG', color: '#F97316', price: '$0.0091', change: 12.4, sparkline: '0,17 12,16 24,15 36,13 48,10 60,8 70,5' },
-  { symbol: 'RSN', pair: 'RSN/ERG', color: '#EC4899', price: '$0.318', change: 5.7, sparkline: '0,15 12,14 24,16 36,11 48,10 60,8 70,6' },
-]
-
-const losers: MiniToken[] = [
-  { symbol: 'EXLE', pair: 'EXLE/ERG', color: '#EAB308', price: '$0.441', change: -9.1, sparkline: '0,6 12,9 24,8 36,12 48,14 60,17 70,19' },
-  { symbol: 'PAI', pair: 'PAI/ERG', color: '#10B981', price: '$0.0117', change: -2.3, sparkline: '0,8 12,10 24,9 36,13 48,12 60,16 70,15' },
-  { symbol: 'NET', pair: 'NET/ERG', color: '#06B6D4', price: '$0.0034', change: -1.6, sparkline: '0,9 12,11 24,10 36,12 48,13 60,14 70,16' },
-]
 
 const tokens: TokenRow[] = [
   {
@@ -227,45 +243,6 @@ function PeriodCell({ point }: { point: PricePoint }) {
   )
 }
 
-function MiniTokenPanel({
-  title,
-  icon: Icon,
-  items,
-}: {
-  title: string
-  icon: typeof Flame
-  items: MiniToken[]
-}) {
-  return (
-    <div className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-4 flex flex-col gap-3.5">
-      <div className="flex items-center gap-1.5 text-sm font-semibold">
-        <Icon size={14} className="text-ergo-orange" />
-        {title}
-      </div>
-      <div className="flex flex-col gap-3">
-        {items.map((item) => (
-          <div key={item.pair} className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <TokenIcon symbol={item.symbol} color={item.color} />
-              <div className="min-w-0">
-                <div className="font-semibold text-sm truncate">{item.symbol}</div>
-                <div className="text-ergo-muted text-xs font-mono truncate">{item.pair}</div>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 flex-none">
-              <div className="text-right">
-                <div className="font-mono text-sm">{item.price}</div>
-                <ChangeChip value={item.change} />
-              </div>
-              <Sparkline points={item.sparkline} up={item.change >= 0} />
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
 type SortKey = 'price' | 'h1' | 'h24' | 'd7' | 'm1' | 'volume24h' | 'marketCap' | 'holders'
 
 function sortValue(t: TokenRow, key: SortKey): number {
@@ -338,11 +315,7 @@ export function Home() {
 
   return (
     <div className="px-6 py-6">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 mb-6">
-        <MiniTokenPanel title="Trending" icon={Flame} items={trending} />
-        <MiniTokenPanel title="Top Gainers" icon={ArrowUpRight} items={gainers} />
-        <MiniTokenPanel title="Top Losers" icon={ArrowDownRight} items={losers} />
-      </div>
+      <EcosystemSpotlight projects={spotlightProjects} />
 
       <section className="bg-ergo-panel border border-ergo-orange/30 rounded-lg py-4 mb-8 overflow-x-auto">
         <div className="flex items-center" style={{ minWidth: 900 }}>
@@ -399,25 +372,26 @@ export function Home() {
         </div>
       </section>
 
+      <div className="flex gap-2 px-1 mb-3">
+        {tabs.map((tab) => (
+          <button
+            key={tab}
+            onClick={() => setActiveTab(tab)}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+              activeTab === tab
+                ? 'text-ergo-orange border-ergo-orange/30 bg-ergo-orange/10'
+                : 'text-ergo-muted border-ergo-chrome/20 bg-ergo-raised hover:text-ergo-text'
+            }`}
+          >
+            {tab}
+          </button>
+        ))}
+      </div>
+
       <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg">
-        <div className="flex items-center justify-between px-7 py-3.5 border-b border-ergo-border">
+        <div className="flex items-center justify-between px-7 py-2.5 border-b border-ergo-border">
           <h2 className="font-semibold text-sm">Native Assets</h2>
           <span className="text-ergo-muted text-xs">62 tokens tracked</span>
-        </div>
-        <div className="flex gap-2 px-7 py-3">
-          {tabs.map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
-                activeTab === tab
-                  ? 'text-ergo-orange border-ergo-orange/30 bg-ergo-orange/10'
-                  : 'text-ergo-muted border-ergo-chrome/20 bg-ergo-raised hover:text-ergo-text'
-              }`}
-            >
-              {tab}
-            </button>
-          ))}
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm table-fixed" style={{ minWidth: 900 }}>
