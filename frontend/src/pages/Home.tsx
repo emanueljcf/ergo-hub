@@ -148,14 +148,16 @@ const erg = {
 }
 
 // Shared so the ERG spotlight bar's columns line up with the table below it.
+// Percentages (not px) so both stretch to fill the panel instead of hugging
+// the left edge and leaving dead space on wide screens.
 const COL = {
-  rank: 40,
-  token: 200,
-  price: 90,
-  period: 92,
-  volume: 100,
-  marketCap: 100,
-  holders: 90,
+  rank: '4%',
+  token: '24%',
+  price: '9%',
+  period: '9%',
+  volume: '9%',
+  marketCap: '9%',
+  holders: '9%',
 }
 
 function formatPrice(n: number): string {
@@ -189,9 +191,9 @@ function Sparkline({ points, up, width = 60, height = 22 }: { points: string; up
   )
 }
 
-function PeriodCell({ point, width }: { point: PricePoint; width: number }) {
+function PeriodCell({ point }: { point: PricePoint }) {
   return (
-    <div className="flex flex-col items-center gap-1" style={{ width }}>
+    <div className="flex flex-col items-center gap-1">
       <ChangeChip value={point.changePct} />
       <Sparkline points={point.sparkline} up={point.changePct >= 0} width={40} height={14} />
     </div>
@@ -264,7 +266,7 @@ function SortHeader({
 }: {
   label: string
   sortKey: SortKey
-  width: number
+  width: string
   activeKey: SortKey | null
   dir: 'asc' | 'desc'
   onSort: (key: SortKey) => void
@@ -316,8 +318,8 @@ export function Home() {
       </div>
 
       <section className="bg-ergo-panel border border-ergo-orange/30 rounded-lg py-4 mb-8 overflow-x-auto">
-        <div className="flex items-center gap-4" style={{ width: 'max-content', minWidth: '100%' }}>
-          <div className="flex items-center gap-3 pl-4.5" style={{ width: COL.rank + COL.token }}>
+        <div className="flex items-center" style={{ minWidth: 900 }}>
+          <div className="flex items-center gap-3 pl-4.5" style={{ width: `calc(${COL.rank} + ${COL.token})` }}>
             <span className="w-11 h-11 rounded-full bg-ergo-orange flex items-center justify-center p-2 flex-none">
               <img src={ergoLogo} alt="Ergo" className="w-full h-full" />
             </span>
@@ -338,19 +340,19 @@ export function Home() {
           </div>
           <div className="flex flex-col items-center gap-0.5" style={{ width: COL.period }}>
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">1h</span>
-            <PeriodCell point={erg.periods.h1} width={COL.period} />
+            <PeriodCell point={erg.periods.h1} />
           </div>
           <div className="flex flex-col items-center gap-0.5" style={{ width: COL.period }}>
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">24h</span>
-            <PeriodCell point={erg.periods.h24} width={COL.period} />
+            <PeriodCell point={erg.periods.h24} />
           </div>
           <div className="flex flex-col items-center gap-0.5" style={{ width: COL.period }}>
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">7d</span>
-            <PeriodCell point={erg.periods.d7} width={COL.period} />
+            <PeriodCell point={erg.periods.d7} />
           </div>
           <div className="flex flex-col items-center gap-0.5" style={{ width: COL.period }}>
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">1m</span>
-            <PeriodCell point={erg.periods.m1} width={COL.period} />
+            <PeriodCell point={erg.periods.m1} />
           </div>
           <div className="flex flex-col items-center gap-0.5" style={{ width: COL.volume }}>
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">24h Volume</span>
@@ -388,7 +390,7 @@ export function Home() {
           ))}
         </div>
         <div className="overflow-x-auto">
-          <table className="text-sm" style={{ width: 'max-content', minWidth: '100%' }}>
+          <table className="w-full text-sm table-fixed" style={{ minWidth: 900 }}>
             <thead>
               <tr className="text-ergo-muted text-xs uppercase tracking-wide">
                 <th className="text-left font-medium px-2 py-2.5 border-b border-ergo-border" style={{ width: COL.rank }}>
@@ -422,16 +424,16 @@ export function Home() {
                   </td>
                   <td className="text-center font-mono py-2.5 border-b border-ergo-border">{formatPrice(t.price)}</td>
                   <td className="py-2.5 border-b border-ergo-border">
-                    <PeriodCell point={t.periods.h1} width={COL.period} />
+                    <PeriodCell point={t.periods.h1} />
                   </td>
                   <td className="py-2.5 border-b border-ergo-border">
-                    <PeriodCell point={t.periods.h24} width={COL.period} />
+                    <PeriodCell point={t.periods.h24} />
                   </td>
                   <td className="py-2.5 border-b border-ergo-border">
-                    <PeriodCell point={t.periods.d7} width={COL.period} />
+                    <PeriodCell point={t.periods.d7} />
                   </td>
                   <td className="py-2.5 border-b border-ergo-border">
-                    <PeriodCell point={t.periods.m1} width={COL.period} />
+                    <PeriodCell point={t.periods.m1} />
                   </td>
                   <td className="text-center font-mono py-2.5 border-b border-ergo-border">
                     {formatCompactUsd(t.volume24h)}
