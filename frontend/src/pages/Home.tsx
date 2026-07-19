@@ -8,6 +8,7 @@ import ergoLogo from '../assets/ergo-logo.svg'
 import rosenImg from '../assets/spotlight/rosen.png'
 import mewImg from '../assets/spotlight/mew.png'
 import useLogo from '../assets/spotlight/use-logo.jpg'
+import lithosLogo from '../assets/spotlight/lithos-logo.jpg'
 
 const spotlightProjects: SpotlightProject[] = [
   {
@@ -30,6 +31,7 @@ const spotlightProjects: SpotlightProject[] = [
     name: 'Lithos Protocol',
     tagline: 'Decentralized mining pools',
     url: 'https://lithos.work',
+    logo: lithosLogo,
     gradient: 'bg-gradient-to-br from-purple-700 via-fuchsia-800 to-cyan-800',
   },
   {

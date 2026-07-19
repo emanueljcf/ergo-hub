@@ -18,11 +18,13 @@ export function EcosystemSpotlight({ projects }: { projects: SpotlightProject[] 
   const [index, setIndex] = useState(0)
 
   useEffect(() => {
+    // Depending on `index` means a manual dot click resets the countdown
+    // instead of the auto-advance potentially firing right after.
     const id = setInterval(() => {
       setIndex((i) => (i + 1) % projects.length)
     }, ROTATE_MS)
     return () => clearInterval(id)
-  }, [projects.length])
+  }, [index, projects.length])
 
   const project = projects[index]
 
@@ -61,7 +63,7 @@ export function EcosystemSpotlight({ projects }: { projects: SpotlightProject[] 
           </span>
 
           <div className="flex flex-col items-center gap-2">
-            {project.logo && <img src={project.logo} alt="" className="w-14 h-14 object-contain" />}
+            {project.logo && <img src={project.logo} alt="" className="w-[84px] h-[84px] object-contain" />}
             <div>
               <div className="text-xl font-bold drop-shadow">{project.name}</div>
               <div className={`text-sm ${project.light ? 'text-black/60' : 'text-white/80'}`}>{project.tagline}</div>
@@ -78,7 +80,7 @@ export function EcosystemSpotlight({ projects }: { projects: SpotlightProject[] 
                   e.stopPropagation()
                   setIndex(i)
                 }}
-                className={`w-1.5 h-1.5 rounded-full transition-colors ${
+                className={`w-[7px] h-[7px] rounded-full transition-colors ${
                   i === index
                     ? 'bg-ergo-orange'
                     : project.light
