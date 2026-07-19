@@ -3,6 +3,7 @@ import { NavLink } from 'react-router-dom'
 import { Wallet, Loader2, LayoutGrid, Coins, Briefcase, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { truncateAddress } from '../lib/wallet.ts'
+import { ChangeChip } from './ChangeChip.tsx'
 
 interface Props {
   children: React.ReactNode
@@ -15,9 +16,12 @@ const nav = [
 ]
 
 const topStats = [
-  { label: 'ERG Price', value: '$0.212', change: 'up' as const },
-  { label: '24h Volume', value: '$118K', change: 'up' as const },
-  { label: 'Active Peers', value: '32', change: undefined },
+  { label: 'ERG Price', value: '$0.212', changePct: 2.1 },
+  { label: '24h Volume', value: '$118K', changePct: 52.5 },
+  { label: 'Market Cap', value: '$70.4M', changePct: 1.8 },
+  { label: 'TVL', value: '$2.1M', changePct: -0.6 },
+  { label: 'Network Hashrate', value: '14.2 TH/s', changePct: 0.9 },
+  { label: 'Mempool Txs', value: '6', changePct: -12.3 },
 ]
 
 export function Layout({ children }: Props) {
@@ -87,13 +91,12 @@ export function Layout({ children }: Props) {
 
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="h-14 shrink-0 border-b border-ergo-border flex items-center justify-between gap-4 px-5">
-          <div className="flex items-center gap-5 overflow-x-auto">
+          <div className="flex items-center gap-4 overflow-x-auto">
             {topStats.map((s) => (
               <div key={s.label} className="flex items-baseline gap-1.5 whitespace-nowrap flex-none text-sm">
                 <span className="text-ergo-muted text-xs">{s.label}</span>
-                <span className={`font-mono font-semibold ${s.change === 'up' ? 'text-ergo-up' : ''}`}>
-                  {s.value}
-                </span>
+                <span className="font-mono font-semibold">{s.value}</span>
+                <ChangeChip value={s.changePct} />
               </div>
             ))}
           </div>

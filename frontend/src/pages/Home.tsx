@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Flame, ArrowUpRight, ArrowDownRight } from 'lucide-react'
+import { ChangeChip } from '../components/ChangeChip.tsx'
 
 interface TokenRow {
   rank: number
@@ -99,19 +100,6 @@ const tokens: TokenRow[] = [
     sparkline: '0,6 12,9 24,8 36,12 48,14 60,17 70,19',
   },
 ]
-
-function ChangeChip({ value }: { value: number }) {
-  const isUp = value >= 0
-  return (
-    <span
-      className={`font-mono text-xs font-bold px-1.5 py-0.5 rounded ${
-        isUp ? 'text-ergo-up bg-ergo-up/10' : 'text-ergo-down bg-ergo-down/10'
-      }`}
-    >
-      {isUp ? '▲' : '▼'} {Math.abs(value).toFixed(1)}%
-    </span>
-  )
-}
 
 function TokenIcon({ symbol, color }: { symbol: string; color: string }) {
   return (
