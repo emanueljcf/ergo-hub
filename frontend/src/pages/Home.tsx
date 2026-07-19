@@ -1,9 +1,13 @@
 import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { ChevronUp, ChevronDown, Star } from 'lucide-react'
 import { ChangeChip } from '../components/ChangeChip.tsx'
+import { TokenIcon } from '../components/TokenIcon.tsx'
+import { Sparkline } from '../components/Sparkline.tsx'
 import { EcosystemSpotlight, type SpotlightProject } from '../components/EcosystemSpotlight.tsx'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { useFavorites } from '../hooks/useFavorites.tsx'
+import { tokens, erg, formatPrice, formatCompactUsd, type TokenRow, type PricePoint } from '../lib/tokens.ts'
 import ergoLogo from '../assets/ergo-logo.svg'
 import rosenImg from '../assets/spotlight/rosen.png'
 import mewImg from '../assets/spotlight/mew.png'
@@ -44,122 +48,7 @@ const spotlightProjects: SpotlightProject[] = [
   },
 ]
 
-interface PricePoint {
-  changePct: number
-  sparkline: string
-}
-
-interface Periods {
-  h1: PricePoint
-  h24: PricePoint
-  d7: PricePoint
-  m1: PricePoint
-}
-
-interface TokenRow {
-  rank: number
-  symbol: string
-  name: string
-  color: string
-  price: number
-  periods: Periods
-  volume24h: number
-  marketCap: number
-  holders: number
-}
-
 const tabs = ['Trending', 'Top Gainers', 'Top Losers', 'New'] as const
-
-// Deterministic pseudo-random walk so mock sparklines look distinct without
-// hand-authoring dozens of point strings.
-function genSparkline(seed: number, up: boolean): string {
-  let x = seed * 7919 + 13
-  let y = up ? 19 : 5
-  const points: string[] = []
-  for (let i = 0; i <= 7; i++) {
-    x = (x * 9301 + 49297) % 233280
-    const step = (x / 233280) * 3
-    y += up ? -step : step
-    y = Math.max(2, Math.min(22, y))
-    points.push(`${i * 10},${y.toFixed(1)}`)
-  }
-  return points.join(' ')
-}
-
-function periods(h1: number, h24: number, d7: number, m1: number, seed: number): Periods {
-  return {
-    h1: { changePct: h1, sparkline: genSparkline(seed + 1, h1 >= 0) },
-    h24: { changePct: h24, sparkline: genSparkline(seed + 2, h24 >= 0) },
-    d7: { changePct: d7, sparkline: genSparkline(seed + 3, d7 >= 0) },
-    m1: { changePct: m1, sparkline: genSparkline(seed + 4, m1 >= 0) },
-  }
-}
-
-const tokens: TokenRow[] = [
-  {
-    rank: 1,
-    symbol: 'SigUSD',
-    name: 'SigUSD',
-    color: '#3B82F6',
-    price: 1.001,
-    periods: periods(0.02, 0.1, -0.05, 0.3, 10),
-    volume24h: 41240,
-    marketCap: 9_600_000,
-    holders: 3812,
-  },
-  {
-    rank: 2,
-    symbol: 'CMT',
-    name: 'Comet',
-    color: '#8B5CF6',
-    price: 0.0842,
-    periods: periods(1.4, 18.6, 34.2, 58.9, 20),
-    volume24h: 9640,
-    marketCap: 1_200_000,
-    holders: 1204,
-  },
-  {
-    rank: 3,
-    symbol: 'PAI',
-    name: 'Paideia',
-    color: '#10B981',
-    price: 0.0117,
-    periods: periods(-0.3, -2.3, -8.1, -15.4, 30),
-    volume24h: 3980,
-    marketCap: 780_000,
-    holders: 2117,
-  },
-  {
-    rank: 4,
-    symbol: 'RSN',
-    name: 'Rosen Bridge',
-    color: '#EC4899',
-    price: 0.318,
-    periods: periods(0.6, 5.7, 11.2, 22.8, 40),
-    volume24h: 2310,
-    marketCap: 3_100_000,
-    holders: 896,
-  },
-  {
-    rank: 5,
-    symbol: 'EXLE',
-    name: 'EXLE',
-    color: '#EAB308',
-    price: 0.441,
-    periods: periods(-1.1, -9.1, -14.6, -19.2, 50),
-    volume24h: 1870,
-    marketCap: 2_400_000,
-    holders: 512,
-  },
-]
-
-const erg = {
-  price: 0.212,
-  periods: periods(0.3, 2.1, 6.4, 11.8, 0),
-  volume24h: 118_000,
-  marketCap: 70_400_000,
-  holders: 312_406,
-}
 
 // Shared so the ERG spotlight bar's columns line up with the table below it.
 // Percentages (not px) so both stretch to fill the panel instead of hugging
@@ -173,18 +62,6 @@ const COL = {
   volume: '9%',
   marketCap: '9%',
   holders: '9%',
-}
-
-function formatPrice(n: number): string {
-  const decimals = n >= 1 ? 3 : n >= 0.1 ? 3 : n >= 0.01 ? 4 : 6
-  return `$${n.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`
-}
-
-function formatCompactUsd(n: number): string {
-  if (n >= 1_000_000_000) return `$${(n / 1_000_000_000).toFixed(1)}B`
-  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`
-  if (n >= 1_000) return `$${(n / 1_000).toFixed(1)}K`
-  return `$${n.toLocaleString('en-US')}`
 }
 
 function FavoriteStar({ tokenId, tokenName }: { tokenId: string; tokenName: string }) {
@@ -208,25 +85,6 @@ function FavoriteStar({ tokenId, tokenName }: { tokenId: string; tokenName: stri
     >
       <Star size={15} className={active ? 'text-ergo-orange' : ''} fill={active ? 'currentColor' : 'none'} />
     </button>
-  )
-}
-
-function TokenIcon({ symbol, color }: { symbol: string; color: string }) {
-  return (
-    <span
-      className="w-7 h-7 rounded-full flex items-center justify-center text-[0.62rem] font-bold text-ergo-dark flex-none"
-      style={{ background: color }}
-    >
-      {symbol.slice(0, 3).toUpperCase()}
-    </span>
-  )
-}
-
-function Sparkline({ points, up, width = 60, height = 22 }: { points: string; up: boolean; width?: number; height?: number }) {
-  return (
-    <svg width={width} height={height} viewBox="0 0 70 24" className="flex-none">
-      <polyline fill="none" stroke={up ? '#3FB950' : '#F85149'} strokeWidth="1.5" points={points} />
-    </svg>
   )
 }
 
@@ -290,6 +148,7 @@ function SortHeader({
 }
 
 export function Home() {
+  const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>('Trending')
   const [sortKey, setSortKey] = useState<SortKey | null>(null)
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
@@ -313,7 +172,10 @@ export function Home() {
     <div className="px-6 py-6">
       <EcosystemSpotlight projects={spotlightProjects} />
 
-      <section className="bg-ergo-panel border border-ergo-orange/30 rounded-lg py-4 mb-8 overflow-x-auto">
+      <section
+        className="bg-ergo-panel border border-ergo-orange/30 rounded-lg py-4 mb-8 overflow-x-auto cursor-pointer"
+        onClick={() => navigate('/tokens/ERG')}
+      >
         <div className="flex items-center" style={{ minWidth: 900 }}>
           <div
             className="flex items-center gap-3 pl-7"
@@ -412,7 +274,11 @@ export function Home() {
             </thead>
             <tbody>
               {sortedTokens.map((t) => (
-                <tr key={t.symbol} className="hover:bg-white/[0.025] cursor-pointer">
+                <tr
+                  key={t.symbol}
+                  className="hover:bg-white/[0.025] cursor-pointer"
+                  onClick={() => navigate(`/tokens/${t.symbol}`)}
+                >
                   <td className="py-2.5 border-b border-ergo-border">
                     <FavoriteStar tokenId={t.symbol} tokenName={t.name} />
                   </td>
