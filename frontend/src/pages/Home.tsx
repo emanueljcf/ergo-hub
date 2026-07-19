@@ -319,7 +319,7 @@ export function Home() {
 
       <section className="bg-ergo-panel border border-ergo-orange/30 rounded-lg py-4 mb-8 overflow-x-auto">
         <div className="flex items-center" style={{ minWidth: 900 }}>
-          <div className="flex items-center gap-3 pl-4.5" style={{ width: `calc(${COL.rank} + ${COL.token})` }}>
+          <div className="flex items-center gap-3 pl-7" style={{ width: `calc(${COL.rank} + ${COL.token})` }}>
             <span className="w-11 h-11 rounded-full bg-ergo-orange flex items-center justify-center p-2 flex-none">
               <img src={ergoLogo} alt="Ergo" className="w-full h-full" />
             </span>
