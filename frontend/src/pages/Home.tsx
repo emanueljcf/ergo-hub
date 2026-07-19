@@ -328,7 +328,7 @@ export function Home() {
                 <span className="font-semibold">Ergo</span>
                 <span className="text-ergo-muted text-xs font-mono">ERG</span>
               </div>
-              <span className="font-mono text-[0.6rem] font-bold px-1.5 py-0.5 rounded text-ergo-orange bg-ergo-orange/10 uppercase tracking-wide inline-block mt-0.5">
+              <span className="font-mono text-[0.7rem] font-bold px-2 py-1 rounded text-ergo-orange bg-ergo-orange/10 uppercase tracking-wide inline-block mt-1">
                 L1 Asset
               </span>
             </div>
