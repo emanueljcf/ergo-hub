@@ -370,19 +370,19 @@ export function Home() {
       </section>
 
       <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg">
-        <div className="flex items-center justify-between px-4.5 py-3.5 border-b border-ergo-border">
+        <div className="flex items-center justify-between px-7 py-3.5 border-b border-ergo-border">
           <h2 className="font-semibold text-sm">Native Assets</h2>
           <span className="text-ergo-muted text-xs">62 tokens tracked</span>
         </div>
-        <div className="flex gap-4 px-4.5 pt-2.5">
+        <div className="flex gap-2 px-4.5 py-3">
           {tabs.map((tab) => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
-              className={`pb-2 text-sm font-semibold border-b-2 transition-colors ${
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
                 activeTab === tab
-                  ? 'text-ergo-text border-ergo-orange'
-                  : 'text-ergo-muted border-transparent hover:text-ergo-text'
+                  ? 'text-ergo-orange border-ergo-orange/30 bg-ergo-orange/10'
+                  : 'text-ergo-muted border-ergo-chrome/20 bg-ergo-raised hover:text-ergo-text'
               }`}
             >
               {tab}
