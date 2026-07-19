@@ -374,7 +374,7 @@ export function Home() {
           <h2 className="font-semibold text-sm">Native Assets</h2>
           <span className="text-ergo-muted text-xs">62 tokens tracked</span>
         </div>
-        <div className="flex gap-2 px-4.5 py-3">
+        <div className="flex gap-2 px-7 py-3">
           {tabs.map((tab) => (
             <button
               key={tab}
