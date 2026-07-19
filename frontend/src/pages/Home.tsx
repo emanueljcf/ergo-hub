@@ -210,7 +210,7 @@ function MiniTokenPanel({
   items: MiniToken[]
 }) {
   return (
-    <div className="bg-ergo-panel border border-ergo-border rounded-lg p-4 flex flex-col gap-3.5">
+    <div className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-4 flex flex-col gap-3.5">
       <div className="flex items-center gap-1.5 text-sm font-semibold">
         <Icon size={14} className="text-ergo-orange" />
         {title}
@@ -369,7 +369,7 @@ export function Home() {
         </div>
       </section>
 
-      <section className="bg-ergo-panel border border-ergo-border rounded-lg">
+      <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg">
         <div className="flex items-center justify-between px-4.5 py-3.5 border-b border-ergo-border">
           <h2 className="font-semibold text-sm">Native Assets</h2>
           <span className="text-ergo-muted text-xs">62 tokens tracked</span>

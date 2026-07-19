@@ -7,9 +7,10 @@ export default {
         ergo: {
           orange: '#FF5722',
           dark: '#000000',
-          panel: '#0D1117',
+          panel: '#000000',
           raised: '#161B22',
           border: '#242A33',
+          chrome: '#C9D1D9',
           text: '#C9D1D9',
           muted: '#8B949E',
           up: '#3FB950',
