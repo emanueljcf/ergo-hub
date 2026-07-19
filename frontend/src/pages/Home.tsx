@@ -1,18 +1,30 @@
-import { useState } from 'react'
-import { Flame, ArrowUpRight, ArrowDownRight } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Flame, ArrowUpRight, ArrowDownRight, ChevronUp, ChevronDown } from 'lucide-react'
 import { ChangeChip } from '../components/ChangeChip.tsx'
 import ergoLogo from '../assets/ergo-logo.svg'
+
+interface PricePoint {
+  changePct: number
+  sparkline: string
+}
+
+interface Periods {
+  h1: PricePoint
+  h24: PricePoint
+  d7: PricePoint
+  m1: PricePoint
+}
 
 interface TokenRow {
   rank: number
   symbol: string
   name: string
   color: string
-  price: string
-  change24h: number
-  volume24h: string
-  holders: string
-  sparkline: string
+  price: number
+  periods: Periods
+  volume24h: number
+  marketCap: number
+  holders: number
 }
 
 interface MiniToken {
@@ -25,6 +37,31 @@ interface MiniToken {
 }
 
 const tabs = ['Trending', 'Top Gainers', 'Top Losers', 'New'] as const
+
+// Deterministic pseudo-random walk so mock sparklines look distinct without
+// hand-authoring dozens of point strings.
+function genSparkline(seed: number, up: boolean): string {
+  let x = seed * 7919 + 13
+  let y = up ? 19 : 5
+  const points: string[] = []
+  for (let i = 0; i <= 7; i++) {
+    x = (x * 9301 + 49297) % 233280
+    const step = (x / 233280) * 3
+    y += up ? -step : step
+    y = Math.max(2, Math.min(22, y))
+    points.push(`${i * 10},${y.toFixed(1)}`)
+  }
+  return points.join(' ')
+}
+
+function periods(h1: number, h24: number, d7: number, m1: number, seed: number): Periods {
+  return {
+    h1: { changePct: h1, sparkline: genSparkline(seed + 1, h1 >= 0) },
+    h24: { changePct: h24, sparkline: genSparkline(seed + 2, h24 >= 0) },
+    d7: { changePct: d7, sparkline: genSparkline(seed + 3, d7 >= 0) },
+    m1: { changePct: m1, sparkline: genSparkline(seed + 4, m1 >= 0) },
+  }
+}
 
 const trending: MiniToken[] = [
   { symbol: 'CMT', pair: 'CMT/ERG', color: '#8B5CF6', price: '$0.0842', change: 18.6, sparkline: '0,18 12,17 24,14 36,15 48,9 60,7 70,4' },
@@ -50,64 +87,87 @@ const tokens: TokenRow[] = [
     symbol: 'SigUSD',
     name: 'SigUSD',
     color: '#3B82F6',
-    price: '$1.001',
-    change24h: 0.1,
-    volume24h: '$41,240',
-    holders: '3,812',
-    sparkline: '0,14 12,13 24,15 36,12 48,13 60,11 70,10',
+    price: 1.001,
+    periods: periods(0.02, 0.1, -0.05, 0.3, 10),
+    volume24h: 41240,
+    marketCap: 9_600_000,
+    holders: 3812,
   },
   {
     rank: 2,
     symbol: 'CMT',
     name: 'Comet',
     color: '#8B5CF6',
-    price: '$0.0842',
-    change24h: 18.6,
-    volume24h: '$9,640',
-    holders: '1,204',
-    sparkline: '0,18 12,17 24,14 36,15 48,9 60,7 70,4',
+    price: 0.0842,
+    periods: periods(1.4, 18.6, 34.2, 58.9, 20),
+    volume24h: 9640,
+    marketCap: 1_200_000,
+    holders: 1204,
   },
   {
     rank: 3,
     symbol: 'PAI',
     name: 'Paideia',
     color: '#10B981',
-    price: '$0.0117',
-    change24h: -2.3,
-    volume24h: '$3,980',
-    holders: '2,117',
-    sparkline: '0,8 12,10 24,9 36,13 48,12 60,16 70,15',
+    price: 0.0117,
+    periods: periods(-0.3, -2.3, -8.1, -15.4, 30),
+    volume24h: 3980,
+    marketCap: 780_000,
+    holders: 2117,
   },
   {
     rank: 4,
     symbol: 'RSN',
     name: 'Rosen Bridge',
     color: '#EC4899',
-    price: '$0.318',
-    change24h: 5.7,
-    volume24h: '$2,310',
-    holders: '896',
-    sparkline: '0,15 12,14 24,16 36,11 48,10 60,8 70,6',
+    price: 0.318,
+    periods: periods(0.6, 5.7, 11.2, 22.8, 40),
+    volume24h: 2310,
+    marketCap: 3_100_000,
+    holders: 896,
   },
   {
     rank: 5,
     symbol: 'EXLE',
     name: 'EXLE',
     color: '#EAB308',
-    price: '$0.441',
-    change24h: -9.1,
-    volume24h: '$1,870',
-    holders: '512',
-    sparkline: '0,6 12,9 24,8 36,12 48,14 60,17 70,19',
+    price: 0.441,
+    periods: periods(-1.1, -9.1, -14.6, -19.2, 50),
+    volume24h: 1870,
+    marketCap: 2_400_000,
+    holders: 512,
   },
 ]
 
 const erg = {
-  price: '$0.212',
-  change24h: 2.1,
-  volume24h: '$118K',
-  holders: '312,406',
-  sparkline: '0,16 12,14 24,15 36,11 48,9 60,7 70,5',
+  price: 0.212,
+  periods: periods(0.3, 2.1, 6.4, 11.8, 0),
+  volume24h: 118_000,
+  marketCap: 70_400_000,
+  holders: 312_406,
+}
+
+// Shared so the ERG spotlight bar's columns line up with the table below it.
+const COL = {
+  rank: 40,
+  token: 200,
+  price: 90,
+  period: 92,
+  volume: 100,
+  marketCap: 100,
+  holders: 90,
+}
+
+function formatPrice(n: number): string {
+  const decimals = n >= 1 ? 3 : n >= 0.1 ? 3 : n >= 0.01 ? 4 : 6
+  return `$${n.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`
+}
+
+function formatCompactUsd(n: number): string {
+  if (n >= 1_000_000_000) return `$${(n / 1_000_000_000).toFixed(1)}B`
+  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`
+  if (n >= 1_000) return `$${(n / 1_000).toFixed(1)}K`
+  return `$${n.toLocaleString('en-US')}`
 }
 
 function TokenIcon({ symbol, color }: { symbol: string; color: string }) {
@@ -126,6 +186,15 @@ function Sparkline({ points, up, width = 60, height = 22 }: { points: string; up
     <svg width={width} height={height} viewBox="0 0 70 24" className="flex-none">
       <polyline fill="none" stroke={up ? '#3FB950' : '#F85149'} strokeWidth="1.5" points={points} />
     </svg>
+  )
+}
+
+function PeriodCell({ point, width }: { point: PricePoint; width: number }) {
+  return (
+    <div className="flex flex-col items-center gap-1" style={{ width }}>
+      <ChangeChip value={point.changePct} />
+      <Sparkline points={point.sparkline} up={point.changePct >= 0} width={40} height={14} />
+    </div>
   )
 }
 
@@ -168,8 +237,75 @@ function MiniTokenPanel({
   )
 }
 
+type SortKey = 'price' | 'h1' | 'h24' | 'd7' | 'm1' | 'volume24h' | 'marketCap' | 'holders'
+
+function sortValue(t: TokenRow, key: SortKey): number {
+  switch (key) {
+    case 'price':
+      return t.price
+    case 'volume24h':
+      return t.volume24h
+    case 'marketCap':
+      return t.marketCap
+    case 'holders':
+      return t.holders
+    default:
+      return t.periods[key].changePct
+  }
+}
+
+function SortHeader({
+  label,
+  sortKey,
+  width,
+  activeKey,
+  dir,
+  onSort,
+}: {
+  label: string
+  sortKey: SortKey
+  width: number
+  activeKey: SortKey | null
+  dir: 'asc' | 'desc'
+  onSort: (key: SortKey) => void
+}) {
+  const active = activeKey === sortKey
+  return (
+    <th className="py-2.5 border-b border-ergo-border" style={{ width }}>
+      <button
+        type="button"
+        onClick={() => onSort(sortKey)}
+        className="w-full flex items-center justify-center gap-1 text-ergo-muted text-xs uppercase tracking-wide hover:text-ergo-text transition-colors"
+      >
+        {label}
+        <span className="flex flex-col -space-y-1.5">
+          <ChevronUp size={10} className={active && dir === 'asc' ? 'text-ergo-orange' : 'text-ergo-border'} />
+          <ChevronDown size={10} className={active && dir === 'desc' ? 'text-ergo-orange' : 'text-ergo-border'} />
+        </span>
+      </button>
+    </th>
+  )
+}
+
 export function Home() {
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>('Trending')
+  const [sortKey, setSortKey] = useState<SortKey | null>(null)
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
+
+  const handleSort = (key: SortKey) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
+    } else {
+      setSortKey(key)
+      setSortDir('desc')
+    }
+  }
+
+  const sortedTokens = useMemo(() => {
+    if (!sortKey) return tokens
+    const sign = sortDir === 'asc' ? 1 : -1
+    return [...tokens].sort((a, b) => (sortValue(a, sortKey) - sortValue(b, sortKey)) * sign)
+  }, [sortKey, sortDir])
 
   return (
     <div className="px-6 py-6">
@@ -179,42 +315,55 @@ export function Home() {
         <MiniTokenPanel title="Top Losers" icon={ArrowDownRight} items={losers} />
       </div>
 
-      <section className="bg-ergo-panel border border-ergo-orange/30 rounded-lg p-4.5 mb-8 flex flex-wrap items-center gap-x-8 gap-y-3">
-        <div className="flex items-center gap-3 flex-none">
-          <span className="w-11 h-11 rounded-full bg-ergo-orange flex items-center justify-center p-2 flex-none">
-            <img src={ergoLogo} alt="Ergo" className="w-full h-full" />
-          </span>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-semibold">Ergo</span>
-              <span className="text-ergo-muted text-xs font-mono">ERG</span>
-              <span className="font-mono text-[0.65rem] font-bold px-1.5 py-0.5 rounded text-ergo-orange bg-ergo-orange/10 uppercase tracking-wide">
+      <section className="bg-ergo-panel border border-ergo-orange/30 rounded-lg py-4 mb-8 overflow-x-auto">
+        <div className="flex items-center gap-4" style={{ width: 'max-content', minWidth: '100%' }}>
+          <div className="flex items-center gap-3 pl-4.5" style={{ width: COL.rank + COL.token }}>
+            <span className="w-11 h-11 rounded-full bg-ergo-orange flex items-center justify-center p-2 flex-none">
+              <img src={ergoLogo} alt="Ergo" className="w-full h-full" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold">Ergo</span>
+                <span className="text-ergo-muted text-xs font-mono">ERG</span>
+              </div>
+              <span className="font-mono text-[0.6rem] font-bold px-1.5 py-0.5 rounded text-ergo-orange bg-ergo-orange/10 uppercase tracking-wide inline-block mt-0.5">
                 L1 Asset
               </span>
             </div>
-            <span className="text-ergo-muted text-xs">Ergo Layer-1 native currency</span>
           </div>
-        </div>
 
-        <div className="flex flex-col gap-0.5">
-          <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">Price</span>
-          <span className="font-mono font-bold">{erg.price}</span>
-        </div>
-        <div className="flex flex-col gap-0.5">
-          <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">24h</span>
-          <ChangeChip value={erg.change24h} />
-        </div>
-        <div className="flex flex-col gap-0.5">
-          <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">7d</span>
-          <Sparkline points={erg.sparkline} up={erg.change24h >= 0} width={72} height={26} />
-        </div>
-        <div className="flex flex-col gap-0.5">
-          <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">24h Volume</span>
-          <span className="font-mono font-semibold">{erg.volume24h}</span>
-        </div>
-        <div className="flex flex-col gap-0.5">
-          <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">Holders</span>
-          <span className="font-mono font-semibold">{erg.holders}</span>
+          <div className="flex flex-col items-center gap-0.5" style={{ width: COL.price }}>
+            <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">Price</span>
+            <span className="font-mono font-bold">{formatPrice(erg.price)}</span>
+          </div>
+          <div className="flex flex-col items-center gap-0.5" style={{ width: COL.period }}>
+            <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">1h</span>
+            <PeriodCell point={erg.periods.h1} width={COL.period} />
+          </div>
+          <div className="flex flex-col items-center gap-0.5" style={{ width: COL.period }}>
+            <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">24h</span>
+            <PeriodCell point={erg.periods.h24} width={COL.period} />
+          </div>
+          <div className="flex flex-col items-center gap-0.5" style={{ width: COL.period }}>
+            <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">7d</span>
+            <PeriodCell point={erg.periods.d7} width={COL.period} />
+          </div>
+          <div className="flex flex-col items-center gap-0.5" style={{ width: COL.period }}>
+            <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">1m</span>
+            <PeriodCell point={erg.periods.m1} width={COL.period} />
+          </div>
+          <div className="flex flex-col items-center gap-0.5" style={{ width: COL.volume }}>
+            <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">24h Volume</span>
+            <span className="font-mono font-semibold">{formatCompactUsd(erg.volume24h)}</span>
+          </div>
+          <div className="flex flex-col items-center gap-0.5" style={{ width: COL.marketCap }}>
+            <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">Market Cap</span>
+            <span className="font-mono font-semibold">{formatCompactUsd(erg.marketCap)}</span>
+          </div>
+          <div className="flex flex-col items-center gap-0.5 pr-4.5" style={{ width: COL.holders }}>
+            <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">Holders</span>
+            <span className="font-mono font-semibold">{erg.holders.toLocaleString('en-US')}</span>
+          </div>
         </div>
       </section>
 
@@ -239,40 +388,60 @@ export function Home() {
           ))}
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm min-w-[620px]">
+          <table className="text-sm" style={{ width: 'max-content', minWidth: '100%' }}>
             <thead>
               <tr className="text-ergo-muted text-xs uppercase tracking-wide">
-                <th className="text-left font-medium px-4.5 py-2.5 border-b border-ergo-border">#</th>
-                <th className="text-left font-medium px-4.5 py-2.5 border-b border-ergo-border">Token</th>
-                <th className="text-right font-medium px-4.5 py-2.5 border-b border-ergo-border">Price</th>
-                <th className="text-right font-medium px-4.5 py-2.5 border-b border-ergo-border">24h</th>
-                <th className="text-right font-medium px-4.5 py-2.5 border-b border-ergo-border">7d</th>
-                <th className="text-right font-medium px-4.5 py-2.5 border-b border-ergo-border">24h Volume</th>
-                <th className="text-right font-medium px-4.5 py-2.5 border-b border-ergo-border">Holders</th>
+                <th className="text-left font-medium px-2 py-2.5 border-b border-ergo-border" style={{ width: COL.rank }}>
+                  #
+                </th>
+                <th className="text-left font-medium pl-2.5 pr-4 py-2.5 border-b border-ergo-border" style={{ width: COL.token }}>
+                  Token
+                </th>
+                <SortHeader label="Price" sortKey="price" width={COL.price} activeKey={sortKey} dir={sortDir} onSort={handleSort} />
+                <SortHeader label="1h" sortKey="h1" width={COL.period} activeKey={sortKey} dir={sortDir} onSort={handleSort} />
+                <SortHeader label="24h" sortKey="h24" width={COL.period} activeKey={sortKey} dir={sortDir} onSort={handleSort} />
+                <SortHeader label="7d" sortKey="d7" width={COL.period} activeKey={sortKey} dir={sortDir} onSort={handleSort} />
+                <SortHeader label="1m" sortKey="m1" width={COL.period} activeKey={sortKey} dir={sortDir} onSort={handleSort} />
+                <SortHeader label="24h Volume" sortKey="volume24h" width={COL.volume} activeKey={sortKey} dir={sortDir} onSort={handleSort} />
+                <SortHeader label="Market Cap" sortKey="marketCap" width={COL.marketCap} activeKey={sortKey} dir={sortDir} onSort={handleSort} />
+                <SortHeader label="Holders" sortKey="holders" width={COL.holders} activeKey={sortKey} dir={sortDir} onSort={handleSort} />
               </tr>
             </thead>
             <tbody>
-              {tokens.map((t) => (
+              {sortedTokens.map((t) => (
                 <tr key={t.symbol} className="hover:bg-white/[0.025] cursor-pointer">
-                  <td className="text-ergo-muted font-mono px-4.5 py-2.5 border-b border-ergo-border">{t.rank}</td>
-                  <td className="px-4.5 py-2.5 border-b border-ergo-border">
+                  <td className="text-ergo-muted font-mono px-2 py-2.5 border-b border-ergo-border">{t.rank}</td>
+                  <td className="pl-2.5 pr-4 py-2.5 border-b border-ergo-border">
                     <div className="flex items-center gap-2">
                       <TokenIcon symbol={t.symbol} color={t.color} />
-                      <div>
-                        <div className="font-semibold">{t.name}</div>
-                        <div className="text-ergo-muted text-xs font-mono">{t.symbol}</div>
+                      <div className="min-w-0">
+                        <div className="font-semibold truncate">{t.name}</div>
+                        <div className="text-ergo-muted text-xs font-mono truncate">{t.symbol}</div>
                       </div>
                     </div>
                   </td>
-                  <td className="text-right font-mono px-4.5 py-2.5 border-b border-ergo-border">{t.price}</td>
-                  <td className="text-right px-4.5 py-2.5 border-b border-ergo-border">
-                    <ChangeChip value={t.change24h} />
+                  <td className="text-center font-mono py-2.5 border-b border-ergo-border">{formatPrice(t.price)}</td>
+                  <td className="py-2.5 border-b border-ergo-border">
+                    <PeriodCell point={t.periods.h1} width={COL.period} />
                   </td>
-                  <td className="text-right px-4.5 py-2.5 border-b border-ergo-border">
-                    <Sparkline points={t.sparkline} up={t.change24h >= 0} />
+                  <td className="py-2.5 border-b border-ergo-border">
+                    <PeriodCell point={t.periods.h24} width={COL.period} />
                   </td>
-                  <td className="text-right font-mono px-4.5 py-2.5 border-b border-ergo-border">{t.volume24h}</td>
-                  <td className="text-right font-mono px-4.5 py-2.5 border-b border-ergo-border">{t.holders}</td>
+                  <td className="py-2.5 border-b border-ergo-border">
+                    <PeriodCell point={t.periods.d7} width={COL.period} />
+                  </td>
+                  <td className="py-2.5 border-b border-ergo-border">
+                    <PeriodCell point={t.periods.m1} width={COL.period} />
+                  </td>
+                  <td className="text-center font-mono py-2.5 border-b border-ergo-border">
+                    {formatCompactUsd(t.volume24h)}
+                  </td>
+                  <td className="text-center font-mono py-2.5 border-b border-ergo-border">
+                    {formatCompactUsd(t.marketCap)}
+                  </td>
+                  <td className="text-center font-mono py-2.5 border-b border-ergo-border">
+                    {t.holders.toLocaleString('en-US')}
+                  </td>
                 </tr>
               ))}
             </tbody>
