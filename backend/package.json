@@ -9,10 +9,12 @@
   },
   "dependencies": {
     "@fastify/cors": "^9.0.1",
+    "better-sqlite3": "^12.11.1",
     "fastify": "^4.28.0",
     "node-fetch": "^3.3.2"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^20.14.0",
     "tsx": "^4.15.7",
     "typescript": "^5.4.5"

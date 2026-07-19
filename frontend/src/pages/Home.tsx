@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
-import { Flame, ArrowUpRight, ArrowDownRight, ChevronUp, ChevronDown } from 'lucide-react'
+import { Flame, ArrowUpRight, ArrowDownRight, ChevronUp, ChevronDown, Star } from 'lucide-react'
 import { ChangeChip } from '../components/ChangeChip.tsx'
+import { useWallet } from '../hooks/useWallet.tsx'
+import { useFavorites } from '../hooks/useFavorites.tsx'
 import ergoLogo from '../assets/ergo-logo.svg'
 
 interface PricePoint {
@@ -151,8 +153,9 @@ const erg = {
 // Percentages (not px) so both stretch to fill the panel instead of hugging
 // the left edge and leaving dead space on wide screens.
 const COL = {
+  star: '4%',
   rank: '4%',
-  token: '24%',
+  token: '20%',
   price: '9%',
   period: '9%',
   volume: '9%',
@@ -170,6 +173,30 @@ function formatCompactUsd(n: number): string {
   if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`
   if (n >= 1_000) return `$${(n / 1_000).toFixed(1)}K`
   return `$${n.toLocaleString('en-US')}`
+}
+
+function FavoriteStar({ tokenId, tokenName }: { tokenId: string; tokenName: string }) {
+  const wallet = useWallet()
+  const { isFavorite, toggleFavorite } = useFavorites()
+  const active = isFavorite(tokenId)
+
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation()
+        if (wallet.status === 'connected') {
+          toggleFavorite(tokenId, tokenName)
+        } else {
+          wallet.connect()
+        }
+      }}
+      title={wallet.status === 'connected' ? 'Toggle favorite' : 'Connect wallet to save favorites'}
+      className="flex items-center justify-center w-full text-ergo-muted hover:text-ergo-orange transition-colors"
+    >
+      <Star size={15} className={active ? 'text-ergo-orange' : ''} fill={active ? 'currentColor' : 'none'} />
+    </button>
+  )
 }
 
 function TokenIcon({ symbol, color }: { symbol: string; color: string }) {
@@ -319,7 +346,10 @@ export function Home() {
 
       <section className="bg-ergo-panel border border-ergo-orange/30 rounded-lg py-4 mb-8 overflow-x-auto">
         <div className="flex items-center" style={{ minWidth: 900 }}>
-          <div className="flex items-center gap-3 pl-7" style={{ width: `calc(${COL.rank} + ${COL.token})` }}>
+          <div
+            className="flex items-center gap-3 pl-7"
+            style={{ width: `calc(${COL.star} + ${COL.rank} + ${COL.token})` }}
+          >
             <span className="w-11 h-11 rounded-full bg-ergo-orange flex items-center justify-center p-2 flex-none">
               <img src={ergoLogo} alt="Ergo" className="w-full h-full" />
             </span>
@@ -393,6 +423,7 @@ export function Home() {
           <table className="w-full text-sm table-fixed" style={{ minWidth: 900 }}>
             <thead>
               <tr className="text-ergo-muted text-xs uppercase tracking-wide">
+                <th className="px-2 py-2.5 border-b border-ergo-border" style={{ width: COL.star }}></th>
                 <th className="text-left font-medium px-2 py-2.5 border-b border-ergo-border" style={{ width: COL.rank }}>
                   #
                 </th>
@@ -412,6 +443,9 @@ export function Home() {
             <tbody>
               {sortedTokens.map((t) => (
                 <tr key={t.symbol} className="hover:bg-white/[0.025] cursor-pointer">
+                  <td className="py-2.5 border-b border-ergo-border">
+                    <FavoriteStar tokenId={t.symbol} tokenName={t.name} />
+                  </td>
                   <td className="text-ergo-muted font-mono px-2 py-2.5 border-b border-ergo-border">{t.rank}</td>
                   <td className="pl-2.5 pr-4 py-2.5 border-b border-ergo-border">
                     <div className="flex items-center gap-2">
