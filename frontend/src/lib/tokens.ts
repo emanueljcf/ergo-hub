@@ -124,6 +124,18 @@ export function formatPrice(n: number): string {
   return `$${n.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`
 }
 
+export function formatErgPrice(n: number): string {
+  const decimals = n >= 1 ? 4 : n >= 0.01 ? 6 : 8
+  return `${n.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })} ERG`
+}
+
+export function formatCompactErg(n: number): string {
+  if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(1)}B ERG`
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M ERG`
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K ERG`
+  return `${n.toLocaleString('en-US')} ERG`
+}
+
 export function formatCompactUsd(n: number): string {
   if (n >= 1_000_000_000) return `$${(n / 1_000_000_000).toFixed(1)}B`
   if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`
@@ -140,7 +152,11 @@ export interface Candle {
 }
 
 // Deterministic mock OHLC history — replace with real Explorer/DEX data
-// once a price source is wired up.
+// once a price source is wired up. Generates the walk at an arbitrary scale
+// then rescales the whole series so the last candle's close lands exactly
+// on `basePrice` — otherwise a random walk drifts away from the real
+// current price shown in the header, and the chart looks disconnected
+// from the number right next to it.
 export function generateCandles(basePrice: number, seed: number, days = 90): Candle[] {
   let x = seed * 104729 + 7
   const next = () => {
@@ -148,8 +164,8 @@ export function generateCandles(basePrice: number, seed: number, days = 90): Can
     return x / 233280
   }
 
-  let price = basePrice * 0.7
-  const candles: Candle[] = []
+  let price = 1
+  const raw: Candle[] = []
   const now = new Date()
 
   for (let i = days; i >= 0; i--) {
@@ -158,18 +174,25 @@ export function generateCandles(basePrice: number, seed: number, days = 90): Can
 
     const open = price
     const drift = (next() - 0.47) * 0.05
-    price = Math.max(price * (1 + drift), basePrice * 0.05)
+    price = Math.max(price * (1 + drift), 0.05)
     const close = price
     const wick = Math.max(open, close) * (0.005 + next() * 0.015)
 
-    candles.push({
+    raw.push({
       time: date.toISOString().slice(0, 10),
-      open: Number(open.toFixed(6)),
-      high: Number((Math.max(open, close) + wick).toFixed(6)),
-      low: Number(Math.max(Math.min(open, close) - wick, 0.000001).toFixed(6)),
-      close: Number(close.toFixed(6)),
+      open,
+      high: Math.max(open, close) + wick,
+      low: Math.max(Math.min(open, close) - wick, 0.000001),
+      close,
     })
   }
 
-  return candles
+  const scale = basePrice / raw[raw.length - 1].close
+  return raw.map((c) => ({
+    time: c.time,
+    open: Number((c.open * scale).toFixed(8)),
+    high: Number((c.high * scale).toFixed(8)),
+    low: Number((c.low * scale).toFixed(8)),
+    close: Number((c.close * scale).toFixed(8)),
+  }))
 }

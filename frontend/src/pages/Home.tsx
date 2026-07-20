@@ -7,7 +7,18 @@ import { Sparkline } from '../components/Sparkline.tsx'
 import { EcosystemSpotlight, type SpotlightProject } from '../components/EcosystemSpotlight.tsx'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { useFavorites } from '../hooks/useFavorites.tsx'
-import { tokens, erg, formatPrice, formatCompactUsd, type TokenRow, type PricePoint } from '../lib/tokens.ts'
+import { usePrices } from '../hooks/usePrices.ts'
+import { CurrencyToggle, type Currency } from '../components/CurrencyToggle.tsx'
+import {
+  tokens,
+  erg,
+  formatPrice,
+  formatErgPrice,
+  formatCompactUsd,
+  formatCompactErg,
+  type TokenRow,
+  type PricePoint,
+} from '../lib/tokens.ts'
 import ergoLogo from '../assets/ergo-logo.svg'
 import rosenImg from '../assets/spotlight/rosen.png'
 import mewImg from '../assets/spotlight/mew.png'
@@ -149,9 +160,29 @@ function SortHeader({
 
 export function Home() {
   const navigate = useNavigate()
+  const prices = usePrices()
+  const [currency, setCurrency] = useState<Currency>('USD')
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>('Trending')
   const [sortKey, setSortKey] = useState<SortKey | null>(null)
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
+
+  const ergPrice = prices?.ergUsd ?? erg.price
+
+  const renderPrice = (symbol: string, mockPrice: number) => {
+    const real = prices?.tokens[symbol]
+    if (currency === 'ERG') {
+      return real ? formatErgPrice(real.priceErg) : '—'
+    }
+    return formatPrice(real?.priceUsd ?? mockPrice)
+  }
+
+  const renderVolume = (symbol: string, mockVolume: number) => {
+    const real = prices?.tokens[symbol]
+    if (currency === 'ERG') {
+      return real ? formatCompactErg(real.volumeErg) : '—'
+    }
+    return formatCompactUsd(real?.volumeUsd ?? mockVolume)
+  }
 
   const handleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -197,7 +228,7 @@ export function Home() {
 
           <div className="flex flex-col items-center gap-0.5" style={{ width: COL.price }}>
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">Price</span>
-            <span className="font-mono font-bold">{formatPrice(erg.price)}</span>
+            <span className="font-mono font-bold">{formatPrice(ergPrice)}</span>
           </div>
           <div className="flex flex-col items-center gap-0.5" style={{ width: COL.period }}>
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">1h</span>
@@ -249,7 +280,10 @@ export function Home() {
       <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg">
         <div className="flex items-center justify-between px-7 py-2.5 border-b border-ergo-border">
           <h2 className="font-semibold text-sm">Native Assets</h2>
-          <span className="text-ergo-muted text-xs">62 tokens tracked</span>
+          <div className="flex items-center gap-3">
+            <span className="text-ergo-muted text-xs">62 tokens tracked</span>
+            <CurrencyToggle value={currency} onChange={setCurrency} />
+          </div>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm table-fixed" style={{ minWidth: 900 }}>
@@ -292,7 +326,9 @@ export function Home() {
                       </div>
                     </div>
                   </td>
-                  <td className="text-center font-mono py-2.5 border-b border-ergo-border">{formatPrice(t.price)}</td>
+                  <td className="text-center font-mono py-2.5 border-b border-ergo-border">
+                    {renderPrice(t.symbol, t.price)}
+                  </td>
                   <td className="py-2.5 border-b border-ergo-border">
                     <PeriodCell point={t.periods.h1} />
                   </td>
@@ -306,7 +342,7 @@ export function Home() {
                     <PeriodCell point={t.periods.m1} />
                   </td>
                   <td className="text-center font-mono py-2.5 border-b border-ergo-border">
-                    {formatCompactUsd(t.volume24h)}
+                    {renderVolume(t.symbol, t.volume24h)}
                   </td>
                   <td className="text-center font-mono py-2.5 border-b border-ergo-border">
                     {formatCompactUsd(t.marketCap)}

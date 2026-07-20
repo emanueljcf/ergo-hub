@@ -1,12 +1,22 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { createChart, CandlestickSeries, ColorType, type IChartApi } from 'lightweight-charts'
 import { ArrowLeft, Star } from 'lucide-react'
-import { findToken, erg, formatPrice, formatCompactUsd, generateCandles } from '../lib/tokens.ts'
+import {
+  findToken,
+  erg,
+  formatPrice,
+  formatErgPrice,
+  formatCompactUsd,
+  formatCompactErg,
+  generateCandles,
+} from '../lib/tokens.ts'
 import { TokenIcon } from '../components/TokenIcon.tsx'
 import { ChangeChip } from '../components/ChangeChip.tsx'
+import { CurrencyToggle, type Currency } from '../components/CurrencyToggle.tsx'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { useFavorites } from '../hooks/useFavorites.tsx'
+import { usePrices } from '../hooks/usePrices.ts'
 import ergoLogo from '../assets/ergo-logo.svg'
 
 export function TokenDetail() {
@@ -14,6 +24,8 @@ export function TokenDetail() {
   const navigate = useNavigate()
   const wallet = useWallet()
   const { isFavorite, toggleFavorite } = useFavorites()
+  const prices = usePrices()
+  const [currency, setCurrency] = useState<Currency>('USD')
   const chartContainerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
 
@@ -44,6 +56,18 @@ export function TokenDetail() {
         }
       : null
 
+  const ergUsd = prices?.ergUsd ?? erg.price
+  const real = data ? prices?.tokens[data.symbol] : undefined
+
+  // Real price when Spectrum has a liquid pool for this token; otherwise
+  // fall back to the illustrative mock so the page still renders something.
+  const priceUsd = isErg ? ergUsd : (real?.priceUsd ?? data?.price ?? 0)
+  const priceErg = isErg ? 1 : (real?.priceErg ?? (data ? data.price / ergUsd : 0))
+  const volumeUsd = isErg ? data?.volume24h ?? 0 : (real?.volumeUsd ?? data?.volume24h ?? 0)
+  const volumeErg = isErg ? (data?.volume24h ?? 0) / ergUsd : (real?.volumeErg ?? (data ? data.volume24h / ergUsd : 0))
+
+  const chartAnchorPrice = currency === 'USD' ? priceUsd : priceErg
+
   useEffect(() => {
     if (!chartContainerRef.current || !data) return
     const container = chartContainerRef.current
@@ -69,7 +93,7 @@ export function TokenDetail() {
     })
 
     const seed = data.symbol.split('').reduce((sum, ch) => sum + ch.charCodeAt(0), 0)
-    series.setData(generateCandles(data.price, seed))
+    series.setData(generateCandles(chartAnchorPrice, seed))
     chart.timeScale().fitContent()
 
     const onResize = () => chart.applyOptions({ width: container.clientWidth })
@@ -79,7 +103,7 @@ export function TokenDetail() {
       chart.remove()
       chartRef.current = null
     }
-  }, [data?.symbol, data?.price])
+  }, [data?.symbol, chartAnchorPrice])
 
   if (!data) {
     return (
@@ -93,6 +117,8 @@ export function TokenDetail() {
   }
 
   const active = isFavorite(data.symbol)
+  const displayPrice = currency === 'USD' ? formatPrice(priceUsd) : formatErgPrice(priceErg)
+  const displayVolume = currency === 'USD' ? formatCompactUsd(volumeUsd) : formatCompactErg(volumeErg)
 
   return (
     <div className="px-6 py-6">
@@ -117,20 +143,23 @@ export function TokenDetail() {
               <h1 className="text-xl font-bold">{data.name}</h1>
               {!isErg && <span className="text-ergo-muted text-sm font-mono">{data.symbol}/ERG</span>}
             </div>
-            <span className="font-mono font-semibold text-ergo-orange">{formatPrice(data.price)}</span>
+            <span className="font-mono font-semibold text-ergo-orange">{displayPrice}</span>
           </div>
         </div>
 
-        <button
-          onClick={() => {
-            if (wallet.status === 'connected') toggleFavorite(data.symbol, data.name)
-            else wallet.connect()
-          }}
-          className="flex items-center gap-1.5 text-sm font-semibold px-3 py-2 rounded-md border border-ergo-chrome/20 hover:border-ergo-orange/40 transition-colors"
-        >
-          <Star size={14} className={active ? 'text-ergo-orange' : 'text-ergo-muted'} fill={active ? 'currentColor' : 'none'} />
-          {active ? 'Favorited' : 'Add to favorites'}
-        </button>
+        <div className="flex items-center gap-3">
+          {!isErg && <CurrencyToggle value={currency} onChange={setCurrency} />}
+          <button
+            onClick={() => {
+              if (wallet.status === 'connected') toggleFavorite(data.symbol, data.name)
+              else wallet.connect()
+            }}
+            className="flex items-center gap-1.5 text-sm font-semibold px-3 py-2 rounded-md border border-ergo-chrome/20 hover:border-ergo-orange/40 transition-colors"
+          >
+            <Star size={14} className={active ? 'text-ergo-orange' : 'text-ergo-muted'} fill={active ? 'currentColor' : 'none'} />
+            {active ? 'Favorited' : 'Add to favorites'}
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-6 items-start">
@@ -142,7 +171,7 @@ export function TokenDetail() {
           <h2 className="font-semibold text-sm mb-1">Token Info</h2>
           <div className="flex items-center justify-between text-sm">
             <span className="text-ergo-muted">Price</span>
-            <span className="font-mono font-semibold">{formatPrice(data.price)}</span>
+            <span className="font-mono font-semibold">{displayPrice}</span>
           </div>
           <div className="flex items-center justify-between text-sm">
             <span className="text-ergo-muted">1h</span>
@@ -163,7 +192,7 @@ export function TokenDetail() {
           <div className="h-px bg-ergo-border my-1" />
           <div className="flex items-center justify-between text-sm">
             <span className="text-ergo-muted">24h Volume</span>
-            <span className="font-mono font-semibold">{formatCompactUsd(data.volume24h)}</span>
+            <span className="font-mono font-semibold">{displayVolume}</span>
           </div>
           <div className="flex items-center justify-between text-sm">
             <span className="text-ergo-muted">Market Cap</span>
@@ -181,7 +210,9 @@ export function TokenDetail() {
       </section>
 
       <footer className="pt-6 text-ergo-muted text-xs">
-        Illustrative chart and numbers — not yet wired to the Explorer API or CoinGecko.
+        {real || isErg
+          ? 'Price and volume are live from Spectrum Finance + CoinGecko. Chart, market cap, and holders are still illustrative.'
+          : 'Illustrative chart and numbers — not yet wired to a live price source for this token.'}
       </footer>
     </div>
   )

@@ -3,6 +3,7 @@ import cors from '@fastify/cors'
 import { tokenRoutes } from './routes/tokens.js'
 import { portfolioRoutes } from './routes/portfolio.js'
 import { favoritesRoutes } from './routes/favorites.js'
+import { pricesRoutes } from './routes/prices.js'
 
 // Default find-my-way maxParamLength is 100 — too short for a comma-joined
 // list of Ergo addresses (~51 chars each) in the portfolio route.
@@ -12,6 +13,7 @@ await app.register(cors)
 await app.register(tokenRoutes, { prefix: '/api/tokens' })
 await app.register(portfolioRoutes, { prefix: '/api/portfolio' })
 await app.register(favoritesRoutes, { prefix: '/api/favorites' })
+await app.register(pricesRoutes, { prefix: '/api/prices' })
 
 const port = Number(process.env.PORT ?? 3002)
 
