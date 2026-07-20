@@ -25,6 +25,10 @@ export interface TokenRow {
   name: string
   color: string
   logo?: string
+  /** Crypto-lingo category chip (Stablecoin, Memecoin, DAO, …) shown next to the name. */
+  badge?: string
+  /** On-chain token id — the only trustworthy key; tickers aren't unique on a permissionless DEX. */
+  tokenId?: string
   price: number
   periods: Periods
   volume24h: number
@@ -64,6 +68,8 @@ export const tokens: TokenRow[] = [
     name: 'SigUSD',
     color: '#3B82F6',
     logo: sigUsdLogo,
+    badge: 'Stablecoin',
+    tokenId: '03faf2cb329f2e90d6d23b58d91bbb6c046aa143261cc21f52fbe2824bfcbf04',
     price: 1.001,
     periods: periods(0.02, 0.1, -0.05, 0.3, 10),
     volume24h: 41240,
@@ -76,6 +82,8 @@ export const tokens: TokenRow[] = [
     name: 'Comet',
     color: '#8B5CF6',
     logo: cmtLogo,
+    badge: 'Memecoin',
+    tokenId: '0cd8c9f416e5b1ca9f986a7f10a84191dfb85941619e49e53c0dc30ebf83324b',
     price: 0.0842,
     periods: periods(1.4, 18.6, 34.2, 58.9, 20),
     volume24h: 9640,
@@ -88,6 +96,8 @@ export const tokens: TokenRow[] = [
     name: 'Paideia',
     color: '#10B981',
     logo: paiLogo,
+    badge: 'DAO',
+    tokenId: '1fd6e032e8476c4aa54c18c1a308dce83940e8f4a28f576440513ed7326ad489',
     price: 0.0117,
     periods: periods(-0.3, -2.3, -8.1, -15.4, 30),
     volume24h: 3980,
@@ -100,6 +110,8 @@ export const tokens: TokenRow[] = [
     name: 'Rosen Bridge',
     color: '#EC4899',
     logo: rsnLogo,
+    badge: 'Bridge',
+    tokenId: '8b08cdd5449a9592a9e79711d7d79249d7a03c535d17efaee83e216e80a44c4b',
     price: 0.318,
     periods: periods(0.6, 5.7, 11.2, 22.8, 40),
     volume24h: 2310,
@@ -112,6 +124,8 @@ export const tokens: TokenRow[] = [
     name: 'EXLE',
     color: '#EAB308',
     logo: exleLogo,
+    badge: 'Lending',
+    tokenId: '007fd64d1ee54d78dd269c8930a38286caa28d3f29d27cadcb796418ab15c283',
     price: 0.441,
     periods: periods(-1.1, -9.1, -14.6, -19.2, 50),
     volume24h: 1870,
@@ -132,6 +146,20 @@ export const erg = {
 
 export function findToken(symbol: string): TokenRow | undefined {
   return tokens.find((t) => t.symbol.toLowerCase() === symbol.toLowerCase())
+}
+
+export function findTokenById(tokenId: string): TokenRow | undefined {
+  return tokens.find((t) => t.tokenId === tokenId)
+}
+
+const FALLBACK_COLORS = ['#3B82F6', '#8B5CF6', '#10B981', '#EC4899', '#EAB308', '#F97316', '#06B6D4', '#EF4444']
+
+// Stable per-symbol color for tokens we don't curate, so the fallback
+// initials-circle doesn't look identical for every unknown token.
+export function colorForSymbol(symbol: string): string {
+  let hash = 0
+  for (const ch of symbol) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0
+  return FALLBACK_COLORS[hash % FALLBACK_COLORS.length]
 }
 
 export function formatPrice(n: number): string {

@@ -5,11 +5,13 @@ import { ArrowLeft, Star } from 'lucide-react'
 import {
   findToken,
   erg,
+  colorForSymbol,
   formatPrice,
   formatErgPrice,
   formatCompactUsd,
   formatCompactErg,
   generateCandles,
+  type Periods,
 } from '../lib/tokens.ts'
 import { TokenIcon } from '../components/TokenIcon.tsx'
 import { ChangeChip } from '../components/ChangeChip.tsx'
@@ -31,6 +33,9 @@ export function TokenDetail() {
 
   const isErg = symbol.toUpperCase() === 'ERG'
   const token = isErg ? null : findToken(symbol)
+  // Untracked but real: any ERG-quoted token from Spectrum's full market
+  // list that we don't curate metadata for.
+  const listEntry = !isErg && !token ? prices?.list?.find((e) => e.symbol === symbol) : undefined
 
   const data = isErg
     ? {
@@ -39,10 +44,10 @@ export function TokenDetail() {
         color: '#FF5722',
         logo: undefined as string | undefined,
         price: erg.price,
-        periods: erg.periods,
+        periods: erg.periods as Periods | null,
         volume24h: erg.volume24h,
-        marketCap: erg.marketCap,
-        holders: erg.holders,
+        marketCap: erg.marketCap as number | null,
+        holders: erg.holders as number | null,
       }
     : token
       ? {
@@ -51,12 +56,24 @@ export function TokenDetail() {
           color: token.color,
           logo: token.logo,
           price: token.price,
-          periods: token.periods,
+          periods: token.periods as Periods | null,
           volume24h: token.volume24h,
-          marketCap: token.marketCap,
-          holders: token.holders,
+          marketCap: token.marketCap as number | null,
+          holders: token.holders as number | null,
         }
-      : null
+      : listEntry
+        ? {
+            symbol: listEntry.symbol,
+            name: listEntry.symbol,
+            color: colorForSymbol(listEntry.symbol),
+            logo: undefined as string | undefined,
+            price: listEntry.priceUsd ?? 0,
+            periods: null as Periods | null,
+            volume24h: listEntry.volumeUsd ?? 0,
+            marketCap: null as number | null,
+            holders: null as number | null,
+          }
+        : null
 
   const ergUsd = prices?.ergUsd ?? erg.price
   const real = data ? prices?.tokens[data.symbol] : undefined
@@ -175,22 +192,16 @@ export function TokenDetail() {
             <span className="text-ergo-muted">Price</span>
             <span className="font-mono font-semibold">{displayPrice}</span>
           </div>
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-ergo-muted">1h</span>
-            <ChangeChip value={data.periods.h1.changePct} />
-          </div>
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-ergo-muted">24h</span>
-            <ChangeChip value={data.periods.h24.changePct} />
-          </div>
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-ergo-muted">7d</span>
-            <ChangeChip value={data.periods.d7.changePct} />
-          </div>
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-ergo-muted">1m</span>
-            <ChangeChip value={data.periods.m1.changePct} />
-          </div>
+          {(['h1', 'h24', 'd7', 'm1'] as const).map((period) => (
+            <div key={period} className="flex items-center justify-between text-sm">
+              <span className="text-ergo-muted">{{ h1: '1h', h24: '24h', d7: '7d', m1: '1m' }[period]}</span>
+              {data.periods ? (
+                <ChangeChip value={data.periods[period].changePct} />
+              ) : (
+                <span className="font-mono text-ergo-muted">—</span>
+              )}
+            </div>
+          ))}
           <div className="h-px bg-ergo-border my-1" />
           <div className="flex items-center justify-between text-sm">
             <span className="text-ergo-muted">24h Volume</span>
@@ -198,11 +209,21 @@ export function TokenDetail() {
           </div>
           <div className="flex items-center justify-between text-sm">
             <span className="text-ergo-muted">Market Cap</span>
-            <span className="font-mono font-semibold">{formatCompactUsd(real?.marketCapUsd ?? data.marketCap)}</span>
+            <span className="font-mono font-semibold">
+              {(() => {
+                const v = real?.marketCapUsd ?? data.marketCap
+                return v != null ? formatCompactUsd(v) : '—'
+              })()}
+            </span>
           </div>
           <div className="flex items-center justify-between text-sm">
             <span className="text-ergo-muted">Holders</span>
-            <span className="font-mono font-semibold">{(real?.holders ?? data.holders).toLocaleString('en-US')}</span>
+            <span className="font-mono font-semibold">
+              {(() => {
+                const v = real?.holders ?? data.holders
+                return v != null ? v.toLocaleString('en-US') : '—'
+              })()}
+            </span>
           </div>
         </section>
       </div>
@@ -212,8 +233,8 @@ export function TokenDetail() {
       </section>
 
       <footer className="pt-6 text-ergo-muted text-xs">
-        {real || isErg
-          ? 'Price and volume are live from Spectrum Finance + CoinGecko. Chart, market cap, and holders are still illustrative.'
+        {real || isErg || listEntry
+          ? 'Price and volume are live from Spectrum Finance + CoinGecko. Chart history is still illustrative (anchored to the real current price).'
           : 'Illustrative chart and numbers — not yet wired to a live price source for this token.'}
       </footer>
     </div>

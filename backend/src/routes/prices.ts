@@ -1,14 +1,15 @@
 import type { FastifyInstance } from 'fastify'
 import { getErgPriceUsd } from '../prices/coingecko.js'
-import { getTokenPricesInErg } from '../prices/spectrum.js'
+import { getTokenPricesInErg, getAllErgMarkets, type ErgMarket } from '../prices/spectrum.js'
 import { getTokenStats, type TokenStats } from '../prices/tokenStats.js'
 
 export async function pricesRoutes(app: FastifyInstance) {
   app.get('/', async () => {
-    const [ergUsd, tokenPrices, stats] = await Promise.all([
+    const [ergUsd, tokenPrices, stats, allMarkets] = await Promise.all([
       getErgPriceUsd().catch(() => null),
       getTokenPricesInErg().catch(() => ({})),
       getTokenStats().catch(() => ({}) as Record<string, TokenStats>),
+      getAllErgMarkets().catch(() => [] as ErgMarket[]),
     ])
 
     const tokens: Record<
@@ -37,6 +38,15 @@ export async function pricesRoutes(app: FastifyInstance) {
       }
     }
 
-    return { ergUsd, tokens }
+    const list = allMarkets.map((m) => ({
+      tokenId: m.tokenId,
+      symbol: m.symbol,
+      priceErg: m.priceErg,
+      priceUsd: ergUsd != null ? m.priceErg * ergUsd : null,
+      volumeErg: m.volumeErg,
+      volumeUsd: ergUsd != null ? m.volumeErg * ergUsd : null,
+    }))
+
+    return { ergUsd, tokens, list }
   })
 }

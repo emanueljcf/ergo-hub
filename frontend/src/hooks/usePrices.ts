@@ -9,9 +9,19 @@ export interface TokenPrice {
   holders: number | null
 }
 
+export interface MarketListEntry {
+  tokenId: string
+  symbol: string
+  priceErg: number
+  priceUsd: number | null
+  volumeErg: number
+  volumeUsd: number | null
+}
+
 export interface PricesResponse {
   ergUsd: number | null
   tokens: Record<string, TokenPrice>
+  list: MarketListEntry[]
 }
 
 export function usePrices() {

@@ -3,6 +3,7 @@ const NANOERG_PER_ERG = 1_000_000_000
 
 interface SpectrumMarket {
   baseSymbol: string
+  quoteId: string
   quoteSymbol: string
   lastPrice: number
   baseVolume: { value: number }
@@ -57,4 +58,37 @@ export async function getTokenPricesInErg(): Promise<Record<string, TokenErgPric
   }
 
   return result
+}
+
+export interface ErgMarket {
+  tokenId: string
+  symbol: string
+  priceErg: number
+  volumeErg: number
+}
+
+// Every token with an ERG-quoted pool on Spectrum, deduped by token id
+// (several pools can trade the same token — keep the one with the most ERG
+// volume). Ticker symbols are NOT unique on a permissionless DEX, so token
+// id is the only trustworthy key here.
+export async function getAllErgMarkets(): Promise<ErgMarket[]> {
+  const markets = await getMarkets()
+  const byToken = new Map<string, SpectrumMarket>()
+
+  for (const m of markets) {
+    if (m.baseSymbol !== 'ERG' || m.lastPrice <= 0) continue
+    const existing = byToken.get(m.quoteId)
+    if (!existing || m.baseVolume.value > existing.baseVolume.value) {
+      byToken.set(m.quoteId, m)
+    }
+  }
+
+  return Array.from(byToken.values())
+    .map((m) => ({
+      tokenId: m.quoteId,
+      symbol: m.quoteSymbol.trim(),
+      priceErg: 1 / m.lastPrice,
+      volumeErg: m.baseVolume.value / NANOERG_PER_ERG,
+    }))
+    .sort((a, b) => b.volumeErg - a.volumeErg)
 }

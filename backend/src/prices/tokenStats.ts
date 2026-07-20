@@ -82,10 +82,12 @@ function startComputing(): Promise<Record<string, TokenStats>> {
 }
 
 export async function getTokenStats(): Promise<Record<string, TokenStats>> {
-  if (!cache) return startComputing()
-
-  if (Date.now() - cache.ts >= TTL_MS) startComputing()
-  return cache.data
+  // Never block a request on the multi-minute computation — even on a cold
+  // start (e.g. right after a dev-server restart wipes the cache), kick it
+  // off in the background and return empty; callers fall back to mock
+  // values until the first fill lands.
+  if (!cache || Date.now() - cache.ts >= TTL_MS) startComputing()
+  return cache?.data ?? {}
 }
 
 void getTokenStats().catch(() => {})
