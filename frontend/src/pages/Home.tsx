@@ -329,7 +329,7 @@ export function Home() {
                   <td className="text-ergo-muted font-mono px-2 py-2.5 border-b border-ergo-border">{t.rank}</td>
                   <td className="pl-2.5 pr-4 py-2.5 border-b border-ergo-border">
                     <div className="flex items-center gap-2">
-                      <TokenIcon symbol={t.symbol} color={t.color} />
+                      <TokenIcon symbol={t.symbol} color={t.color} logo={t.logo} />
                       <div className="min-w-0">
                         <div className="font-semibold truncate">{t.name}</div>
                         <div className="text-ergo-muted text-xs font-mono truncate">{t.symbol}</div>

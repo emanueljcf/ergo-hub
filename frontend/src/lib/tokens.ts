@@ -1,3 +1,12 @@
+// Real token logos from spectrum-finance/token-logos (the ecosystem's
+// de-facto icon registry, keyed by token id) — downloaded locally so we
+// don't hotlink GitHub on every page view.
+import sigUsdLogo from '../assets/tokens/SigUSD.svg'
+import cmtLogo from '../assets/tokens/CMT.svg'
+import paiLogo from '../assets/tokens/PAI.svg'
+import rsnLogo from '../assets/tokens/RSN.svg'
+import exleLogo from '../assets/tokens/EXLE.svg'
+
 export interface PricePoint {
   changePct: number
   sparkline: string
@@ -15,6 +24,7 @@ export interface TokenRow {
   symbol: string
   name: string
   color: string
+  logo?: string
   price: number
   periods: Periods
   volume24h: number
@@ -53,6 +63,7 @@ export const tokens: TokenRow[] = [
     symbol: 'SigUSD',
     name: 'SigUSD',
     color: '#3B82F6',
+    logo: sigUsdLogo,
     price: 1.001,
     periods: periods(0.02, 0.1, -0.05, 0.3, 10),
     volume24h: 41240,
@@ -64,6 +75,7 @@ export const tokens: TokenRow[] = [
     symbol: 'CMT',
     name: 'Comet',
     color: '#8B5CF6',
+    logo: cmtLogo,
     price: 0.0842,
     periods: periods(1.4, 18.6, 34.2, 58.9, 20),
     volume24h: 9640,
@@ -75,6 +87,7 @@ export const tokens: TokenRow[] = [
     symbol: 'PAI',
     name: 'Paideia',
     color: '#10B981',
+    logo: paiLogo,
     price: 0.0117,
     periods: periods(-0.3, -2.3, -8.1, -15.4, 30),
     volume24h: 3980,
@@ -86,6 +99,7 @@ export const tokens: TokenRow[] = [
     symbol: 'RSN',
     name: 'Rosen Bridge',
     color: '#EC4899',
+    logo: rsnLogo,
     price: 0.318,
     periods: periods(0.6, 5.7, 11.2, 22.8, 40),
     volume24h: 2310,
@@ -97,6 +111,7 @@ export const tokens: TokenRow[] = [
     symbol: 'EXLE',
     name: 'EXLE',
     color: '#EAB308',
+    logo: exleLogo,
     price: 0.441,
     periods: periods(-1.1, -9.1, -14.6, -19.2, 50),
     volume24h: 1870,

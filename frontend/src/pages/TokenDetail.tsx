@@ -37,6 +37,7 @@ export function TokenDetail() {
         symbol: 'ERG',
         name: 'Ergo',
         color: '#FF5722',
+        logo: undefined as string | undefined,
         price: erg.price,
         periods: erg.periods,
         volume24h: erg.volume24h,
@@ -48,6 +49,7 @@ export function TokenDetail() {
           symbol: token.symbol,
           name: token.name,
           color: token.color,
+          logo: token.logo,
           price: token.price,
           periods: token.periods,
           volume24h: token.volume24h,
@@ -136,7 +138,7 @@ export function TokenDetail() {
               <img src={ergoLogo} alt="Ergo" className="w-full h-full" />
             </span>
           ) : (
-            <TokenIcon symbol={data.symbol} color={data.color} size={44} />
+            <TokenIcon symbol={data.symbol} color={data.color} logo={data.logo} size={44} />
           )}
           <div>
             <div className="flex items-center gap-2">
