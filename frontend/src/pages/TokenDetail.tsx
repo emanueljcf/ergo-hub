@@ -196,11 +196,11 @@ export function TokenDetail() {
           </div>
           <div className="flex items-center justify-between text-sm">
             <span className="text-ergo-muted">Market Cap</span>
-            <span className="font-mono font-semibold">{formatCompactUsd(data.marketCap)}</span>
+            <span className="font-mono font-semibold">{formatCompactUsd(real?.marketCapUsd ?? data.marketCap)}</span>
           </div>
           <div className="flex items-center justify-between text-sm">
             <span className="text-ergo-muted">Holders</span>
-            <span className="font-mono font-semibold">{data.holders.toLocaleString('en-US')}</span>
+            <span className="font-mono font-semibold">{(real?.holders ?? data.holders).toLocaleString('en-US')}</span>
           </div>
         </section>
       </div>

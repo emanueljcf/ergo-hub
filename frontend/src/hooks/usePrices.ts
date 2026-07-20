@@ -5,6 +5,8 @@ export interface TokenPrice {
   priceUsd: number | null
   volumeErg: number
   volumeUsd: number | null
+  marketCapUsd: number | null
+  holders: number | null
 }
 
 export interface PricesResponse {

@@ -184,6 +184,16 @@ export function Home() {
     return formatCompactUsd(real?.volumeUsd ?? mockVolume)
   }
 
+  const renderMarketCap = (symbol: string, mockMarketCap: number) => {
+    const real = prices?.tokens[symbol]
+    return formatCompactUsd(real?.marketCapUsd ?? mockMarketCap)
+  }
+
+  const renderHolders = (symbol: string, mockHolders: number) => {
+    const real = prices?.tokens[symbol]
+    return (real?.holders ?? mockHolders).toLocaleString('en-US')
+  }
+
   const handleSort = (key: SortKey) => {
     if (sortKey === key) {
       setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
@@ -345,10 +355,10 @@ export function Home() {
                     {renderVolume(t.symbol, t.volume24h)}
                   </td>
                   <td className="text-center font-mono py-2.5 border-b border-ergo-border">
-                    {formatCompactUsd(t.marketCap)}
+                    {renderMarketCap(t.symbol, t.marketCap)}
                   </td>
                   <td className="text-center font-mono py-2.5 border-b border-ergo-border">
-                    {t.holders.toLocaleString('en-US')}
+                    {renderHolders(t.symbol, t.holders)}
                   </td>
                 </tr>
               ))}
