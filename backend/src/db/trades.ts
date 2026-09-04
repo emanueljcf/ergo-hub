@@ -21,19 +21,6 @@ const sinceStmt = db.prepare<{ tokenId: string; since: number }, TradeRow>(
    WHERE token_id = @tokenId AND timestamp >= @since ORDER BY timestamp ASC`,
 )
 
-// Closest trade at or before a target timestamp — used as the baseline for
-// period % change (e.g. "price 24h ago"). Real data or nothing: if no
-// trade exists before that point, there's no baseline and the caller
-// should show "—", not extrapolate.
-const priceBeforeStmt = db.prepare<{ tokenId: string; before: number }, { price_erg: number }>(
-  `SELECT price_erg FROM trades WHERE token_id = @tokenId AND timestamp <= @before
-   ORDER BY timestamp DESC LIMIT 1`,
-)
-
-const latestStmt = db.prepare<{ tokenId: string }, { price_erg: number; timestamp: number }>(
-  `SELECT price_erg, timestamp FROM trades WHERE token_id = @tokenId ORDER BY timestamp DESC LIMIT 1`,
-)
-
 export function recordTrades(tokenId: string, trades: SwapTrade[]): void {
   const insertMany = db.transaction((rows: SwapTrade[]) => {
     for (const t of rows) {
@@ -54,16 +41,6 @@ export function recordTrades(tokenId: string, trades: SwapTrade[]): void {
 
 export function getTradesSince(tokenId: string, sinceMs: number): TradeRow[] {
   return sinceStmt.all({ tokenId, since: sinceMs })
-}
-
-export function getLatestTrade(tokenId: string): { priceErg: number; timestamp: number } | null {
-  const row = latestStmt.get({ tokenId })
-  return row ? { priceErg: row.price_erg, timestamp: row.timestamp } : null
-}
-
-export function getPriceBefore(tokenId: string, beforeMs: number): number | null {
-  const row = priceBeforeStmt.get({ tokenId, before: beforeMs })
-  return row ? row.price_erg : null
 }
 
 const getBackfillOffsetStmt = db.prepare<{ tokenId: string }, { box_offset: number }>(
