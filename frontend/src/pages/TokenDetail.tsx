@@ -1,94 +1,89 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { createChart, CandlestickSeries, ColorType, type IChartApi } from 'lightweight-charts'
-import { ArrowLeft, Star } from 'lucide-react'
+import { ArrowLeft, ArrowDown, ExternalLink, Star } from 'lucide-react'
 import {
-  findToken,
-  erg,
+  findTokenById,
   colorForSymbol,
-  formatPrice,
   formatErgPrice,
-  formatCompactUsd,
   formatCompactErg,
-  generateCandles,
-  type Periods,
+  formatFiat,
+  formatCompactFiat,
 } from '../lib/tokens.ts'
 import { TokenIcon } from '../components/TokenIcon.tsx'
 import { ChangeChip } from '../components/ChangeChip.tsx'
 import { CurrencyToggle, type Currency } from '../components/CurrencyToggle.tsx'
+import { TransactionsFeed } from '../components/TransactionsFeed.tsx'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { useFavorites } from '../hooks/useFavorites.tsx'
 import { usePrices } from '../hooks/usePrices.ts'
+import { useTokenHistory } from '../hooks/useTokenHistory.ts'
+import { useCurrency } from '../hooks/useCurrency.tsx'
+import { truncateAddress } from '../lib/wallet.ts'
 import ergoLogo from '../assets/ergo-logo.svg'
 
 export function TokenDetail() {
-  const { symbol = '' } = useParams()
+  // Route is /tokens/:id, where id is a real tokenId or the literal "ERG"
+  // — never a display symbol. Ticker symbols aren't unique on a
+  // permissionless DEX (two different real tokens can share one), so a
+  // symbol can't safely identify which token a URL means; a bug review
+  // confirmed this was a real, live problem (routing by symbol could show
+  // one token's page under a URL a user clicked expecting a different
+  // one). tokenId is the only value guaranteed unique on-chain.
+  const { id = '' } = useParams()
   const navigate = useNavigate()
   const wallet = useWallet()
   const { isFavorite, toggleFavorite } = useFavorites()
   const prices = usePrices()
+  const { currency: fiatCurrency } = useCurrency()
+  const fx = prices?.fxPerUsd ?? null
   const [currency, setCurrency] = useState<Currency>('USD')
   const chartContainerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
 
-  const isErg = symbol.toUpperCase() === 'ERG'
-  const token = isErg ? null : findToken(symbol)
+  const isErg = id.toUpperCase() === 'ERG'
+  const token = isErg ? null : findTokenById(id)
   // Untracked but real: any ERG-quoted token from Spectrum's full market
   // list that we don't curate metadata for.
-  const listEntry = !isErg && !token ? prices?.list?.find((e) => e.symbol === symbol) : undefined
+  const listEntry = !isErg && !token ? prices?.list?.find((e) => e.tokenId === id) : undefined
 
+  // Identity only — no numbers here. Every number below comes straight
+  // from `prices` (or is left null/"—" when we don't have a real source).
   const data = isErg
-    ? {
-        symbol: 'ERG',
-        name: 'Ergo',
-        color: '#FF5722',
-        logo: undefined as string | undefined,
-        price: erg.price,
-        periods: erg.periods as Periods | null,
-        volume24h: erg.volume24h,
-        marketCap: erg.marketCap as number | null,
-        holders: erg.holders as number | null,
-      }
+    ? { symbol: 'ERG', name: 'Ergo', color: '#FF5722', logo: undefined as string | undefined, tokenId: undefined as string | undefined }
     : token
-      ? {
-          symbol: token.symbol,
-          name: token.name,
-          color: token.color,
-          logo: token.logo,
-          price: token.price,
-          periods: token.periods as Periods | null,
-          volume24h: token.volume24h,
-          marketCap: token.marketCap as number | null,
-          holders: token.holders as number | null,
-        }
+      ? { symbol: token.symbol, name: token.name, color: token.color, logo: token.logo, tokenId: token.tokenId as string | undefined }
       : listEntry
         ? {
             symbol: listEntry.symbol,
             name: listEntry.symbol,
             color: colorForSymbol(listEntry.symbol),
             logo: undefined as string | undefined,
-            price: listEntry.priceUsd ?? 0,
-            periods: null as Periods | null,
-            volume24h: listEntry.volumeUsd ?? 0,
-            marketCap: null as number | null,
-            holders: null as number | null,
+            tokenId: listEntry.tokenId as string | undefined,
           }
         : null
 
-  const ergUsd = prices?.ergUsd ?? erg.price
-  const real = data ? prices?.tokens[data.symbol] : undefined
+  // Matched by tokenId, the only reliable key (see route comment above).
+  const real = data?.tokenId ? Object.values(prices?.tokens ?? {}).find((t) => t.tokenId === data.tokenId) : undefined
+  const history = useTokenHistory(data?.tokenId)
+  const candles = history?.candles ?? []
 
-  // Real price when Spectrum has a liquid pool for this token; otherwise
-  // fall back to the illustrative mock so the page still renders something.
-  const priceUsd = isErg ? ergUsd : (real?.priceUsd ?? data?.price ?? 0)
-  const priceErg = isErg ? 1 : (real?.priceErg ?? (data ? data.price / ergUsd : 0))
-  const volumeUsd = isErg ? data?.volume24h ?? 0 : (real?.volumeUsd ?? data?.volume24h ?? 0)
-  const volumeErg = isErg ? (data?.volume24h ?? 0) / ergUsd : (real?.volumeErg ?? (data ? data.volume24h / ergUsd : 0))
-
-  const chartAnchorPrice = currency === 'USD' ? priceUsd : priceErg
+  const priceUsd = isErg ? (prices?.ergUsd ?? null) : (real?.priceUsd ?? listEntry?.priceUsd ?? null)
+  const priceErg = isErg ? 1 : (real?.priceErg ?? listEntry?.priceErg ?? null)
+  // Cumulative, unwindowed — Spectrum's API has no time-windowed volume
+  // (see usePrices.ts). Labeled "Total Volume" below, never "24h".
+  const volumeUsdTotal = isErg
+    ? (prices?.dexVolumeUsdTotal ?? null)
+    : (real?.volumeUsdTotal ?? listEntry?.volumeUsdTotal ?? null)
+  const volumeErgTotal = isErg ? null : (real?.volumeErgTotal ?? listEntry?.volumeErgTotal ?? null)
+  // Genuinely time-windowed, from our own trade ledger — only real for our
+  // tracked tokens (null for ERG and any untracked token).
+  const volume24hUsd = real?.volume24hUsd ?? null
+  const volume24hErg = real?.volume24hErg ?? null
+  const marketCapUsd = isErg ? (prices?.ergMarketData?.marketCapUsd ?? null) : (real?.marketCapUsd ?? null)
 
   useEffect(() => {
-    if (!chartContainerRef.current || !data) return
+    if (!chartContainerRef.current || candles.length === 0) return
     const container = chartContainerRef.current
 
     const chart = createChart(container, {
@@ -110,9 +105,7 @@ export function TokenDetail() {
       wickUpColor: '#3FB950',
       wickDownColor: '#F85149',
     })
-
-    const seed = data.symbol.split('').reduce((sum, ch) => sum + ch.charCodeAt(0), 0)
-    series.setData(generateCandles(chartAnchorPrice, seed))
+    series.setData(candles)
     chart.timeScale().fitContent()
 
     const onResize = () => chart.applyOptions({ width: container.clientWidth })
@@ -122,7 +115,7 @@ export function TokenDetail() {
       chart.remove()
       chartRef.current = null
     }
-  }, [data?.symbol, chartAnchorPrice])
+  }, [candles])
 
   if (!data) {
     return (
@@ -135,9 +128,36 @@ export function TokenDetail() {
     )
   }
 
-  const active = isFavorite(data.symbol)
-  const displayPrice = currency === 'USD' ? formatPrice(priceUsd) : formatErgPrice(priceErg)
-  const displayVolume = currency === 'USD' ? formatCompactUsd(volumeUsd) : formatCompactErg(volumeErg)
+  // Favorited by tokenId, not symbol (symbols aren't unique — see the
+  // route comment above) — ERG has no real on-chain tokenId, so it falls
+  // back to the literal 'ERG', which can never collide with a real
+  // tokenId (those are 64-char hex).
+  const favoriteKey = data.tokenId ?? data.symbol
+  const active = isFavorite(favoriteKey)
+  const displayPrice =
+    currency === 'USD'
+      ? priceUsd != null
+        ? formatFiat(priceUsd, fiatCurrency, fx)
+        : '—'
+      : priceErg != null
+        ? formatErgPrice(priceErg)
+        : '—'
+  const displayVolumeTotal =
+    currency === 'USD'
+      ? volumeUsdTotal != null
+        ? formatCompactFiat(volumeUsdTotal, fiatCurrency, fx)
+        : '—'
+      : volumeErgTotal != null
+        ? formatCompactErg(volumeErgTotal)
+        : '—'
+  const displayVolume24h =
+    currency === 'USD'
+      ? volume24hUsd != null
+        ? formatCompactFiat(volume24hUsd, fiatCurrency, fx)
+        : '—'
+      : volume24hErg != null
+        ? formatCompactErg(volume24hErg)
+        : '—'
 
   return (
     <div className="px-6 py-6">
@@ -167,10 +187,10 @@ export function TokenDetail() {
         </div>
 
         <div className="flex items-center gap-3">
-          {!isErg && <CurrencyToggle value={currency} onChange={setCurrency} />}
+          {!isErg && <CurrencyToggle value={currency} onChange={setCurrency} fiatLabel={fiatCurrency} />}
           <button
             onClick={() => {
-              if (wallet.status === 'connected') toggleFavorite(data.symbol, data.name)
+              if (wallet.status === 'connected') toggleFavorite(favoriteKey, data.name)
               else wallet.connect()
             }}
             className="flex items-center gap-1.5 text-sm font-semibold px-3 py-2 rounded-md border border-ergo-chrome/20 hover:border-ergo-orange/40 transition-colors"
@@ -183,59 +203,168 @@ export function TokenDetail() {
 
       <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-6 items-start">
         <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-4">
-          <div ref={chartContainerRef} className="w-full h-[420px]" />
+          {candles.length > 0 ? (
+            <>
+              <div ref={chartContainerRef} className="w-full h-[396px]" />
+              <p className="text-ergo-muted text-[0.65rem] text-center pt-1">
+                Priced in ERG — built from real trades, still filling in as more history accumulates.
+              </p>
+            </>
+          ) : (
+            <div className="h-[420px] flex items-center justify-center">
+              <p className="text-ergo-muted text-sm">No historical price data yet for this token.</p>
+            </div>
+          )}
         </section>
 
-        <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-4.5 flex flex-col gap-3">
-          <h2 className="font-semibold text-sm mb-1">Token Info</h2>
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-ergo-muted">Price</span>
-            <span className="font-mono font-semibold">{displayPrice}</span>
-          </div>
-          {(['h1', 'h24', 'd7', 'm1'] as const).map((period) => (
-            <div key={period} className="flex items-center justify-between text-sm">
-              <span className="text-ergo-muted">{{ h1: '1h', h24: '24h', d7: '7d', m1: '1m' }[period]}</span>
-              {data.periods ? (
-                <ChangeChip value={data.periods[period].changePct} />
-              ) : (
-                <span className="font-mono text-ergo-muted">—</span>
-              )}
+        <div className="flex flex-col gap-6">
+          <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-5 flex flex-col gap-3">
+            <h2 className="font-semibold text-sm pb-2.5 mb-0.5 border-b border-ergo-border">Token Info</h2>
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-ergo-muted">Price</span>
+              <span className="font-mono font-semibold">{displayPrice}</span>
             </div>
-          ))}
-          <div className="h-px bg-ergo-border my-1" />
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-ergo-muted">24h Volume</span>
-            <span className="font-mono font-semibold">{displayVolume}</span>
-          </div>
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-ergo-muted">Market Cap</span>
-            <span className="font-mono font-semibold">
-              {(() => {
-                const v = real?.marketCapUsd ?? data.marketCap
-                return v != null ? formatCompactUsd(v) : '—'
-              })()}
-            </span>
-          </div>
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-ergo-muted">Holders</span>
-            <span className="font-mono font-semibold">
-              {(() => {
-                const v = real?.holders ?? data.holders
-                return v != null ? v.toLocaleString('en-US') : '—'
-              })()}
-            </span>
-          </div>
-        </section>
+            {(['h1', 'h24', 'd7', 'm1'] as const).map((period) => {
+              const changePct = real?.periods?.[period]
+              return (
+                <div key={period} className="flex items-center justify-between text-sm">
+                  <span className="text-ergo-muted">{{ h1: '1h', h24: '24h', d7: '7d', m1: '1m' }[period]}</span>
+                  {changePct != null ? (
+                    <ChangeChip value={changePct} />
+                  ) : (
+                    <span className="font-mono text-ergo-muted">—</span>
+                  )}
+                </div>
+              )
+            })}
+            <div className="h-px bg-ergo-border my-1" />
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-ergo-muted">24h Volume</span>
+              <span className="font-mono font-semibold">{displayVolume24h}</span>
+            </div>
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-ergo-muted">Total Volume</span>
+              <span className="font-mono font-semibold">{displayVolumeTotal}</span>
+            </div>
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-ergo-muted">Market Cap</span>
+              <span className="font-mono font-semibold">
+                {marketCapUsd != null ? formatCompactFiat(marketCapUsd, fiatCurrency, fx) : '—'}
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-ergo-muted">Circulating Supply</span>
+              <span className="font-mono font-semibold">
+                {(() => {
+                  const supply = isErg ? prices?.ergMarketData?.circulatingSupply : real?.circulatingSupply
+                  return supply != null
+                    ? `${supply.toLocaleString('en-US', { maximumFractionDigits: 0 })} ${data.symbol}`
+                    : '—'
+                })()}
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-ergo-muted">Holders</span>
+              <span className="font-mono font-semibold">
+                {real?.holders != null ? real.holders.toLocaleString('en-US') : '—'}
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-ergo-muted" title="Declared at mint time, on-chain — the total that will ever exist, not what's currently circulating">
+                Total Supply
+              </span>
+              <span className="font-mono font-semibold">
+                {real?.totalSupply != null
+                  ? `${real.totalSupply.toLocaleString('en-US', { maximumFractionDigits: 0 })} ${data.symbol}`
+                  : '—'}
+              </span>
+            </div>
+            {real?.description && (
+              <p className="text-ergo-muted text-xs leading-relaxed pt-1.5 mt-0.5 border-t border-ergo-border">
+                {real.description}
+              </p>
+            )}
+            {data.tokenId && (
+              <a
+                href={`https://explorer.ergoplatform.com/en/token/${data.tokenId}`}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center justify-center gap-1.5 text-xs text-ergo-muted hover:text-ergo-orange transition-colors pt-1.5 mt-1 border-t border-ergo-border"
+              >
+                View on Explorer <ExternalLink size={11} />
+              </a>
+            )}
+          </section>
+
+          <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-5 flex flex-col gap-3">
+            <h2 className="font-semibold text-sm pb-2.5 mb-0.5 border-b border-ergo-border">Swap</h2>
+            <div className="flex flex-col gap-1.5 opacity-60 pointer-events-none select-none">
+              <div className="flex items-center justify-between bg-ergo-raised border border-ergo-border rounded-md px-3 py-2.5">
+                <span className="text-ergo-muted text-xs">You pay</span>
+                <span className="font-mono text-sm">0.0 ERG</span>
+              </div>
+              <div className="flex justify-center -my-2 relative z-10">
+                <span className="w-6 h-6 rounded-full bg-ergo-panel border border-ergo-border flex items-center justify-center">
+                  <ArrowDown size={12} className="text-ergo-muted" />
+                </span>
+              </div>
+              <div className="flex items-center justify-between bg-ergo-raised border border-ergo-border rounded-md px-3 py-2.5">
+                <span className="text-ergo-muted text-xs">You receive</span>
+                <span className="font-mono text-sm">0.0 {data.symbol}</span>
+              </div>
+            </div>
+            <button
+              disabled
+              className="w-full text-center text-sm font-semibold py-2 rounded-md bg-ergo-raised text-ergo-muted border border-ergo-border cursor-not-allowed"
+            >
+              Coming soon
+            </button>
+          </section>
+
+          <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-5 flex flex-col gap-2">
+            <h2 className="font-semibold text-sm pb-2.5 mb-0.5 border-b border-ergo-border">Top Holders</h2>
+            {real?.topHolders?.length ? (
+              real.topHolders.map((h, i) => {
+                // Only meaningful for a P2PK holder — circulatingSupply
+                // excludes contract-held balances (pools, vaults, bank
+                // reserves), so dividing one of those by it can read well
+                // over 100%. A contract holder still shows its amount,
+                // just no percentage.
+                const pct = h.isP2PK && real.circulatingSupply ? (h.amount / real.circulatingSupply) * 100 : null
+                return (
+                  <div key={h.address} className="flex items-center justify-between text-sm">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-ergo-muted text-xs font-mono w-4 flex-none">{i + 1}</span>
+                      {h.label ? (
+                        <span className="text-xs text-ergo-orange truncate" title={h.address}>{h.label}</span>
+                      ) : (
+                        <span className="font-mono text-xs truncate">{truncateAddress(h.address)}</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 flex-none">
+                      <span className="font-mono text-xs">{h.amount.toLocaleString('en-US', { maximumFractionDigits: 2 })}</span>
+                      {pct != null && <span className="text-ergo-muted text-xs w-10 text-right">{pct.toFixed(1)}%</span>}
+                    </div>
+                  </div>
+                )
+              })
+            ) : (
+              <span className="text-ergo-muted text-xs">Holder data not available for this token.</span>
+            )}
+          </section>
+        </div>
       </div>
 
-      <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg mt-6 p-8 text-center text-ergo-muted text-sm">
-        Recent activity, holder breakdown, and swap — coming soon.
-      </section>
+      {!isErg && <TransactionsFeed tokenId={data.tokenId} symbol={data.symbol} />}
 
       <footer className="pt-6 text-ergo-muted text-xs">
         {real || isErg || listEntry
-          ? 'Price and volume are live from Spectrum Finance + CoinGecko. Chart history is still illustrative (anchored to the real current price).'
-          : 'Illustrative chart and numbers — not yet wired to a live price source for this token.'}
+          ? 'Price and volume are live from Spectrum Finance + CoinGecko. '
+          : 'No live price source found for this token yet. '}
+        "Total Volume" is cumulative, not a 24h figure — Spectrum's API doesn't expose one. 24h Volume, historical
+        chart, and period changes are built from our own real trade history and only available for tokens we
+        actively track (every token with a real market, not a curated subset) — "—" or an empty chart means no
+        data yet, not zero.
       </footer>
     </div>
   )

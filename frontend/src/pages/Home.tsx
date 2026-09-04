@@ -3,24 +3,13 @@ import { useNavigate } from 'react-router-dom'
 import { ChevronUp, ChevronDown, Star } from 'lucide-react'
 import { ChangeChip } from '../components/ChangeChip.tsx'
 import { TokenIcon } from '../components/TokenIcon.tsx'
-import { Sparkline } from '../components/Sparkline.tsx'
 import { EcosystemSpotlight, type SpotlightProject } from '../components/EcosystemSpotlight.tsx'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { useFavorites } from '../hooks/useFavorites.tsx'
-import { usePrices } from '../hooks/usePrices.ts'
+import { usePrices, type PeriodChanges, type TokenPrice } from '../hooks/usePrices.ts'
+import { useCurrency } from '../hooks/useCurrency.tsx'
 import { CurrencyToggle, type Currency } from '../components/CurrencyToggle.tsx'
-import {
-  tokens,
-  erg,
-  findTokenById,
-  colorForSymbol,
-  formatPrice,
-  formatErgPrice,
-  formatCompactUsd,
-  formatCompactErg,
-  type Periods,
-  type PricePoint,
-} from '../lib/tokens.ts'
+import { tokens, findTokenById, colorForSymbol, formatErgPrice, formatCompactErg, formatFiat, formatCompactFiat } from '../lib/tokens.ts'
 import ergoLogo from '../assets/ergo-logo.svg'
 import rosenImg from '../assets/spotlight/rosen.png'
 import mewImg from '../assets/spotlight/mew.png'
@@ -101,20 +90,20 @@ function FavoriteStar({ tokenId, tokenName }: { tokenId: string; tokenName: stri
   )
 }
 
-function PeriodCell({ point }: { point: PricePoint | null }) {
-  if (!point) return <div className="text-center text-ergo-muted font-mono">—</div>
+function PeriodCell({ changePct }: { changePct: number | null }) {
+  if (changePct == null) return <div className="text-center text-ergo-muted font-mono">—</div>
   return (
-    <div className="flex flex-col items-center gap-1">
-      <ChangeChip value={point.changePct} />
-      <Sparkline points={point.sparkline} up={point.changePct >= 0} width={40} height={14} />
+    <div className="flex items-center justify-center">
+      <ChangeChip value={changePct} />
     </div>
   )
 }
 
 // One row of the Native Assets table — every ERG-quoted token on Spectrum,
-// enriched with our curated metadata (logo/badge/periods/market cap/holders)
-// when it's one of the tokens we track. Nulls mean "no real data" and render
-// as "—" rather than fabricated numbers.
+// enriched with our tracked-token metadata (logo/badge/periods/market
+// cap/holders): every token with a real market gets tracked, no curated
+// subset. Nulls mean "no real data" and render as "—" rather than
+// fabricated numbers.
 interface DisplayRow {
   tokenId: string
   symbol: string
@@ -124,9 +113,11 @@ interface DisplayRow {
   badge?: string
   priceErg: number | null
   priceUsd: number | null
-  volumeErg: number | null
-  volumeUsd: number | null
-  periods: Periods | null
+  // Genuinely time-windowed, from our own trade ledger — only real for our
+  // tracked tokens (null for the rest, shown as "—", not a guess).
+  volume24hErg: number | null
+  volume24hUsd: number | null
+  periods: PeriodChanges | null
   marketCapUsd: number | null
   holders: number | null
 }
@@ -138,13 +129,13 @@ function sortValue(t: DisplayRow, key: SortKey): number {
     case 'price':
       return t.priceUsd ?? -Infinity
     case 'volume24h':
-      return t.volumeUsd ?? -Infinity
+      return t.volume24hUsd ?? -Infinity
     case 'marketCap':
       return t.marketCapUsd ?? -Infinity
     case 'holders':
       return t.holders ?? -Infinity
     default:
-      return t.periods?.[key].changePct ?? -Infinity
+      return t.periods?.[key] ?? -Infinity
   }
 }
 
@@ -184,18 +175,29 @@ function SortHeader({
 export function Home() {
   const navigate = useNavigate()
   const prices = usePrices()
+  const { currency: fiatCurrency } = useCurrency()
   const [currency, setCurrency] = useState<Currency>('USD')
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>('Trending')
   const [sortKey, setSortKey] = useState<SortKey>('volume24h')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
 
-  const ergPrice = prices?.ergUsd ?? erg.price
+  const fx = prices?.fxPerUsd ?? null
+  const ergPrice = prices?.ergUsd ?? null
+
+  // Keyed by tokenId, not the response's display-symbol keys — see
+  // TokenPrice.tokenId's comment for why (a hand-picked "friendly" symbol
+  // can differ from Spectrum's actual ticker).
+  const statsByTokenId = useMemo(() => {
+    const map = new Map<string, TokenPrice>()
+    if (prices?.tokens) for (const t of Object.values(prices.tokens)) map.set(t.tokenId, t)
+    return map
+  }, [prices?.tokens])
 
   const rows = useMemo<DisplayRow[]>(() => {
     if (prices?.list?.length) {
       return prices.list.map((entry) => {
         const tracked = findTokenById(entry.tokenId)
-        const stats = tracked ? prices.tokens[tracked.symbol] : undefined
+        const stats = statsByTokenId.get(entry.tokenId)
         return {
           tokenId: entry.tokenId,
           symbol: tracked?.symbol ?? entry.symbol,
@@ -205,42 +207,42 @@ export function Home() {
           badge: tracked?.badge,
           priceErg: entry.priceErg,
           priceUsd: entry.priceUsd,
-          volumeErg: entry.volumeErg,
-          volumeUsd: entry.volumeUsd,
-          periods: tracked?.periods ?? null,
+          volume24hErg: stats?.volume24hErg ?? null,
+          volume24hUsd: stats?.volume24hUsd ?? null,
+          periods: stats?.periods ?? null,
           marketCapUsd: stats?.marketCapUsd ?? null,
           holders: stats?.holders ?? null,
         }
       })
     }
 
-    // API unavailable — fall back to the curated mock list so the page
-    // still renders something.
+    // API unavailable — still show the hand-picked identity (logo/name/
+    // badge) so the page isn't blank, but every number is "—", not a guess.
     return tokens.map((t) => ({
-      tokenId: t.tokenId ?? t.symbol,
+      tokenId: t.tokenId,
       symbol: t.symbol,
       name: t.name,
       color: t.color,
       logo: t.logo,
       badge: t.badge,
       priceErg: null,
-      priceUsd: t.price,
-      volumeErg: null,
-      volumeUsd: t.volume24h,
-      periods: t.periods,
-      marketCapUsd: t.marketCap,
-      holders: t.holders,
+      priceUsd: null,
+      volume24hErg: null,
+      volume24hUsd: null,
+      periods: null,
+      marketCapUsd: null,
+      holders: null,
     }))
-  }, [prices])
+  }, [prices, statsByTokenId])
 
   const renderPrice = (row: DisplayRow) => {
     if (currency === 'ERG') return row.priceErg != null ? formatErgPrice(row.priceErg) : '—'
-    return row.priceUsd != null ? formatPrice(row.priceUsd) : '—'
+    return row.priceUsd != null ? formatFiat(row.priceUsd, fiatCurrency, fx) : '—'
   }
 
   const renderVolume = (row: DisplayRow) => {
-    if (currency === 'ERG') return row.volumeErg != null ? formatCompactErg(row.volumeErg) : '—'
-    return row.volumeUsd != null ? formatCompactUsd(row.volumeUsd) : '—'
+    if (currency === 'ERG') return row.volume24hErg != null ? formatCompactErg(row.volume24hErg) : '—'
+    return row.volume24hUsd != null ? formatCompactFiat(row.volume24hUsd, fiatCurrency, fx) : '—'
   }
 
   const handleSort = (key: SortKey) => {
@@ -286,35 +288,43 @@ export function Home() {
 
           <div className="flex flex-col items-center gap-0.5" style={{ width: COL.price }}>
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">Price</span>
-            <span className="font-mono font-bold">{formatPrice(ergPrice)}</span>
+            <span className="font-mono font-bold">{ergPrice != null ? formatFiat(ergPrice, fiatCurrency, fx) : '—'}</span>
           </div>
           <div className="flex flex-col items-center gap-0.5" style={{ width: COL.period }}>
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">1h</span>
-            <PeriodCell point={erg.periods.h1} />
+            <PeriodCell changePct={null} />
           </div>
           <div className="flex flex-col items-center gap-0.5" style={{ width: COL.period }}>
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">24h</span>
-            <PeriodCell point={erg.periods.h24} />
+            <PeriodCell changePct={null} />
           </div>
           <div className="flex flex-col items-center gap-0.5" style={{ width: COL.period }}>
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">7d</span>
-            <PeriodCell point={erg.periods.d7} />
+            <PeriodCell changePct={null} />
           </div>
           <div className="flex flex-col items-center gap-0.5" style={{ width: COL.period }}>
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">1m</span>
-            <PeriodCell point={erg.periods.m1} />
+            <PeriodCell changePct={null} />
           </div>
           <div className="flex flex-col items-center gap-0.5" style={{ width: COL.volume }}>
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">24h Volume</span>
-            <span className="font-mono font-semibold">{formatCompactUsd(erg.volume24h)}</span>
+            <span className="font-mono font-semibold">
+              {prices?.dexVolumeUsd24h != null
+                ? formatCompactFiat(prices.dexVolumeUsd24h, fiatCurrency, fx)
+                : '—'}
+            </span>
           </div>
           <div className="flex flex-col items-center gap-0.5" style={{ width: COL.marketCap }}>
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">Market Cap</span>
-            <span className="font-mono font-semibold">{formatCompactUsd(erg.marketCap)}</span>
+            <span className="font-mono font-semibold">
+              {prices?.ergMarketData != null
+                ? formatCompactFiat(prices.ergMarketData.marketCapUsd, fiatCurrency, fx)
+                : '—'}
+            </span>
           </div>
           <div className="flex flex-col items-center gap-0.5 pr-4.5" style={{ width: COL.holders }}>
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">Holders</span>
-            <span className="font-mono font-semibold">{erg.holders.toLocaleString('en-US')}</span>
+            <span className="font-mono font-semibold">—</span>
           </div>
         </div>
       </section>
@@ -340,7 +350,7 @@ export function Home() {
           <h2 className="font-semibold text-sm">Native Assets</h2>
           <div className="flex items-center gap-3">
             <span className="text-ergo-muted text-xs">{rows.length} tokens tracked</span>
-            <CurrencyToggle value={currency} onChange={setCurrency} />
+            <CurrencyToggle value={currency} onChange={setCurrency} fiatLabel={fiatCurrency} />
           </div>
         </div>
         <div className="overflow-x-auto">
@@ -369,10 +379,10 @@ export function Home() {
                 <tr
                   key={t.tokenId}
                   className="hover:bg-white/[0.025] cursor-pointer"
-                  onClick={() => navigate(`/tokens/${encodeURIComponent(t.symbol)}`)}
+                  onClick={() => navigate(`/tokens/${encodeURIComponent(t.tokenId)}`)}
                 >
                   <td className="py-2.5 border-b border-ergo-border">
-                    <FavoriteStar tokenId={t.symbol} tokenName={t.name} />
+                    <FavoriteStar tokenId={t.tokenId} tokenName={t.name} />
                   </td>
                   <td className="text-ergo-muted font-mono px-2 py-2.5 border-b border-ergo-border">{i + 1}</td>
                   <td className="pl-2.5 pr-4 py-2.5 border-b border-ergo-border">
@@ -393,20 +403,20 @@ export function Home() {
                   </td>
                   <td className="text-center font-mono py-2.5 border-b border-ergo-border">{renderPrice(t)}</td>
                   <td className="py-2.5 border-b border-ergo-border">
-                    <PeriodCell point={t.periods?.h1 ?? null} />
+                    <PeriodCell changePct={t.periods?.h1 ?? null} />
                   </td>
                   <td className="py-2.5 border-b border-ergo-border">
-                    <PeriodCell point={t.periods?.h24 ?? null} />
+                    <PeriodCell changePct={t.periods?.h24 ?? null} />
                   </td>
                   <td className="py-2.5 border-b border-ergo-border">
-                    <PeriodCell point={t.periods?.d7 ?? null} />
+                    <PeriodCell changePct={t.periods?.d7 ?? null} />
                   </td>
                   <td className="py-2.5 border-b border-ergo-border">
-                    <PeriodCell point={t.periods?.m1 ?? null} />
+                    <PeriodCell changePct={t.periods?.m1 ?? null} />
                   </td>
                   <td className="text-center font-mono py-2.5 border-b border-ergo-border">{renderVolume(t)}</td>
                   <td className="text-center font-mono py-2.5 border-b border-ergo-border">
-                    {t.marketCapUsd != null ? formatCompactUsd(t.marketCapUsd) : '—'}
+                    {t.marketCapUsd != null ? formatCompactFiat(t.marketCapUsd, fiatCurrency, fx) : '—'}
                   </td>
                   <td className="text-center font-mono py-2.5 border-b border-ergo-border">
                     {t.holders != null ? t.holders.toLocaleString('en-US') : '—'}
@@ -419,8 +429,10 @@ export function Home() {
       </section>
 
       <footer className="pt-8 text-ergo-muted text-xs">
-        Prices and volume are live from Spectrum Finance + CoinGecko. Period changes, market cap, and holders are
-        only available for curated tokens — "—" means no data yet, not zero.
+        Prices are live from Spectrum Finance + CoinGecko. 24h Volume, market cap, holders, and period changes are
+        computed from our own real trade history for every token we actively track (every real market, not a
+        curated subset — Spectrum's API doesn't expose a real time-windowed volume, so we build it ourselves) — "—"
+        means no data yet (a token just added, or still backfilling), not zero.
       </footer>
     </div>
   )

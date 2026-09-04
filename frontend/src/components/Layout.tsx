@@ -1,32 +1,57 @@
 import { useState } from 'react'
 import { NavLink } from 'react-router-dom'
-import { Wallet, Loader2, LayoutGrid, Coins, Briefcase, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react'
+import { Wallet, Loader2, LayoutGrid, Briefcase, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react'
 import { useWallet } from '../hooks/useWallet.tsx'
+import { useCurrency } from '../hooks/useCurrency.tsx'
+import { usePrices } from '../hooks/usePrices.ts'
 import { truncateAddress } from '../lib/wallet.ts'
-import { ChangeChip } from './ChangeChip.tsx'
+import { formatFiat, formatCompactFiat, formatHashrate } from '../lib/tokens.ts'
+import { CurrencySelector } from './CurrencySelector.tsx'
 
 interface Props {
   children: React.ReactNode
 }
 
+// "Tokens" used to be a separate nav entry pointing at a "coming soon"
+// stub page — removed via code review: the "Ecosystem" (/) page's Native
+// Assets table already covers every tracked token with real data, so the
+// stub was a dead end promising a feature that already shipped elsewhere.
 const nav = [
   { to: '/', label: 'Ecosystem', icon: LayoutGrid },
-  { to: '/tokens', label: 'Tokens', icon: Coins },
   { to: '/portfolio', label: 'Portfolio', icon: Briefcase },
-]
-
-const topStats = [
-  { label: 'ERG Price', value: '$0.212', changePct: 2.1 },
-  { label: '24h Volume', value: '$118K', changePct: 52.5 },
-  { label: 'Market Cap', value: '$70.4M', changePct: 1.8 },
-  { label: 'TVL', value: '$2.1M', changePct: -0.6 },
-  { label: 'Network Hashrate', value: '14.2 TH/s', changePct: 0.9 },
-  { label: 'Mempool Txs', value: '6', changePct: -12.3 },
 ]
 
 export function Layout({ children }: Props) {
   const wallet = useWallet()
+  const { currency } = useCurrency()
+  const prices = usePrices()
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('ergo-hub:sidebar-collapsed') === '1')
+
+  const fx = prices?.fxPerUsd ?? null
+  const ergPriceLabel = prices?.ergUsd != null ? formatFiat(prices.ergUsd, currency, fx) : null
+  const marketCapLabel =
+    prices?.ergMarketData != null ? formatCompactFiat(prices.ergMarketData.marketCapUsd, currency, fx) : null
+  const volumeLabel =
+    prices?.dexVolumeUsd24h != null ? formatCompactFiat(prices.dexVolumeUsd24h, currency, fx) : null
+  const tvlLabel = prices?.tvlUsd != null ? formatCompactFiat(prices.tvlUsd, currency, fx) : null
+  const hashrateLabel = prices?.nodeStats != null ? formatHashrate(prices.nodeStats.networkHashrateHs) : null
+  const mempoolLabel = prices?.nodeStats != null ? prices.nodeStats.mempoolTxs.toLocaleString('en-US') : null
+
+  // Every figure here is real or absent — no period-change % yet for any of
+  // them (needs price history we don't have until Phase B lands), so no
+  // ChangeChip is rendered rather than a fabricated one.
+  const headerStats: { label: string; value: string | null; title?: string }[] = [
+    { label: 'ERG Price', value: ergPriceLabel },
+    {
+      label: '24h Volume',
+      value: volumeLabel,
+      title: 'Real, from our own trade ledger — every token we actively track',
+    },
+    { label: 'ERG Market Cap', value: marketCapLabel },
+    { label: 'TVL', value: tvlLabel, title: 'Tracked pools only' },
+    { label: 'Network Hashrate', value: hashrateLabel },
+    { label: 'Mempool Txs', value: mempoolLabel },
+  ]
 
   const toggleCollapsed = () => {
     setCollapsed((c) => {
@@ -92,16 +117,20 @@ export function Layout({ children }: Props) {
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="h-14 shrink-0 border-b border-ergo-border flex items-center justify-between gap-4 px-5">
           <div className="flex items-center gap-4 overflow-x-auto">
-            {topStats.map((s) => (
-              <div key={s.label} className="flex items-baseline gap-1.5 whitespace-nowrap flex-none text-sm">
+            {headerStats.map((s) => (
+              <div
+                key={s.label}
+                className="flex items-baseline gap-1.5 whitespace-nowrap flex-none text-sm"
+                title={s.title}
+              >
                 <span className="text-ergo-muted text-xs">{s.label}</span>
-                <span className="font-mono font-semibold">{s.value}</span>
-                <ChangeChip value={s.changePct} />
+                <span className="font-mono font-semibold">{s.value ?? '—'}</span>
               </div>
             ))}
           </div>
 
           <div className="flex items-center gap-3 flex-none">
+            <CurrencySelector />
             <div className="hidden md:flex items-center gap-2 bg-ergo-panel border border-ergo-border rounded-md px-3 py-1.5 text-sm text-ergo-muted w-64">
               <Search size={14} />
               <span className="truncate">Search a token or address…</span>

@@ -39,12 +39,31 @@ export function WalletProvider({ children }: PropsWithChildren) {
       setState({ status: 'unavailable' })
       return
     }
-    connector.isConnected().then((already) => {
-      if (!already) return
-      connector.connect().then((ok) => {
-        if (ok) loadAccount()
-      })
-    })
+    // Narrowed into its own const — TS control-flow narrowing from the
+    // `if (!connector)` guard above doesn't persist into the nested
+    // function below (a closure could in principle run after further
+    // code changes `connector`'s type, so TS doesn't carry it over even
+    // though this one runs immediately).
+    const wallet = connector
+    // Found via code review: this chain had no .catch anywhere, and
+    // loadAccount() (itself async) was fired without being awaited or
+    // chained — a wallet extension that's momentarily locked/not-ready on
+    // page load surfaced as an unhandled promise rejection instead of a
+    // clean fallback, leaving the UI silently stuck instead of just
+    // staying disconnected (same as if auto-reconnect had never been
+    // attempted).
+    async function tryAutoReconnect() {
+      try {
+        const already = await wallet.isConnected()
+        if (!already) return
+        const ok = await wallet.connect()
+        if (ok) await loadAccount()
+      } catch {
+        // best-effort — leave state as the default 'disconnected'; the
+        // user can still connect manually via the explicit connect() flow
+      }
+    }
+    void tryAutoReconnect()
   }, [loadAccount])
 
   const connect = useCallback(async () => {

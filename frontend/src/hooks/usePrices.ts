@@ -1,12 +1,56 @@
 import { useEffect, useState } from 'react'
+import type { FxRates } from '../lib/tokens.ts'
+
+export interface HolderEntry {
+  address: string
+  amount: number
+  label: string | null
+  // Only a P2PK holder's amount is part of circulatingSupply — a
+  // contract's % of supply is meaningless (can read well over 100%) and
+  // shouldn't be computed/shown. See backend's tokenStats.ts for why.
+  isP2PK: boolean
+}
+
+// Real % change computed from actual trade prices in our own ledger (see
+// backend db/trades.ts) — null means no trade far enough back exists yet,
+// not zero.
+export interface PeriodChanges {
+  h1: number | null
+  h24: number | null
+  d7: number | null
+  m1: number | null
+}
 
 export interface TokenPrice {
+  // The reliable join key — the response's own top-level key is a display
+  // symbol, and ticker symbols aren't unique on a permissionless DEX (a
+  // hand-picked "friendly" symbol can also just differ from Spectrum's raw
+  // ticker, e.g. our "CMT" vs Spectrum's "COMET" — a real bug this field
+  // fixed: stats were being looked up by the wrong key for exactly that
+  // token). Always match a token across `tokens`/`list` by tokenId.
+  tokenId: string
   priceErg: number
   priceUsd: number | null
-  volumeErg: number
-  volumeUsd: number | null
+  // Cumulative, unwindowed — NOT 24h (Spectrum's field has no time window;
+  // confirmed by testing). Kept for reference/sorting, but label it "Total
+  // Volume" wherever it's shown, never "24h".
+  volumeErgTotal: number
+  volumeUsdTotal: number | null
+  // Genuinely time-windowed, built from our own real trade ledger — only
+  // non-null for our tracked tokens (see backend db/trackedTokens.ts).
+  volume24hErg: number | null
+  volume24hUsd: number | null
   marketCapUsd: number | null
   holders: number | null
+  circulatingSupply: number | null
+  topHolders: HolderEntry[]
+  periods: PeriodChanges | null
+  // Real on-chain EIP-004 registration data — set once at mint, never
+  // changes afterward. null until the token registration box has been
+  // fetched (see backend prices/tokenMeta.ts), or if it never registered
+  // a description.
+  description: string | null
+  totalSupply: number | null
 }
 
 export interface MarketListEntry {
@@ -14,14 +58,32 @@ export interface MarketListEntry {
   symbol: string
   priceErg: number
   priceUsd: number | null
-  volumeErg: number
-  volumeUsd: number | null
+  // Cumulative, unwindowed — see TokenPrice.volumeErgTotal above.
+  volumeErgTotal: number
+  volumeUsdTotal: number | null
+}
+
+export interface ErgMarketData {
+  circulatingSupply: number
+  totalSupply: number
+  marketCapUsd: number
+}
+
+export interface NodeStats {
+  mempoolTxs: number
+  networkHashrateHs: number
 }
 
 export interface PricesResponse {
   ergUsd: number | null
+  fxPerUsd: FxRates | null
   tokens: Record<string, TokenPrice>
   list: MarketListEntry[]
+  dexVolumeUsdTotal: number | null
+  dexVolumeUsd24h: number | null
+  tvlUsd: number | null
+  ergMarketData: ErgMarketData | null
+  nodeStats: NodeStats | null
 }
 
 export function usePrices() {

@@ -1,0 +1,94 @@
+import { useParams, useNavigate } from 'react-router-dom'
+import { ArrowLeft, ExternalLink } from 'lucide-react'
+import { useAddressPortfolio } from '../hooks/useAddressPortfolio.ts'
+import { useAddressTransactions } from '../hooks/useAddressTransactions.ts'
+import { PortfolioPanels } from '../components/PortfolioPanels.tsx'
+import { truncateAddress } from '../lib/wallet.ts'
+
+function formatTime(ts: number): string {
+  return new Date(ts).toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+// Not linked from the sidebar — reachable only by clicking a wallet address
+// (e.g. from a token's trade feed), same as TokenDetail is reachable only
+// by clicking a token row. Reuses the same portfolio panels as the
+// connected-wallet Portfolio page, just pointed at a single arbitrary
+// address instead of the wallet's own addresses.
+export function AddressView() {
+  const { address = '' } = useParams()
+  const navigate = useNavigate()
+  const { data, loading, error } = useAddressPortfolio(address ? [address] : undefined)
+  const transactions = useAddressTransactions(address)
+
+  return (
+    <div className="px-6 py-6">
+      <button
+        onClick={() => navigate(-1)}
+        className="flex items-center gap-1.5 text-ergo-muted hover:text-ergo-text text-sm mb-4 transition-colors"
+      >
+        <ArrowLeft size={14} /> Back
+      </button>
+
+      <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight">
+            {data?.addressLabel ? data.addressLabel.label : 'Wallet'}
+          </h1>
+          {data?.addressLabel && (
+            <p className="text-ergo-muted text-xs mt-0.5">{data.addressLabel.description}</p>
+          )}
+          <p className="text-ergo-muted text-sm mt-1 font-mono">{truncateAddress(address)}</p>
+        </div>
+        <a
+          href={`https://explorer.ergoplatform.com/en/addresses/${address}`}
+          target="_blank"
+          rel="noreferrer"
+          className="flex items-center gap-1.5 text-xs text-ergo-muted hover:text-ergo-orange transition-colors border border-ergo-chrome/20 rounded-md px-3 py-1.5"
+        >
+          View on Explorer <ExternalLink size={11} />
+        </a>
+      </div>
+
+      {error && (
+        <div className="bg-ergo-down/10 border border-ergo-down/30 text-ergo-down text-sm rounded-lg p-3 mb-6">
+          {error}
+        </div>
+      )}
+
+      {loading && !data ? (
+        <p className="text-ergo-muted text-sm">Loading wallet…</p>
+      ) : data ? (
+        <PortfolioPanels data={data} />
+      ) : null}
+
+      <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg mt-6">
+        <div className="px-4.5 py-3.5 border-b border-ergo-border">
+          <h2 className="font-semibold text-sm">Recent Transactions</h2>
+        </div>
+        {transactions.length === 0 ? (
+          <p className="text-ergo-muted text-sm px-4.5 py-6 text-center">No recent transactions found.</p>
+        ) : (
+          <div className="divide-y divide-ergo-border">
+            {transactions.map((tx) => (
+              <a
+                key={tx.id}
+                href={`https://explorer.ergoplatform.com/en/transactions/${tx.id}`}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center justify-between px-4.5 py-2.5 text-sm hover:bg-white/[0.025] transition-colors"
+              >
+                <span className="font-mono text-xs text-ergo-muted">{truncateAddress(tx.id)}</span>
+                <span className="text-ergo-muted text-xs">{formatTime(tx.timestamp)}</span>
+              </a>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
