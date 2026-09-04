@@ -5,13 +5,16 @@
   "scripts": {
     "dev": "node --env-file=../.env ./node_modules/.bin/tsx watch src/index.ts",
     "build": "tsc",
-    "start": "node --env-file=../.env dist/index.js"
+    "start": "node --env-file=../.env dist/index.js",
+    "test": "ERGO_HUB_DB_PATH=:memory: node --import tsx --test 'src/**/*.test.ts'"
   },
   "dependencies": {
     "@fastify/cors": "^9.0.1",
     "better-sqlite3": "^12.11.1",
+    "blakejs": "^1.2.1",
     "fastify": "^4.28.0",
-    "node-fetch": "^3.3.2"
+    "node-fetch": "^3.3.2",
+    "zeromq": "^6.5.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",

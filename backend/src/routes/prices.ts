@@ -1,52 +1,209 @@
-import type { FastifyInstance } from 'fastify'
-import { getErgPriceUsd } from '../prices/coingecko.js'
-import { getTokenPricesInErg, getAllErgMarkets, type ErgMarket } from '../prices/spectrum.js'
-import { getTokenStats, type TokenStats } from '../prices/tokenStats.js'
+import type { FastifyInstance, FastifyBaseLogger } from 'fastify'
+import { getErgRates, getErgMarketData, type ErgRates, type ErgMarketData } from '../prices/coingecko.js'
+import { getAllErgMarkets, type ErgMarket } from '../prices/spectrum.js'
+import { getTokenStats, type TokenStats, type HolderEntry } from '../prices/tokenStats.js'
+import { getTrackedTokenIds } from '../db/trackedTokens.js'
+import { getPoolReserves } from '../prices/swaps.js'
+import { getNodeStats, type NodeStats } from '../prices/nodeStats.js'
+import { getPeriodChanges, get24hVolume, type PeriodChanges } from '../prices/history.js'
+import { getTokenMeta, type TokenMeta } from '../prices/tokenMeta.js'
+import { memoizeWithTtl } from '../util/memoize.js'
 
-export async function pricesRoutes(app: FastifyInstance) {
-  app.get('/', async () => {
-    const [ergUsd, tokenPrices, stats, allMarkets] = await Promise.all([
-      getErgPriceUsd().catch(() => null),
-      getTokenPricesInErg().catch(() => ({})),
-      getTokenStats().catch(() => ({}) as Record<string, TokenStats>),
-      getAllErgMarkets().catch(() => [] as ErgMarket[]),
-    ])
+// Building this payload touches a SQL query plus a base58 address decode
+// per holder row for every tracked token (getTokenStats), 5 more SQL
+// statements per tracked token (getPeriodChanges), and 3 upstream fetches
+// — at ~180 tracked tokens that's real, measured cost, and unlike every
+// other data source feeding this route it had NO caching at all (found
+// via code review). Worse, usePrices() on the frontend is mounted
+// independently in 3+ places on a single TokenDetail page load (Layout,
+// TokenDetail, TransactionsFeed) with no shared client-side cache, so one
+// page view could trigger this full computation multiple times over.
+// TTL is short — 15s, far under the ~2min average block time — so data
+// still feels live while absorbing exactly that kind of same-page
+// duplicate-request burst.
+const PRICES_TTL_MS = 15_000
 
-    const tokens: Record<
-      string,
-      {
-        priceErg: number
-        priceUsd: number | null
-        volumeErg: number
-        volumeUsd: number | null
-        marketCapUsd: number | null
-        holders: number | null
-      }
-    > = {}
+async function buildPricesPayload(log: FastifyBaseLogger) {
+  const [rates, allMarkets, ergMarketData, nodeStats] = await Promise.all([
+    getErgRates().catch(() => null as ErgRates | null),
+    getAllErgMarkets().catch(() => [] as ErgMarket[]),
+    getErgMarketData().catch(() => null as ErgMarketData | null),
+    getNodeStats().catch(() => null as NodeStats | null),
+  ])
+  // Synchronous now — a local SQL query, not a live public-API fetch (see
+  // tokenStats.ts) — but still wrapped in try/catch: this used to be an
+  // async call inside the Promise.all above with its own .catch(), and
+  // losing that error isolation was a real regression found by code
+  // review — a single throw here (e.g. SQLITE_BUSY from one of the
+  // background sync loops writing concurrently) used to only cost this
+  // handler token stats; without the guard it 500s the whole /api/prices
+  // response, taking ergUsd/allMarkets/nodeStats down with it even though
+  // those all resolved fine.
+  let stats: Record<string, TokenStats> = {}
+  try {
+    stats = getTokenStats()
+  } catch (err) {
+    log.error(err, 'getTokenStats() failed — serving prices without holder/supply stats')
+  }
+  // On-chain EIP-004 registration data (name/description/declared total
+  // supply) — fetched once per token at boot, never re-polled (see
+  // tokenMeta.ts), so this is also just a synchronous read. Same
+  // error-isolation reasoning as stats above.
+  let meta: Record<string, TokenMeta> = {}
+  try {
+    meta = getTokenMeta()
+  } catch (err) {
+    log.error(err, 'getTokenMeta() failed — serving prices without description/totalSupply')
+  }
+  const trackedTokenIds = getTrackedTokenIds()
+  // allMarkets already covers every ERG-quoted market on Spectrum (deduped
+  // by tokenId) — looking tracked tokens up here instead of a separate
+  // fetch removes the need for a second, ticker-name-based lookup that
+  // could silently drift out of sync with Spectrum's actual listings (the
+  // old TICKER_MAP approach this replaced).
+  const marketsByTokenId = new Map(allMarkets.map((m) => [m.tokenId, m]))
 
-    for (const [symbol, { priceErg, volumeErg }] of Object.entries(tokenPrices)) {
-      const priceUsd = ergUsd != null ? priceErg * ergUsd : null
+  const ergUsd = rates?.usd ?? null
+  // How many units of each currency equal 1 USD — every price/volume
+  // figure below is computed in USD, so the frontend converts to EUR/BTC
+  // by multiplying through this map instead of re-deriving from ERG
+  // amounts (which would drift if EUR/BTC ever got their own
+  // ERG-denominated source).
+  const fxPerUsd = rates ? { USD: 1, EUR: rates.eur / rates.usd, BTC: rates.btc / rates.usd } : null
+
+  const tokens: Record<
+    string,
+    {
+      tokenId: string
+      priceErg: number
+      priceUsd: number | null
+      volumeErgTotal: number
+      volumeUsdTotal: number | null
+      volume24hErg: number | null
+      volume24hUsd: number | null
+      marketCapUsd: number | null
+      holders: number | null
+      circulatingSupply: number | null
+      topHolders: HolderEntry[]
+      periods: PeriodChanges | null
+      description: string | null
+      totalSupply: number | null
+    }
+  > = {}
+
+  for (const [symbol, tokenId] of Object.entries(trackedTokenIds)) {
+    const market = marketsByTokenId.get(tokenId)
+    if (!market) continue // no active Spectrum pool right now — self-heals next poll if one reappears
+
+    // Per-token try/catch — one token's data throwing (a SQL error, a bad
+    // row) shouldn't cost every other token its place in the response.
+    // Same error-isolation reasoning as stats/meta above.
+    try {
+      const priceUsd = ergUsd != null ? market.priceErg * ergUsd : null
       const tokenStats = stats[symbol]
+      // Real, genuinely time-windowed — built from our own trade ledger,
+      // unlike volumeErgTotal below (see spectrum.ts for why that one
+      // isn't a 24h figure despite living in a "price-tracking" API).
+      const real24h = get24hVolume(tokenId)
+      const tokenMeta: TokenMeta | undefined = meta[symbol]
 
       tokens[symbol] = {
-        priceErg,
+        tokenId,
+        priceErg: market.priceErg,
         priceUsd,
-        volumeErg,
-        volumeUsd: ergUsd != null ? volumeErg * ergUsd : null,
+        volumeErgTotal: market.volumeErg,
+        volumeUsdTotal: ergUsd != null ? market.volumeErg * ergUsd : null,
+        volume24hErg: real24h?.ergAmount ?? null,
+        volume24hUsd: real24h != null && ergUsd != null ? real24h.ergAmount * ergUsd : null,
         marketCapUsd: tokenStats && priceUsd != null ? tokenStats.circulatingSupply * priceUsd : null,
         holders: tokenStats?.holders ?? null,
+        circulatingSupply: tokenStats?.circulatingSupply ?? null,
+        topHolders: tokenStats?.topHolders ?? [],
+        periods: getPeriodChanges(tokenId),
+        description: tokenMeta?.description ?? null,
+        totalSupply: tokenMeta?.emissionAmount ?? null,
       }
+    } catch (err) {
+      log.error(err, `failed to build prices entry for ${symbol} — leaving it out of this response`)
     }
+  }
 
-    const list = allMarkets.map((m) => ({
-      tokenId: m.tokenId,
-      symbol: m.symbol,
-      priceErg: m.priceErg,
-      priceUsd: ergUsd != null ? m.priceErg * ergUsd : null,
-      volumeErg: m.volumeErg,
-      volumeUsd: ergUsd != null ? m.volumeErg * ergUsd : null,
-    }))
+  // Reverse of trackedTokenIds (symbol->tokenId) — used so `list` shows the
+  // same, already-collision-disambiguated symbol `tokens` uses, instead of
+  // Spectrum's raw per-market ticker. Found via code review: list
+  // previously always used the raw ticker, so two colliding real tokens
+  // showed the exact same symbol string here even though
+  // trackedTokenIds/tokens had already told them apart — list is what the
+  // frontend's whole token table (Home.tsx) is built from.
+  const tokenIdToTrackedSymbol = new Map(Object.entries(trackedTokenIds).map(([sym, id]) => [id, sym]))
 
-    return { ergUsd, tokens, list }
-  })
+  const list = allMarkets.map((m) => ({
+    tokenId: m.tokenId,
+    symbol: tokenIdToTrackedSymbol.get(m.tokenId) ?? m.symbol,
+    priceErg: m.priceErg,
+    priceUsd: ergUsd != null ? m.priceErg * ergUsd : null,
+    // "Total", not "24h" — see spectrum.ts: Spectrum's volume field is
+    // unwindowed cumulative volume, confirmed by testing (the API's window
+    // param is silently ignored). We don't have a real 24h figure for the
+    // full ~179-market list, only for the tracked tokens we keep our own
+    // trade ledger for (tokens[symbol].volume24hUsd).
+    volumeErgTotal: m.volumeErg,
+    volumeUsdTotal: ergUsd != null ? m.volumeErg * ergUsd : null,
+  }))
+
+  // Sum of every ERG-quoted Spectrum market's *total* (unwindowed, not
+  // 24h) volume — see the comment on `list` above. Only real if every
+  // market's volumeUsdTotal resolved (i.e. we have an ERG/USD rate);
+  // otherwise null rather than a partial sum masquerading as the total.
+  const dexVolumeUsdTotal = ergUsd != null ? list.reduce((sum, m) => sum + (m.volumeUsdTotal ?? 0), 0) : null
+
+  // TVL across our tracked pools only (not ecosystem-wide — we only have
+  // live reserve data for the tokens we actively track swaps for).
+  let tvlUsd: number | null = null
+  if (ergUsd != null) {
+    let total = 0
+    let any = false
+    for (const [symbol, tokenId] of Object.entries(trackedTokenIds)) {
+      const reserves = getPoolReserves(tokenId)
+      const priceUsd = tokens[symbol]?.priceUsd
+      if (!reserves || priceUsd == null) continue
+      any = true
+      total += reserves.ergAmount * ergUsd + reserves.tokenAmount * priceUsd
+    }
+    tvlUsd = any ? total : null
+  }
+
+  // Real 24h volume, summed across tracked tokens only — same honesty rule
+  // as TVL above: not an ecosystem-wide figure, just the sum of what we
+  // actually have a real trade ledger for.
+  let dexVolumeUsd24h: number | null = null
+  {
+    let total = 0
+    let any = false
+    for (const symbol of Object.keys(trackedTokenIds)) {
+      const v = tokens[symbol]?.volume24hUsd
+      if (v == null) continue
+      any = true
+      total += v
+    }
+    dexVolumeUsd24h = any ? total : null
+  }
+
+  return {
+    ergUsd,
+    fxPerUsd,
+    tokens,
+    list,
+    dexVolumeUsdTotal,
+    dexVolumeUsd24h,
+    tvlUsd,
+    ergMarketData,
+    nodeStats,
+  }
+}
+
+export async function pricesRoutes(app: FastifyInstance) {
+  const getCachedPricesPayload = memoizeWithTtl(() => buildPricesPayload(app.log), PRICES_TTL_MS, { staleOnError: true })
+
+  app.get('/', async () => getCachedPricesPayload())
 }

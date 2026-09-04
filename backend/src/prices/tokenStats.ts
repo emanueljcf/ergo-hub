@@ -1,93 +1,127 @@
-import { ExplorerClient } from '../ergo/explorerClient.js'
+import { getHolderSummary, isBootstrapped } from '../db/tokenBoxes.js'
+import { bootstrapTokenBoxes } from './balanceSync.js'
+import { getAddressLabel } from '../ergo/labels.js'
+import { decodeErgoAddressType } from '../ergo/address.js'
+import { getTrackedTokenIds } from '../db/trackedTokens.js'
+import { ensureTrackedTokensSelected } from './tokenSelection.js'
 
-const explorer = new ExplorerClient()
-const TTL_MS = 900_000 // 15min — heavier to compute (paginates box history), doesn't need to be second-fresh
+export interface HolderEntry {
+  address: string
+  amount: number
+  label: string | null
+  // Whether this holder is a real end-user wallet (P2PK) vs a contract
+  // (P2S/P2SH — a pool, vault, bank reserve, etc.). circulatingSupply
+  // only counts P2PK balances, so "this holder's % of supply" only means
+  // anything for a P2PK holder — a contract's amount divided by
+  // circulatingSupply can come out well over 100% (found via code review:
+  // SigUSD's bank contract, holding ~99.9997% of declared supply as an
+  // unsold reserve, showed as a holder with a six-figure percentage).
+  // Consumers should only compute/show a percentage when this is true.
+  isP2PK: boolean
+}
 
 export interface TokenStats {
   circulatingSupply: number
   holders: number
+  topHolders: HolderEntry[]
 }
 
-// Real Ergo token IDs for our tracked symbols — found via Spectrum's market
-// data (the quoteId on each ERG-quoted pair), not guessed.
-const TOKEN_IDS: Record<string, string> = {
-  SigUSD: '03faf2cb329f2e90d6d23b58d91bbb6c046aa143261cc21f52fbe2824bfcbf04',
-  CMT: '0cd8c9f416e5b1ca9f986a7f10a84191dfb85941619e49e53c0dc30ebf83324b',
-  PAI: '1fd6e032e8476c4aa54c18c1a308dce83940e8f4a28f576440513ed7326ad489',
-  RSN: '8b08cdd5449a9592a9e79711d7d79249d7a03c535d17efaee83e216e80a44c4b',
-  EXLE: '007fd64d1ee54d78dd269c8930a38286caa28d3f29d27cadcb796418ab15c283',
-}
-
-// We tried emissionAmount from /tokens/{id} first — it's wrong for
-// bank-issued tokens like SigUSD (a huge pre-allocated ceiling, not real
-// supply; gave a $106B market cap for a token worth roughly $9-10M).
-// Summing the amount actually sitting in every currently-unspent box is the
-// correct circulating supply, and counting distinct addresses across those
-// same boxes gives holders in the same pass. "Holders" here includes
-// contract addresses (DEX pools, lending boxes) alongside regular wallets —
-// same as most simple token trackers.
+// Holders/circulating supply are a local SQL query (see db/tokenBoxes.ts)
+// instead of a live paginated fetch against the public Explorer API — that
+// expensive fetch only happens once, ever, per token
+// (prices/balanceSync.ts's bootstrapTokenBoxes), kicked off in the
+// background below and kept current afterward by incremental sync (see
+// balanceSync.ts, wired into the ZMQ feed and the swap-polling fallback).
+// From here on this is just reading whatever the local index currently
+// says, which is why it's synchronous and no longer needs the multi-minute
+// stale-while-revalidate dance the old live-recompute version did — a
+// SQLite GROUP BY over a few thousand rows is milliseconds, not minutes.
 //
-// Tokens are processed one at a time on purpose: each one already fans out
-// several concurrent page requests internally (see
-// ExplorerClient.getUnspentHoldersByTokenId), and running 5 tokens' worth
-// of that at once — up to ~25 requests in flight — made the public API
-// noticeably slower per-request instead of faster overall (measured: one
-// token alone ~65s, all 5 "in parallel" ~234s). Sequential per-token beats
-// over-parallelizing against someone else's rate limits.
-async function computeStats(): Promise<Record<string, TokenStats>> {
+// Circulating supply counts P2PK (real end-user wallet) balances only —
+// anything held at a P2S/P2SH (smart-contract) address is excluded, since
+// that's a bank/vault reserve, an AMM pool, a staking/lending lock, etc.,
+// not tokens actually in someone's hands. This is what SigUSD needed a
+// hand-picked address exclusion for originally (its bank contract holds
+// ~99.9997% of "supply" as an unsold reserve) — generalizing to "exclude
+// every non-P2PK holder" fixes that without needing to know SigUSD's bank
+// address specifically, and catches the same failure mode on any other
+// token with a similar reserve/vault pattern (confirmed necessary: a naive
+// full-supply sum put a bridge-wrapped token's market cap in the trillions
+// during initial top-20 selection, entirely from its bridge vault box).
+// topHolders is NOT filtered the same way — a contract holding a big
+// balance is real, useful information (e.g. "Phoenix HodlCOMET 10% Bank"
+// shows up there, correctly labeled), it just isn't "circulating."
+export function getTokenStats(): Record<string, TokenStats> {
   const data: Record<string, TokenStats> = {}
 
-  for (const [symbol, tokenId] of Object.entries(TOKEN_IDS)) {
-    try {
-      const boxes = await explorer.getUnspentHoldersByTokenId(tokenId)
-      if (boxes.length === 0) continue
+  for (const [symbol, tokenId] of Object.entries(getTrackedTokenIds())) {
+    const rows = getHolderSummary(tokenId)
+    if (rows.length === 0) continue
 
-      const decimals = boxes[0].decimals
-      const circulatingSupply = boxes.reduce((sum, b) => sum + b.amount, 0) / 10 ** decimals
-      const holders = new Set(boxes.map((b) => b.address)).size
+    const decimals = rows[0].decimals
+    const p2pkRows = rows.filter((r) => decodeErgoAddressType(r.address) === 1)
+    const circulatingSupply = p2pkRows.reduce((sum, r) => sum + r.amount_raw, 0) / 10 ** decimals
+    const topHolders: HolderEntry[] = rows.slice(0, 10).map((r) => ({
+      address: r.address,
+      amount: r.amount_raw / 10 ** decimals,
+      label: getAddressLabel(r.address)?.label ?? null,
+      isP2PK: decodeErgoAddressType(r.address) === 1,
+    }))
 
-      data[symbol] = { circulatingSupply, holders }
-    } catch {
-      // leave this symbol out of `data` — route falls back to mock
-    }
+    data[symbol] = { circulatingSupply, holders: p2pkRows.length, topHolders }
   }
 
   return data
 }
 
-// This pages through thousands of boxes against a public API with several
-// seconds of latency per request — a cold computation can take the better
-// part of a minute. Nobody should have to wait that long for a page load,
-// so this is stale-while-revalidate: once there's anything cached, callers
-// always get an immediate answer, and a stale cache triggers a background
-// refresh instead of blocking. Only the very first call after boot (no
-// cache yet) has to wait — mitigated by warming it below at import time.
-let cache: { data: Record<string, TokenStats>; ts: number } | null = null
-let inFlight: Promise<Record<string, TokenStats>> | null = null
+// Bootstraps every tracked token's local box index in the background —
+// idempotent (skips tokens already bootstrapped via isBootstrapped), so
+// this is cheap on every pass except the first time a token is seen.
+// Sequential per-token, same reasoning as before: this still fans out
+// several concurrent page requests internally per token, and running
+// multiple tokens' worth of that at once made the public API slower
+// per-request in testing.
+//
+// This used to run once at boot and never again — a token whose bootstrap
+// failed (a transient public-API blip) stayed unbootstrapped (holders/
+// supply permanently "—") until the *next full process restart*. Found
+// the hard way: COMET sat unbootstrapped for the 6 weeks this backend
+// happened to stay up without a restart, completely silently. Trade
+// backfill (see swaps.ts's backfillTrackedTokensLoop) already had this
+// exact retry shape; bootstrap gets the same one now — loop with a retry
+// delay, re-check the tracked-token set each pass (so a token added later
+// gets picked up too).
+//
+// This must never fully exit (an earlier version had `if (allDone) break`
+// here) — tokenSelection.ts's syncTrackedTokensLoop can add a genuinely
+// new token at any later time (every 30 min), and a loop that already
+// returned never bootstraps it: the exact COMET bug above, reintroduced
+// for any token tracked after the *first* time everything caught up.
+// Instead: short retry delay while any token still needs bootstrapping,
+// a longer idle delay once everything's caught up (just rechecking for
+// newly-tracked tokens) — same dual-delay shape as backfillTrackedTokensLoop.
+const BOOTSTRAP_RETRY_DELAY_MS = 10 * 60 * 1000
+const BOOTSTRAP_IDLE_RECHECK_DELAY_MS = 30 * 60 * 1000
 
-// Assignment happens synchronously before the first `await` inside
-// computeStats() yields control, so concurrent callers within the same
-// tick all see the same in-flight promise instead of each kicking off
-// their own duplicate computation.
-function startComputing(): Promise<Record<string, TokenStats>> {
-  if (!inFlight) {
-    inFlight = computeStats().finally(() => {
-      inFlight = null
-    })
-    inFlight.then((data) => {
-      cache = { data, ts: Date.now() }
-    }).catch(() => {})
+async function bootstrapAllTrackedTokensLoop(): Promise<void> {
+  await ensureTrackedTokensSelected()
+  for (;;) {
+    const trackedIds = Object.values(getTrackedTokenIds())
+    let anyStillWorking = false
+
+    for (const tokenId of trackedIds) {
+      if (isBootstrapped(tokenId)) continue
+      try {
+        await bootstrapTokenBoxes(tokenId)
+      } catch {
+        anyStillWorking = true // best-effort — retried next cycle rather than abandoned
+      }
+    }
+
+    await new Promise((resolve) =>
+      setTimeout(resolve, anyStillWorking ? BOOTSTRAP_RETRY_DELAY_MS : BOOTSTRAP_IDLE_RECHECK_DELAY_MS),
+    )
   }
-  return inFlight
 }
 
-export async function getTokenStats(): Promise<Record<string, TokenStats>> {
-  // Never block a request on the multi-minute computation — even on a cold
-  // start (e.g. right after a dev-server restart wipes the cache), kick it
-  // off in the background and return empty; callers fall back to mock
-  // values until the first fill lands.
-  if (!cache || Date.now() - cache.ts >= TTL_MS) startComputing()
-  return cache?.data ?? {}
-}
-
-void getTokenStats().catch(() => {})
+void bootstrapAllTrackedTokensLoop()

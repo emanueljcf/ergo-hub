@@ -4,6 +4,7 @@ import { tokenRoutes } from './routes/tokens.js'
 import { portfolioRoutes } from './routes/portfolio.js'
 import { favoritesRoutes } from './routes/favorites.js'
 import { pricesRoutes } from './routes/prices.js'
+import { startZmqFeed } from './prices/zmqFeed.js'
 
 // Default find-my-way maxParamLength is 100 — too short for a comma-joined
 // list of Ergo addresses (~51 chars each) in the portfolio route.
@@ -21,3 +22,5 @@ app.listen({ port, host: '0.0.0.0' }).catch((err) => {
   app.log.error(err)
   process.exit(1)
 })
+
+void startZmqFeed()

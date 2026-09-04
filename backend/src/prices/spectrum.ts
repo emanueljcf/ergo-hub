@@ -1,6 +1,17 @@
+import { memoizeWithTtl } from '../util/memoize.js'
+
 const TTL_MS = 60_000
 const NANOERG_PER_ERG = 1_000_000_000
 
+// IMPORTANT: baseVolume/quoteVolume are NOT a 24h figure despite the field
+// living under a "price-tracking" API — every entry's `window` is
+// `{from: null, to: null}`, and passing `?window=24h` on the request
+// changes nothing (tested directly: identical values with and without it).
+// This is unwindowed cumulative volume for the pool, full stop. We
+// initially treated it as 24h volume everywhere in the UI, which was
+// wrong — fixed by labeling it "Total Volume" wherever this feeds the UI,
+// and computing genuine 24h volume for tracked tokens from our own trade
+// ledger instead (see prices/history.ts get24hVolume).
 interface SpectrumMarket {
   baseSymbol: string
   quoteId: string
@@ -9,56 +20,23 @@ interface SpectrumMarket {
   baseVolume: { value: number }
 }
 
-let cache: { data: SpectrumMarket[]; ts: number } | null = null
-
-async function getMarkets(): Promise<SpectrumMarket[]> {
-  if (cache && Date.now() - cache.ts < TTL_MS) return cache.data
-  const res = await fetch('https://api.spectrum.fi/v1/price-tracking/markets')
-  if (!res.ok) throw new Error(`Spectrum API ${res.status}`)
-  const data = (await res.json()) as SpectrumMarket[]
-  cache = { data, ts: Date.now() }
-  return data
-}
-
-// Maps our mock token symbols to Spectrum's actual market tickers — these
-// don't always match (e.g. our "CMT" is listed there as "COMET").
-const TICKER_MAP: Record<string, string> = {
-  SigUSD: 'SigUSD',
-  CMT: 'COMET',
-  PAI: 'Paideia',
-  RSN: 'RSN',
-  EXLE: 'EXLE',
-}
-
-export interface TokenErgPrice {
-  priceErg: number
-  volumeErg: number
-}
-
-// Ergo AMM pools trade against ERG, so a token's price only exists relative
-// to ERG here — USD conversion happens by multiplying by the ERG/USD rate
-// from CoinGecko, one layer up.
-export async function getTokenPricesInErg(): Promise<Record<string, TokenErgPrice>> {
-  const markets = await getMarkets()
-  const result: Record<string, TokenErgPrice> = {}
-
-  for (const [ourSymbol, ticker] of Object.entries(TICKER_MAP)) {
-    const pairs = markets.filter((m) => m.baseSymbol === 'ERG' && m.quoteSymbol === ticker)
-    if (!pairs.length) continue
-
-    // Several pools can exist for the same pair — pick the one with the
-    // most ERG volume as the canonical/liquid one.
-    const best = pairs.reduce((a, b) => (a.baseVolume.value > b.baseVolume.value ? a : b))
-    if (best.lastPrice <= 0) continue
-
-    result[ourSymbol] = {
-      priceErg: 1 / best.lastPrice,
-      volumeErg: best.baseVolume.value / NANOERG_PER_ERG,
-    }
-  }
-
-  return result
-}
+// Found via code review: this used to hand-roll its own cache with no
+// in-flight-dedup guard and no stale-on-error fallback — unlike
+// coingecko.ts's getErgMarketData, which already had both. A cold-cache
+// thundering herd (several requests racing the moment the TTL expires)
+// used to fire one upstream fetch per request instead of sharing one, and
+// a transient Spectrum error right at that moment blanked the entire
+// token table instead of serving the still-good data from moments
+// earlier.
+const getMarkets = memoizeWithTtl<SpectrumMarket[]>(
+  async () => {
+    const res = await fetch('https://api.spectrum.fi/v1/price-tracking/markets')
+    if (!res.ok) throw new Error(`Spectrum API ${res.status}`)
+    return (await res.json()) as SpectrumMarket[]
+  },
+  TTL_MS,
+  { staleOnError: true },
+)
 
 export interface ErgMarket {
   tokenId: string

@@ -1,4 +1,16 @@
 const BASE_URL = process.env.ERGO_EXPLORER_URL ?? 'https://api.ergoplatform.com'
+const REQUEST_TIMEOUT_MS = 30_000
+
+// Plain fetch() has no timeout — a stuck/degraded connection to the public
+// API hangs the caller forever instead of failing fast and letting normal
+// retry logic (per-token try/catch loops throughout prices/) take over.
+// Found the hard way: tokenSelection.ts's holder-count fan-out against
+// /boxes/unspent/byTokenId stalled indefinitely when that endpoint started
+// timing out under load, with no way to recover short of a process
+// restart.
+function fetchWithTimeout(url: string): Promise<Response> {
+  return fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+}
 
 export interface ExplorerToken {
   tokenId: string
@@ -13,33 +25,122 @@ export interface AddressBalance {
   tokens: ExplorerToken[]
 }
 
+// EIP-004 token registration data, set once at mint time and immutable
+// afterward — the box that issued the token, its declared total supply
+// (raw units), and the name/description/decimals its minter registered.
+export interface TokenRegistrationInfo {
+  id: string
+  boxId: string
+  emissionAmount: number
+  name: string | null
+  description: string | null
+  type: string | null
+  decimals: number
+}
+
+export interface ExplorerTxBox {
+  address: string
+  value: number
+  assets: { tokenId: string; amount: number }[]
+}
+
+export interface ExplorerTx {
+  id: string
+  timestamp: number
+  inputs: ExplorerTxBox[]
+  outputs: ExplorerTxBox[]
+}
+
+export interface TokenBoxHistoryItem {
+  boxId: string
+  address: string
+  transactionId: string
+  spentTransactionId: string | null
+  assets: { tokenId: string; amount: number; decimals: number }[]
+}
+
+export interface AddressTxSummary {
+  id: string
+  timestamp: number
+  numConfirmations: number
+}
+
 export class ExplorerClient {
   async getAddressBalance(address: string): Promise<AddressBalance> {
-    const res = await fetch(`${BASE_URL}/api/v1/addresses/${address}/balance/confirmed`)
+    const res = await fetchWithTimeout(`${BASE_URL}/api/v1/addresses/${address}/balance/confirmed`)
     if (!res.ok) throw new Error(`Explorer API ${res.status}`)
     return res.json() as Promise<AddressBalance>
   }
 
-  async getTokenInfo(tokenId: string) {
-    const res = await fetch(`${BASE_URL}/api/v1/tokens/${tokenId}`)
+  // Raw page at an arbitrary offset, oldest-first exactly as the API
+  // returns it (see note below on why that's the only order available).
+  // `total` is returned alongside so callers can walk further back
+  // (backfill) without an extra round trip to re-learn it.
+  async getTokenBoxHistoryPage(
+    tokenId: string,
+    offset: number,
+    limit = 100,
+  ): Promise<{ items: TokenBoxHistoryItem[]; total: number }> {
+    limit = Math.min(limit, 100) // API-enforced max
+    const res = await fetchWithTimeout(`${BASE_URL}/api/v1/boxes/byTokenId/${tokenId}?limit=${limit}&offset=${offset}`)
     if (!res.ok) throw new Error(`Explorer API ${res.status}`)
-    return res.json()
+    return res.json() as Promise<{ items: TokenBoxHistoryItem[]; total: number }>
   }
 
-  // Every currently-unspent box holding this token, address + raw amount
-  // only. Paginated — used to derive real circulating supply (sum of
-  // amounts) and holder count (distinct addresses), since neither is
-  // exposed as a ready-made endpoint.
-  async getUnspentHoldersByTokenId(tokenId: string): Promise<{ address: string; amount: number; decimals: number }[]> {
+  // Full (spent + unspent) box history for a token, newest first — used to
+  // gather candidate transaction ids that might be AMM swaps.
+  //
+  // This endpoint silently ignores sortBy/sortDirection (confirmed
+  // empirically — passing them returns the exact same order as passing
+  // nothing) and always returns oldest-first by insertion order. The only
+  // way to reach the newest items is to page to the end: fetch page 1 to
+  // learn `total`, then re-fetch at offset = total - limit and reverse.
+  async getTokenBoxHistory(tokenId: string, limit = 100): Promise<TokenBoxHistoryItem[]> {
+    limit = Math.min(limit, 100) // API-enforced max
+    const { total } = await this.getTokenBoxHistoryPage(tokenId, 0, 1)
+    if (total === 0) return []
+
+    const offset = Math.max(total - limit, 0)
+    const page = await this.getTokenBoxHistoryPage(tokenId, offset, limit)
+    return page.items.reverse()
+  }
+
+  async getTransaction(txId: string): Promise<ExplorerTx> {
+    const res = await fetchWithTimeout(`${BASE_URL}/api/v1/transactions/${txId}`)
+    if (!res.ok) throw new Error(`Explorer API ${res.status}`)
+    return res.json() as Promise<ExplorerTx>
+  }
+
+  async getAddressTransactions(address: string, limit = 15): Promise<AddressTxSummary[]> {
+    const res = await fetchWithTimeout(`${BASE_URL}/api/v1/addresses/${address}/transactions?limit=${limit}`)
+    if (!res.ok) throw new Error(`Explorer API ${res.status}`)
+    const data = (await res.json()) as { items: AddressTxSummary[] }
+    return data.items
+  }
+
+  async getTokenInfo(tokenId: string): Promise<TokenRegistrationInfo> {
+    const res = await fetchWithTimeout(`${BASE_URL}/api/v1/tokens/${tokenId}`)
+    if (!res.ok) throw new Error(`Explorer API ${res.status}`)
+    return res.json() as Promise<TokenRegistrationInfo>
+  }
+
+  // Every currently-unspent box holding this token. Paginated — used to
+  // bootstrap the local token_boxes index (see db/tokenBoxes.ts and
+  // prices/balanceSync.ts), which is what actually answers "circulating
+  // supply"/"holders" afterward, so this only needs to run once per token
+  // rather than on every stats refresh.
+  async getUnspentHoldersByTokenId(
+    tokenId: string,
+  ): Promise<{ boxId: string; address: string; amount: number; decimals: number }[]> {
     const limit = 100 // API-enforced max
-    const CONCURRENCY = 5
+    const CONCURRENCY = 3
 
     type Page = {
-      items: { address: string; assets: { tokenId: string; amount: number; decimals: number }[] }[]
+      items: { boxId: string; address: string; assets: { tokenId: string; amount: number; decimals: number }[] }[]
       total: number
     }
     const fetchPage = async (offset: number): Promise<Page> => {
-      const res = await fetch(`${BASE_URL}/api/v1/boxes/unspent/byTokenId/${tokenId}?limit=${limit}&offset=${offset}`)
+      const res = await fetchWithTimeout(`${BASE_URL}/api/v1/boxes/unspent/byTokenId/${tokenId}?limit=${limit}&offset=${offset}`)
       if (!res.ok) throw new Error(`Explorer API ${res.status}`)
       return res.json() as Promise<Page>
     }
@@ -58,11 +159,11 @@ export class ExplorerClient {
       pages.push(...batch)
     }
 
-    const results: { address: string; amount: number; decimals: number }[] = []
+    const results: { boxId: string; address: string; amount: number; decimals: number }[] = []
     for (const page of pages) {
       for (const box of page.items) {
         const asset = box.assets.find((a) => a.tokenId === tokenId)
-        if (asset) results.push({ address: box.address, amount: asset.amount, decimals: asset.decimals })
+        if (asset) results.push({ boxId: box.boxId, address: box.address, amount: asset.amount, decimals: asset.decimals })
       }
     }
 

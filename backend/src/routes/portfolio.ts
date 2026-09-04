@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
-import { ExplorerClient } from '../ergo/explorerClient.js'
+import { ExplorerClient, type AddressTxSummary } from '../ergo/explorerClient.js'
 import { getErgPriceUsd } from '../prices/coingecko.js'
+import { getAddressLabel } from '../ergo/labels.js'
 
 const explorer = new ExplorerClient()
 const NANOERG_PER_ERG = 1_000_000_000
@@ -58,6 +59,10 @@ export async function portfolioRoutes(app: FastifyInstance) {
 
     return {
       addresses: addressList,
+      // Only meaningful for the single-address case (the hidden
+      // per-address wallet view) — a multi-address portfolio has no one
+      // address to label.
+      addressLabel: addressList.length === 1 ? getAddressLabel(addressList[0]) : null,
       ergAmount,
       ergPriceUsd,
       ergValueUsd,
@@ -65,5 +70,22 @@ export async function portfolioRoutes(app: FastifyInstance) {
       tokens: tokens.filter((t) => !t.isNft),
       nfts: tokens.filter((t) => t.isNft),
     }
+  })
+
+  app.get<{ Params: { addresses: string } }>('/:addresses/transactions', async (req) => {
+    const addressList = [...new Set(req.params.addresses.split(',').map((a) => a.trim()).filter(Boolean))]
+
+    const perAddress = await Promise.all(
+      addressList.map((addr) => explorer.getAddressTransactions(addr, 15).catch(() => [] as AddressTxSummary[])),
+    )
+
+    const merged = new Map<string, AddressTxSummary>()
+    for (const txs of perAddress) for (const tx of txs) merged.set(tx.id, tx)
+
+    const transactions = Array.from(merged.values())
+      .sort((a, b) => b.timestamp - a.timestamp)
+      .slice(0, 15)
+
+    return { transactions }
   })
 }
