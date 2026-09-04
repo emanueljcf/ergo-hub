@@ -7,7 +7,9 @@ interface TokenHistory {
   candles: Candle[]
 }
 
-export function useTokenHistory(tokenId: string | undefined) {
+// `days` mirrors the chart's range selector (7D/30D/90D/1Y) — omitted or
+// 0 means the full real history, not a guessed range.
+export function useTokenHistory(tokenId: string | undefined, days?: number) {
   const [data, setData] = useState<TokenHistory | null>(null)
 
   useEffect(() => {
@@ -15,13 +17,15 @@ export function useTokenHistory(tokenId: string | undefined) {
       setData(null)
       return
     }
-    // Guards against a stale response landing after tokenId has already
-    // changed (found via code review — without this, quickly switching
-    // from token A's page to token B's before A's slower response arrives
-    // could overwrite B's correct chart/period data with A's). Same
-    // pattern useTokenTrades.ts already uses.
+    // Guards against a stale response landing after tokenId/days has
+    // already changed (found via code review — without this, quickly
+    // switching from token A's page to token B's, or flipping the range
+    // selector, before the slower response arrives could overwrite the
+    // correct chart/period data with stale data). Same pattern
+    // useTokenTrades.ts already uses.
     let cancelled = false
-    fetch(`/api/tokens/${tokenId}/history`)
+    const query = days ? `?days=${days}` : ''
+    fetch(`/api/tokens/${tokenId}/history${query}`)
       .then((res) => res.json() as Promise<TokenHistory>)
       .then((history) => {
         if (!cancelled) setData(history)
@@ -30,7 +34,7 @@ export function useTokenHistory(tokenId: string | undefined) {
     return () => {
       cancelled = true
     }
-  }, [tokenId])
+  }, [tokenId, days])
 
   return data
 }

@@ -57,13 +57,19 @@ export interface Candle {
   high: number
   low: number
   close: number
+  // Real, from the trade ledger's own amount_erg — not Spectrum's
+  // unwindowed baseVolume (see spectrum.ts) and not a guess for a day
+  // with no trades (those days just don't produce a bar at all).
+  volumeErg: number
 }
 
 // Daily bars bucketed directly from real trade prints — no synthetic walk,
 // no rescaling to match "today's" price. A quiet day with zero real trades
 // simply produces no bar for that day rather than an interpolated one.
-export function getDailyCandles(tokenId: string, days = 90): Candle[] {
-  const since = Date.now() - days * 24 * 60 * 60 * 1000
+// `days` omitted (or 0) means the full history — every real trade ever
+// detected for this token, for the chart's "All" range.
+export function getDailyCandles(tokenId: string, days?: number): Candle[] {
+  const since = days ? Date.now() - days * 24 * 60 * 60 * 1000 : 0
   const trades = getTradesSince(tokenId, since) // ascending by timestamp
 
   const byDay = new Map<string, Candle>()
@@ -71,11 +77,19 @@ export function getDailyCandles(tokenId: string, days = 90): Candle[] {
     const day = new Date(t.timestamp).toISOString().slice(0, 10)
     const existing = byDay.get(day)
     if (!existing) {
-      byDay.set(day, { time: day, open: t.price_erg, high: t.price_erg, low: t.price_erg, close: t.price_erg })
+      byDay.set(day, {
+        time: day,
+        open: t.price_erg,
+        high: t.price_erg,
+        low: t.price_erg,
+        close: t.price_erg,
+        volumeErg: t.amount_erg,
+      })
     } else {
       existing.high = Math.max(existing.high, t.price_erg)
       existing.low = Math.min(existing.low, t.price_erg)
       existing.close = t.price_erg // trades are ascending, so the last one processed per day is chronologically last
+      existing.volumeErg += t.amount_erg
     }
   }
 

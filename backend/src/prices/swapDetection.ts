@@ -60,6 +60,47 @@ export function sumTokenAt(boxes: ExplorerTxBox[], address: string, tokenId: str
 // one candidate ever tried, parseSwap either misattributed a trade to the
 // wrong address or silently dropped a real trade whenever that wrong
 // address happened to come first in transaction order.
+//
+// Also requires the box to carry exactly 1 or 2 OTHER assets besides the
+// traded token — found by investigating real price spikes the user
+// noticed (RSN chart showing brief, huge, instantly-reverting price
+// jumps CruxFinance's chart didn't have). Traced two distinct false-
+// positive shapes to their actual transactions:
+//   - A plain wallet holding *only* the traded token, consolidating two
+//     of its own UTXOs (one with the token, one pure ERG) and paying a
+//     third party — singleton in, singleton out, opposite-direction
+//     delta, satisfying the old shape check by coincidence.
+//   - A multi-asset treasury/vault box holding ~10 unrelated tokens
+//     (confirmed via a real transaction) that happened to also receive
+//     more of the traded token than it sent out — passed a first version
+//     of this fix that only required "at least one other asset," since
+//     "at least one" doesn't rule out a box carrying nine of them.
+// A genuine Spectrum pool box, checked directly against a real trade,
+// carries exactly its pool identity NFT (amount 1) and a liquidity-token
+// reserve (a huge, constant amount) alongside the traded token — 2 other
+// assets, never many more. Bounding it at 1–2 catches both false-positive
+// shapes above while still matching real pools.
+//
+// Also excludes plain P2PK (single-sig wallet) addresses outright — a
+// THIRD false-positive shape, found chasing the last few remaining RSN
+// spikes after the two fixes above: an ordinary personal wallet that
+// happens to hold the traded token plus 1-2 other assets can still,
+// on rare occasion, show a singleton in/out with an opposite-direction
+// delta (e.g. an OTC-style manual trade with someone), satisfying every
+// check above by pure coincidence. Confirmed directly on-chain: the
+// address behind one such spike decoded to ergoTree `0008cd...`
+// (`Right(ConstantNode(SigmaProp(ProveDlog(...))))`) — a bare P2PK
+// script, not a contract — while the real pool for that same trading
+// pair, checked in the same way, is a ~570-character P2S script address.
+// Ergo mainnet P2PK addresses are always exactly 51 base58 characters
+// starting with '9'; no real AMM pool address takes that shape, so this
+// is a free, parsing-free way to rule wallets out without ever touching
+// ErgoTree/sigma-state (which this project can't do — see the module
+// header).
+function isP2pkAddress(address: string): boolean {
+  return address.length === 51 && address.startsWith('9')
+}
+
 export function findPoolLegCandidates(tx: ExplorerTx, tokenId: string): string[] {
   const inBoxes = new Map<string, ExplorerTxBox[]>()
   for (const i of tx.inputs) {
@@ -76,12 +117,17 @@ export function findPoolLegCandidates(tx: ExplorerTx, tokenId: string): string[]
 
   const candidates: string[] = []
   for (const [address, ins] of inBoxes) {
+    if (isP2pkAddress(address)) continue
     if (ins.length !== 1) continue
     const outs = outBoxes.get(address)
     if (!outs || outs.length !== 1) continue
     const inHasToken = ins[0].assets.some((a) => a.tokenId === tokenId)
     const outHasToken = outs[0].assets.some((a) => a.tokenId === tokenId)
-    if (inHasToken && outHasToken) candidates.push(address)
+    if (!inHasToken || !outHasToken) continue
+    const inOtherAssetCount = ins[0].assets.filter((a) => a.tokenId !== tokenId).length
+    const outOtherAssetCount = outs[0].assets.filter((a) => a.tokenId !== tokenId).length
+    const isPoolShaped = (n: number) => n >= 1 && n <= 2
+    if (isPoolShaped(inOtherAssetCount) && isPoolShaped(outOtherAssetCount)) candidates.push(address)
   }
   return candidates
 }

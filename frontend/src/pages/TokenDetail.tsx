@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { createChart, CandlestickSeries, ColorType, type IChartApi } from 'lightweight-charts'
+import {
+  createChart,
+  CandlestickSeries,
+  HistogramSeries,
+  ColorType,
+  type IChartApi,
+  type ISeriesApi,
+  type MouseEventParams,
+  type Time,
+} from 'lightweight-charts'
 import { ArrowLeft, ArrowDown, ExternalLink, Star } from 'lucide-react'
 import {
   findTokenById,
@@ -22,6 +31,15 @@ import { useCurrency } from '../hooks/useCurrency.tsx'
 import { truncateAddress } from '../lib/wallet.ts'
 import ergoLogo from '../assets/ergo-logo.svg'
 
+// 0 means "All" — see history.ts's getDailyCandles(tokenId, days) contract.
+const RANGE_OPTIONS: { label: string; days: number }[] = [
+  { label: '7D', days: 7 },
+  { label: '30D', days: 30 },
+  { label: '90D', days: 90 },
+  { label: '1Y', days: 365 },
+  { label: 'All', days: 0 },
+]
+
 export function TokenDetail() {
   // Route is /tokens/:id, where id is a real tokenId or the literal "ERG"
   // — never a display symbol. Ticker symbols aren't unique on a
@@ -40,6 +58,19 @@ export function TokenDetail() {
   const [currency, setCurrency] = useState<Currency>('USD')
   const chartContainerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
+  const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null)
+  const volumeSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null)
+  // 0 means "All" — the full real history, not a guessed range. Matches
+  // history.ts's getDailyCandles(tokenId, days) contract.
+  const [rangeDays, setRangeDays] = useState(90)
+  const [crosshairInfo, setCrosshairInfo] = useState<{
+    time: string
+    open: number
+    high: number
+    low: number
+    close: number
+    volumeErg: number
+  } | null>(null)
 
   const isErg = id.toUpperCase() === 'ERG'
   const token = isErg ? null : findTokenById(id)
@@ -65,7 +96,7 @@ export function TokenDetail() {
 
   // Matched by tokenId, the only reliable key (see route comment above).
   const real = data?.tokenId ? Object.values(prices?.tokens ?? {}).find((t) => t.tokenId === data.tokenId) : undefined
-  const history = useTokenHistory(data?.tokenId)
+  const history = useTokenHistory(data?.tokenId, rangeDays)
   const candles = history?.candles ?? []
 
   const priceUsd = isErg ? (prices?.ergUsd ?? null) : (real?.priceUsd ?? listEntry?.priceUsd ?? null)
@@ -98,22 +129,74 @@ export function TokenDetail() {
     })
     chartRef.current = chart
 
-    const series = chart.addSeries(CandlestickSeries, {
+    const candleSeries = chart.addSeries(CandlestickSeries, {
       upColor: '#3FB950',
       downColor: '#F85149',
       borderVisible: false,
       wickUpColor: '#3FB950',
       wickDownColor: '#F85149',
     })
-    series.setData(candles)
+    candleSeries.setData(candles)
+    candleSeriesRef.current = candleSeries
+
+    // Volume pane, TradingView-style — a second pane below price, same
+    // time axis, bars colored to match that day's candle direction. Real
+    // volume from our own trade ledger (Candle.volumeErg), not a guess.
+    const volumeSeries = chart.addSeries(
+      HistogramSeries,
+      { color: '#3FB950', priceFormat: { type: 'volume' } },
+      1, // pane index 1 — below the price pane (0)
+    )
+    volumeSeries.setData(
+      candles.map((c) => ({
+        time: c.time as Time,
+        value: c.volumeErg,
+        color: c.close >= c.open ? 'rgba(63, 185, 80, 0.5)' : 'rgba(248, 81, 73, 0.5)',
+      })),
+    )
+    volumeSeriesRef.current = volumeSeries
+
+    const panes = chart.panes()
+    panes[0]?.setStretchFactor(3)
+    panes[1]?.setStretchFactor(1)
+
     chart.timeScale().fitContent()
+
+    // Floating OHLC/volume legend, updated as the crosshair moves — the
+    // core piece of a TradingView-style chart that a bare candlestick
+    // series doesn't give you on its own.
+    const onCrosshairMove = (param: MouseEventParams<Time>) => {
+      if (!param.time) {
+        setCrosshairInfo(null)
+        return
+      }
+      const bar = param.seriesData.get(candleSeries) as { open: number; high: number; low: number; close: number } | undefined
+      const vol = param.seriesData.get(volumeSeries) as { value: number } | undefined
+      if (!bar) {
+        setCrosshairInfo(null)
+        return
+      }
+      setCrosshairInfo({
+        time: String(param.time),
+        open: bar.open,
+        high: bar.high,
+        low: bar.low,
+        close: bar.close,
+        volumeErg: vol?.value ?? 0,
+      })
+    }
+    chart.subscribeCrosshairMove(onCrosshairMove)
 
     const onResize = () => chart.applyOptions({ width: container.clientWidth })
     window.addEventListener('resize', onResize)
     return () => {
       window.removeEventListener('resize', onResize)
+      chart.unsubscribeCrosshairMove(onCrosshairMove)
       chart.remove()
       chartRef.current = null
+      candleSeriesRef.current = null
+      volumeSeriesRef.current = null
+      setCrosshairInfo(null)
     }
   }, [candles])
 
@@ -205,6 +288,49 @@ export function TokenDetail() {
         <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-4">
           {candles.length > 0 ? (
             <>
+              <div className="flex items-center justify-between mb-2">
+                {/* OHLC/volume legend — populated on crosshair hover, hidden
+                otherwise (matches TradingView's own convention rather than
+                showing a stale "latest bar" value that could be mistaken
+                for live). */}
+                <div className="font-mono text-xs text-ergo-muted min-h-[1rem]">
+                  {crosshairInfo && (
+                    <span className="flex items-center gap-3 flex-wrap">
+                      <span>{crosshairInfo.time}</span>
+                      <span>
+                        O <span className="text-ergo-text">{formatErgPrice(crosshairInfo.open)}</span>
+                      </span>
+                      <span>
+                        H <span className="text-ergo-up">{formatErgPrice(crosshairInfo.high)}</span>
+                      </span>
+                      <span>
+                        L <span className="text-ergo-down">{formatErgPrice(crosshairInfo.low)}</span>
+                      </span>
+                      <span>
+                        C <span className="text-ergo-text">{formatErgPrice(crosshairInfo.close)}</span>
+                      </span>
+                      <span>
+                        Vol <span className="text-ergo-text">{formatCompactErg(crosshairInfo.volumeErg)}</span>
+                      </span>
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1 flex-none">
+                  {RANGE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.label}
+                      onClick={() => setRangeDays(opt.days)}
+                      className={`text-xs font-semibold px-2 py-1 rounded transition-colors ${
+                        rangeDays === opt.days
+                          ? 'bg-ergo-orange/15 text-ergo-orange'
+                          : 'text-ergo-muted hover:text-ergo-text'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div ref={chartContainerRef} className="w-full h-[396px]" />
               <p className="text-ergo-muted text-[0.65rem] text-center pt-1">
                 Priced in ERG — built from real trades, still filling in as more history accumulates.
