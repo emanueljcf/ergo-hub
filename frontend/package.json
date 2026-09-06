@@ -9,8 +9,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@ergolabs/ergo-dex-sdk": "^1.9.67-beta.4",
-    "@ergolabs/ergo-sdk": "^0.5.7",
+    "@ergolabs/ergo-dex-sdk": "1.9.67-beta.4",
+    "@ergolabs/ergo-sdk": "0.5.7",
     "lightweight-charts": "^5.2.0",
     "lucide-react": "^0.395.0",
     "react": "^18.3.1",

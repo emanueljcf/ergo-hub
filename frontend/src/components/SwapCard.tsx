@@ -17,6 +17,13 @@ import {
 interface Props {
   tokenId: string
   tokenSymbol: string
+  // Our own independently-computed real price (from the trade ledger,
+  // not Spectrum's own API) — passed through to findPool() purely as a
+  // plausibility cross-check against the pool's live reserves before
+  // ever quoting a swap against them. See spectrumSwap.ts's findPool()
+  // for what this catches. Optional: null/undefined for an untracked
+  // token just skips the extra check, it isn't itself a red flag.
+  expectedPriceErg?: number | null
 }
 
 type PoolStatus = 'loading' | 'found' | 'none'
@@ -27,10 +34,11 @@ type SwapStatus = 'idle' | 'awaiting-signature' | 'submitting' | 'success' | 'er
 // Spectrum's existing bot network executes it exactly like any order
 // placed on their own site). Replaces the earlier disabled "Coming soon"
 // mock.
-export function SwapCard({ tokenId, tokenSymbol }: Props) {
+export function SwapCard({ tokenId, tokenSymbol, expectedPriceErg }: Props) {
   const wallet = useWallet()
   const [pool, setPool] = useState<AmmPool | null>(null)
   const [poolStatus, setPoolStatus] = useState<PoolStatus>('loading')
+  const [poolError, setPoolError] = useState<string | null>(null)
   const [inputIsErg, setInputIsErg] = useState(true)
   const [inputText, setInputText] = useState('')
   const [maxSlippage, setMaxSlippage] = useState(DEFAULT_MAX_SLIPPAGE_PERCENT)
@@ -43,19 +51,26 @@ export function SwapCard({ tokenId, tokenSymbol }: Props) {
     let cancelled = false
     setPoolStatus('loading')
     setPool(null)
-    findPool(tokenId)
+    setPoolError(null)
+    findPool(tokenId, expectedPriceErg)
       .then((p) => {
         if (cancelled) return
         setPool(p ?? null)
         setPoolStatus(p ? 'found' : 'none')
       })
-      .catch(() => {
-        if (!cancelled) setPoolStatus('none')
+      .catch((err) => {
+        if (cancelled) return
+        // findPool() throwing (rather than just returning undefined) means
+        // a real safety check failed — pool validation or the reserve
+        // price cross-check, see spectrumSwap.ts — worth a distinct
+        // message from the plain "no pool exists" case.
+        setPoolStatus('none')
+        setPoolError(err instanceof Error ? err.message : 'Pool safety check failed')
       })
     return () => {
       cancelled = true
     }
-  }, [tokenId])
+  }, [tokenId, expectedPriceErg])
 
   const { ergAsset, tokenAsset } = useMemo(
     () => (pool ? getPoolAssets(pool) : { ergAsset: null, tokenAsset: null }),
@@ -104,7 +119,7 @@ export function SwapCard({ tokenId, tokenSymbol }: Props) {
   let buttonLabel = 'Swap'
   if (wallet.status !== 'connected') buttonLabel = 'Connect wallet to swap'
   else if (poolStatus === 'loading') buttonLabel = 'Loading pool…'
-  else if (poolStatus === 'none') buttonLabel = 'No real pool for this token'
+  else if (poolStatus === 'none') buttonLabel = poolError ? 'Pool safety check failed' : 'No real pool for this token'
   else if (!inputAmountRaw) buttonLabel = 'Enter an amount'
   else if (status === 'awaiting-signature') buttonLabel = 'Confirm in wallet…'
   else if (status === 'submitting') buttonLabel = 'Submitting…'
@@ -202,6 +217,7 @@ export function SwapCard({ tokenId, tokenSymbol }: Props) {
         </a>
       )}
       {status === 'error' && errorMessage && <p className="text-xs text-ergo-down text-center break-words">{errorMessage}</p>}
+      {poolError && <p className="text-xs text-ergo-down text-center break-words">{poolError}</p>}
 
       <button
         type="button"

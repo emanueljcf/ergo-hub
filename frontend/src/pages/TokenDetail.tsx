@@ -533,7 +533,7 @@ export function TokenDetail() {
                 }
               >
                 <Suspense fallback={<p className="text-xs text-ergo-muted text-center py-4">Loading swap…</p>}>
-                  <SwapCard tokenId={data.tokenId} tokenSymbol={data.symbol} />
+                  <SwapCard tokenId={data.tokenId} tokenSymbol={data.symbol} expectedPriceErg={priceErg} />
                 </Suspense>
               </ErrorBoundary>
             </section>

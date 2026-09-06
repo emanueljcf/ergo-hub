@@ -37,6 +37,7 @@ import {
   RustModule,
   AssetAmount,
   ergoBoxFromProxy,
+  ergoTreeFromAddress,
   unsignedErgoTxToProxy,
   ergoTxFromProxy,
   ergoTxToProxy,
@@ -57,6 +58,8 @@ import {
   makeNativePools,
   makeNativePoolActionsSelector,
   swapVars,
+  DefaultAmmPoolValidation,
+  OK,
   type AmmPool,
 } from '@ergolabs/ergo-dex-sdk'
 
@@ -83,6 +86,34 @@ export const DEFAULT_NITRO = 1.2 // max execution fee = minExFee * nitro
 export const DEFAULT_MAX_SLIPPAGE_PERCENT = 3
 
 export const DEFAULT_UI_FEE_BPS = 0 // 0 = removed entirely, see module header
+
+// --- Tamper-resistance constants, see security review, 2026-09-06 ---
+// These are pinned by value, copied here rather than imported from
+// @ergolabs/ergo-dex-sdk — the whole point is to notice if a future
+// compromised/malicious update to that package changed what an order box
+// actually looks like, which an import obviously can't do (we'd just be
+// comparing the compromised value against itself). Copied verbatim from
+// that package's amm/nativeFee/contracts/n2tTemplates.js
+// (SwapSellTemplate/SwapBuyTemplate) at review time.
+//
+// Why this check matters: a Spectrum swap order box has NO registers —
+// every parameter (pool, min output, fee, recipient) is a constant baked
+// into the box's own ErgoTree script. Constant 0 (`pk`, checked below) is
+// the single highest-value field in the whole transaction: the contract
+// requires the swap's proceeds to go there AND it's the refund key if the
+// order never fills. It's also the one field a human can't sanity-check
+// by eye in a wallet's confirmation popup, since the order box is a P2S
+// address — an opaque ~500+ character blob, unique per swap, not a
+// recognizable P2PK address. assertSafeSwapTx() below is the only real
+// defense against that constant being silently substituted somewhere
+// between this file computing `pk` and the transaction reaching the
+// wallet for signing (e.g. a compromised dependency, or a future XSS).
+const PINNED_SWAP_SELL_TEMPLATE =
+  'd803d6017300d602b2a4730100d6037302eb027201d195ed92b1a4730393b1db630872027304d804d604db63087202d605b2a5730500d606b2db63087205730600d6077e8c72060206edededededed938cb2720473070001730893c27205d07201938c72060173099272077e730a06927ec172050699997ec1a7069d9c72077e730b067e730c067e720306909c9c7e8cb27204730d0002067e7203067e730e069c9a7207730f9a9c7ec17202067e7310067e9c73117e7312050690b0ada5d90108639593c272087313c1720873147315d90108599a8c7208018c72080273167317'
+const PINNED_SWAP_BUY_TEMPLATE =
+  'd802d6017300d602b2a4730100eb027201d195ed92b1a4730293b1db630872027303d804d603db63087202d604b2a5730400d6059d9c7e99c17204c1a7067e7305067e730606d6068cb2db6308a773070002edededed938cb2720373080001730993c27204d072019272057e730a06909c9c7ec17202067e7206067e730b069c9a7205730c9a9c7e8cb27203730d0002067e730e067e9c72067e730f050690b0ada5d90107639593c272077310c1720773117312d90107599a8c7207018c72070273137314'
+const SIGMA_PROP_PREFIX_HEX = '08cd' // how a ProveDlog pubkey constant is serialized in an ErgoTree, confirmed against @ergolabs/ergo-dex-sdk's own constants.ts
+const STANDARD_MINER_FEE_NERG = 1_100_000n
 
 let rustModuleReady: Promise<unknown> | null = null
 // The SDK's address/transaction helpers are backed by ergo-lib-wasm-
@@ -120,7 +151,14 @@ async function getNativePools() {
 // template containing both assets — a different, arguably more direct
 // way to identify a real pool, not affected by any of the false-positive
 // patterns found and fixed in that other code path.
-export async function findPool(tokenId: string): Promise<AmmPool | undefined> {
+// expectedPriceErg: an independently-sourced ERG price for this token
+// (e.g. from our own backend's real trade ledger — see TokenDetail.tsx),
+// used purely as a plausibility cross-check on the pool's own live
+// reserves before ever quoting a swap against them — see the deviation
+// check below. Optional and non-blocking when absent: not every token
+// we can swap is one we already track real trade history for, and not
+// having an independent price to compare against isn't itself suspicious.
+export async function findPool(tokenId: string, expectedPriceErg?: number | null): Promise<AmmPool | undefined> {
   const nativePools = await getNativePools()
   // Real bug found via the isolated /swap-test page: a genuine n2t pool
   // box (confirmed directly against N2TAmmPoolsParser's own source) never
@@ -133,7 +171,49 @@ export async function findPool(tokenId: string): Promise<AmmPool | undefined> {
   // scopes this to n2t pool boxes specifically, so searching for the
   // traded token alone is sufficient.
   const [pools] = await nativePools.getByTokens([tokenId], { offset: 0, limit: 10 })
-  return pools.find((p) => (isNative(p.assetX) && p.assetY.id === tokenId) || (isNative(p.assetY) && p.assetX.id === tokenId))
+  const pool = pools.find((p) => (isNative(p.assetX) && p.assetY.id === tokenId) || (isNative(p.assetY) && p.assetX.id === tokenId))
+  if (!pool) return undefined
+
+  // Security: confirm this is a genuinely, correctly-initialized Spectrum
+  // pool before ever quoting a price or building an order against it —
+  // see project security review, 2026-09-06. The SDK's own template-hash
+  // matching (already baked into getByTokens above) only confirms the box
+  // is *shaped* like a pool; it doesn't confirm the pool NFT/LP token were
+  // actually minted the way a genuine Spectrum pool's are. Same class of
+  // concern as this project's own box-diffing false positives elsewhere
+  // (see backend swapDetection.ts) — a box can coincidentally or
+  // maliciously resemble the real thing.
+  const validation = await new DefaultAmmPoolValidation(explorer).validate(pool)
+  if (validation !== OK) {
+    throw new Error(`Pool for this token failed validation, refusing to use it: ${validation.join('; ')}`)
+  }
+
+  // Cross-check the pool's live reserve-implied price against a price we
+  // computed separately (our own real trade ledger) — catches a
+  // compromised or MITM'd Explorer response returning fabricated
+  // reserves, which would otherwise silently produce a legitimate-looking
+  // but bad minOutput (the on-chain contract enforces the *ratio* between
+  // reserves and minOutput, not that the reserves themselves are real).
+  if (expectedPriceErg != null && expectedPriceErg > 0) {
+    const { tokenAsset } = getPoolAssets(pool)
+    // getPoolAssets() gives asset *identity* (id/decimals), not reserve
+    // amounts — those live on pool.x/pool.y (AssetAmount, .asset +
+    // .amount), matched back to the native/token side the same way.
+    const ergReserve = isNative(pool.x.asset) ? pool.x.amount : pool.y.amount
+    const tokenReserve = isNative(pool.x.asset) ? pool.y.amount : pool.x.amount
+    if (tokenAsset.decimals != null) {
+      const impliedPriceErg = Number(ergReserve) / 10 ** 9 / (Number(tokenReserve) / 10 ** tokenAsset.decimals)
+      const maxDeviationMultiple = 5
+      const ratio = impliedPriceErg / expectedPriceErg
+      if (!Number.isFinite(ratio) || ratio > maxDeviationMultiple || ratio < 1 / maxDeviationMultiple) {
+        throw new Error(
+          `Pool price (${impliedPriceErg.toFixed(8)} ERG) is implausibly far from the known market price (${expectedPriceErg.toFixed(8)} ERG) — refusing to use it.`,
+        )
+      }
+    }
+  }
+
+  return pool
 }
 
 // Every real n2t pool has exactly one native (ERG) side and one token
@@ -247,6 +327,71 @@ export class NautilusWallet implements Wallet {
   }
 }
 
+// Independently re-verifies a just-built order transaction before it's
+// ever handed to the wallet for signing — see the module-header comment
+// on the pinned templates above for why this exists. Deliberately does
+// NOT reuse any of the SDK's own constant-decoding machinery: every check
+// here is a plain comparison against values this file itself computed
+// (pk, expected amounts) or a pinned local constant, so a compromised
+// @ergolabs/* dependency can't simultaneously build a bad transaction and
+// pass its own check. Throws (never returns a boolean a caller could
+// forget to check) on the first thing that doesn't match.
+function assertSafeSwapTx(
+  tx: UnsignedErgoTx,
+  check: {
+    inputIsErg: boolean
+    inputAmountRaw: bigint
+    inputAssetId: string
+    maxExFee: bigint
+    uiFee: bigint
+    pk: string
+    changeAddress: Address
+  },
+): void {
+  const { inputIsErg, inputAmountRaw, inputAssetId, maxExFee, uiFee, pk, changeAddress } = check
+
+  const expectedOutputCount = 1 /* order */ + (uiFee > 0n ? 1 : 0) /* ui reward */ + 1 /* change */ + 1 /* miner fee */
+  if (tx.outputs.length !== expectedOutputCount) {
+    throw new Error(`Refusing to sign: expected ${expectedOutputCount} outputs, built transaction has ${tx.outputs.length}`)
+  }
+
+  const orderBox = tx.outputs[0]
+  const expectedTemplate = inputIsErg ? PINNED_SWAP_SELL_TEMPLATE : PINNED_SWAP_BUY_TEMPLATE
+  if (!orderBox.ergoTree.endsWith(expectedTemplate)) {
+    throw new Error('Refusing to sign: order box script does not match the known Spectrum swap contract template')
+  }
+  // The single most important check in this function — see module header.
+  if (!orderBox.ergoTree.includes(SIGMA_PROP_PREFIX_HEX + pk)) {
+    throw new Error('Refusing to sign: order box is not addressed to your own wallet key')
+  }
+  const expectedOrderValue = inputIsErg ? inputAmountRaw + maxExFee : maxExFee
+  if (orderBox.value !== expectedOrderValue) {
+    throw new Error(`Refusing to sign: order box value ${orderBox.value} does not match the expected ${expectedOrderValue}`)
+  }
+  if (inputIsErg) {
+    if (orderBox.assets.length !== 0) {
+      throw new Error('Refusing to sign: order box should carry no tokens for an ERG-in swap')
+    }
+  } else {
+    const carried = orderBox.assets.length === 1 ? orderBox.assets[0] : undefined
+    if (!carried || carried.tokenId !== inputAssetId || carried.amount !== inputAmountRaw) {
+      throw new Error('Refusing to sign: order box does not carry exactly the expected input token amount')
+    }
+  }
+
+  // Change must come back to the connected wallet's own address — never
+  // anywhere else.
+  const changeBox = tx.outputs[tx.outputs.length - 2]
+  if (changeBox.ergoTree !== ergoTreeFromAddress(changeAddress)) {
+    throw new Error('Refusing to sign: change output is not addressed back to your own wallet')
+  }
+
+  const minerFeeBox = tx.outputs[tx.outputs.length - 1]
+  if (minerFeeBox.value !== STANDARD_MINER_FEE_NERG || minerFeeBox.assets.length !== 0) {
+    throw new Error('Refusing to sign: miner fee output does not match the expected standard network fee')
+  }
+}
+
 export interface BuildSwapOptions {
   pool: AmmPool
   inputIsErg: boolean
@@ -335,6 +480,22 @@ export async function buildSwapTx(opts: BuildSwapOptions): Promise<{ tx: Unsigne
     },
   )
   const tx = txAssembler.assemble(txRequest, networkContext)
+
+  // Last line of defense before this transaction is ever offered to the
+  // wallet for signing — see assertSafeSwapTx's own header comment.
+  // Deliberately runs unconditionally, inside buildSwapTx itself rather
+  // than left for each caller to remember to call separately, so it
+  // can't be skipped by a future UI path.
+  assertSafeSwapTx(tx, {
+    inputIsErg,
+    inputAmountRaw,
+    inputAssetId: inputAsset.id,
+    maxExFee: extremums.maxExFee,
+    uiFee,
+    pk,
+    changeAddress,
+  })
+
   return { tx, wallet }
 }
 
