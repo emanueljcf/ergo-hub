@@ -145,15 +145,17 @@ export interface Candle {
 // Daily bars bucketed directly from real trade prints — no synthetic walk,
 // no rescaling to match "today's" price. A quiet day with zero real trades
 // simply produces no bar for that day rather than an interpolated one.
-// `days` omitted (or 0) means the full history — every real trade ever
-// detected for this token, for the chart's "All" range.
-export function getDailyCandles(tokenId: string, days?: number): Candle[] {
-  const since = days ? Date.now() - days * 24 * 60 * 60 * 1000 : 0
-  const all = loadCleanedTrades(tokenId) // full history, ascending — spike flags need neighbors outside any day/range cutoff
+// Always the full history — every real trade ever detected for this
+// token. The frontend's range selector (7D/30D/90D/1Y/All) only changes
+// which slice of this is *visible* (chart.timeScale().setVisibleRange),
+// not what's fetched — a user reported wanting to always be able to
+// scroll/zoom back past whatever range is selected, which isn't possible
+// if a shorter range means the data past it was never sent at all.
+export function getDailyCandles(tokenId: string): Candle[] {
+  const all = loadCleanedTrades(tokenId) // full history, ascending
 
   const byDay = new Map<string, { candle: Candle; dayTrades: (TradeRow & { isSpike: boolean })[] }>()
   for (const t of all) {
-    if (t.timestamp < since) continue
     const day = new Date(t.timestamp).toISOString().slice(0, 10)
     let entry = byDay.get(day)
     if (!entry) {

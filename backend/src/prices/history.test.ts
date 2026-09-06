@@ -38,7 +38,7 @@ describe('getDailyCandles — dust-trade filtering', () => {
     ])
     for (let h = 10; h < 20; h++) trade(tokenId, h, 1.6 + h * 0.01, h)
 
-    const candles = getDailyCandles(tokenId, 0)
+    const candles = getDailyCandles(tokenId)
     assert.equal(candles.length, 1)
     const [candle] = candles
     // Low should reflect real trading, not the dust trade's near-zero price.
@@ -64,7 +64,7 @@ describe('getDailyCandles — dust-trade filtering', () => {
     ])
     for (let h = 7; h < 13; h++) trade(tokenId, h, 1.65 + h * 0.005, h)
 
-    const candles = getDailyCandles(tokenId, 0)
+    const candles = getDailyCandles(tokenId)
     assert.equal(candles.length, 1)
     assert.ok(candles[0].low > 1.5, `expected low > 1.5, got ${candles[0].low}`)
   })
@@ -76,7 +76,7 @@ describe('getDailyCandles — dust-trade filtering', () => {
     // one-off spike surrounded by the old price.
     for (let h = 6; h < 13; h++) trade(tokenId, h, 1.5, h)
 
-    const candles = getDailyCandles(tokenId, 0)
+    const candles = getDailyCandles(tokenId)
     assert.equal(candles.length, 1)
     assert.equal(candles[0].close, 1.5)
     assert.equal(candles[0].high, 1.5)

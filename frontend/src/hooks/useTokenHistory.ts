@@ -7,9 +7,12 @@ interface TokenHistory {
   candles: Candle[]
 }
 
-// `days` mirrors the chart's range selector (7D/30D/90D/1Y) — omitted or
-// 0 means the full real history, not a guessed range.
-export function useTokenHistory(tokenId: string | undefined, days?: number) {
+// Always the full real history for this token — the chart's range
+// selector (7D/30D/90D/1Y/All) only changes which part of it is initially
+// visible (see TokenDetail.tsx), not what gets fetched, so the user can
+// always scroll/zoom back past whatever range is selected instead of
+// hitting the edge of a shorter dataset.
+export function useTokenHistory(tokenId: string | undefined) {
   const [data, setData] = useState<TokenHistory | null>(null)
 
   useEffect(() => {
@@ -17,15 +20,13 @@ export function useTokenHistory(tokenId: string | undefined, days?: number) {
       setData(null)
       return
     }
-    // Guards against a stale response landing after tokenId/days has
-    // already changed (found via code review — without this, quickly
-    // switching from token A's page to token B's, or flipping the range
-    // selector, before the slower response arrives could overwrite the
-    // correct chart/period data with stale data). Same pattern
-    // useTokenTrades.ts already uses.
+    // Guards against a stale response landing after tokenId has already
+    // changed (found via code review — without this, quickly switching
+    // from token A's page to token B's before the slower response
+    // arrives could overwrite the correct chart/period data with stale
+    // data). Same pattern useTokenTrades.ts already uses.
     let cancelled = false
-    const query = days ? `?days=${days}` : ''
-    fetch(`/api/tokens/${tokenId}/history${query}`)
+    fetch(`/api/tokens/${tokenId}/history`)
       .then((res) => res.json() as Promise<TokenHistory>)
       .then((history) => {
         if (!cancelled) setData(history)
@@ -34,7 +35,7 @@ export function useTokenHistory(tokenId: string | undefined, days?: number) {
     return () => {
       cancelled = true
     }
-  }, [tokenId, days])
+  }, [tokenId])
 
   return data
 }

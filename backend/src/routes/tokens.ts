@@ -18,12 +18,13 @@ export async function tokenRoutes(app: FastifyInstance) {
     return { trades: getRecentSwaps(req.params.tokenId) }
   })
 
-  app.get<{ Params: { tokenId: string }; Querystring: { days?: string } }>('/:tokenId/history', async (req, reply) => {
+  app.get<{ Params: { tokenId: string } }>('/:tokenId/history', async (req, reply) => {
     const { tokenId } = req.params
     if (!TOKEN_ID_PATTERN.test(tokenId)) return reply.code(400).send({ error: 'invalid tokenId' })
-    // Range selector on the frontend (7D/30D/90D/1Y/All) — days=0 or
-    // omitted means the full real history, not a guessed/synthetic range.
-    const days = req.query.days ? Number(req.query.days) : undefined
-    return { periods: getPeriodChanges(tokenId), candles: getDailyCandles(tokenId, days) }
+    // Always the full real history — the frontend's range selector only
+    // changes which part of it is initially visible, not what's fetched
+    // (see getDailyCandles), so a user can always scroll/zoom back past
+    // whatever range is selected.
+    return { periods: getPeriodChanges(tokenId), candles: getDailyCandles(tokenId) }
   })
 }

@@ -96,7 +96,7 @@ export function TokenDetail() {
 
   // Matched by tokenId, the only reliable key (see route comment above).
   const real = data?.tokenId ? Object.values(prices?.tokens ?? {}).find((t) => t.tokenId === data.tokenId) : undefined
-  const history = useTokenHistory(data?.tokenId, rangeDays)
+  const history = useTokenHistory(data?.tokenId)
   const candles = history?.candles ?? []
 
   const priceUsd = isErg ? (prices?.ergUsd ?? null) : (real?.priceUsd ?? listEntry?.priceUsd ?? null)
@@ -199,6 +199,28 @@ export function TokenDetail() {
       setCrosshairInfo(null)
     }
   }, [candles])
+
+  // The range selector (7D/30D/90D/1Y/All) only changes which slice of the
+  // already-fully-loaded history is initially visible — not what data
+  // exists — so scrolling/zooming out always reaches everything further
+  // back, regardless of which button is selected. Deliberately separate
+  // from the chart-creation effect above: this only moves the existing
+  // chart's viewport, it never tears down and rebuilds the chart/series
+  // (which would also lose crosshair state) just because the user clicked
+  // a different range.
+  useEffect(() => {
+    const chart = chartRef.current
+    if (!chart || candles.length === 0) return
+    if (rangeDays === 0) {
+      chart.timeScale().fitContent()
+      return
+    }
+    const to = candles[candles.length - 1].time
+    const fromDate = new Date(`${to}T00:00:00Z`)
+    fromDate.setUTCDate(fromDate.getUTCDate() - rangeDays)
+    const from = fromDate.toISOString().slice(0, 10)
+    chart.timeScale().setVisibleRange({ from: from as Time, to: to as Time })
+  }, [rangeDays, candles])
 
   if (!data) {
     return (
@@ -331,13 +353,13 @@ export function TokenDetail() {
                   ))}
                 </div>
               </div>
-              <div ref={chartContainerRef} className="w-full h-[396px]" />
+              <div ref={chartContainerRef} className="w-full h-[792px]" />
               <p className="text-ergo-muted text-[0.65rem] text-center pt-1">
                 Priced in ERG — built from real trades, still filling in as more history accumulates.
               </p>
             </>
           ) : (
-            <div className="h-[420px] flex items-center justify-center">
+            <div className="h-[840px] flex items-center justify-center">
               <p className="text-ergo-muted text-sm">No historical price data yet for this token.</p>
             </div>
           )}
