@@ -33,6 +33,10 @@ export function Layout({ children }: Props) {
     prices?.ergMarketData != null ? formatCompactFiat(prices.ergMarketData.marketCapUsd, currency, fx) : null
   const volumeLabel =
     prices?.dexVolumeUsd24h != null ? formatCompactFiat(prices.dexVolumeUsd24h, currency, fx) : null
+  const cexVolumeLabel =
+    prices?.ergMarketData?.cexVolumeUsd24h != null
+      ? formatCompactFiat(prices.ergMarketData.cexVolumeUsd24h, currency, fx)
+      : null
   const tvlLabel = prices?.tvlUsd != null ? formatCompactFiat(prices.tvlUsd, currency, fx) : null
   const hashrateLabel = prices?.nodeStats != null ? formatHashrate(prices.nodeStats.networkHashrateHs) : null
   const mempoolLabel = prices?.nodeStats != null ? prices.nodeStats.mempoolTxs.toLocaleString('en-US') : null
@@ -43,9 +47,17 @@ export function Layout({ children }: Props) {
   const headerStats: { label: string; value: string | null; title?: string }[] = [
     { label: 'ERG Price', value: ergPriceLabel },
     {
-      label: '24h Volume',
+      label: '24h DEX Volume',
       value: volumeLabel,
       title: 'Real, from our own trade ledger — every token we actively track',
+    },
+    {
+      label: '24h CEX Volume',
+      value: cexVolumeLabel,
+      title:
+        prices?.ergMarketData != null
+          ? `Real, via CoinGecko — summed across ${prices.ergMarketData.cexTickerCount} exchange/pair listings, our own Spectrum DEX volume excluded (see 24h DEX Volume)`
+          : undefined,
     },
     { label: 'ERG Market Cap', value: marketCapLabel },
     { label: 'TVL', value: tvlLabel, title: 'Tracked pools only' },

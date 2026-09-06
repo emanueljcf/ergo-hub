@@ -42,15 +42,64 @@ export interface ErgMarketData {
   circulatingSupply: number
   totalSupply: number
   marketCapUsd: number
+  // Real 24h volume summed across the centralized exchanges CoinGecko
+  // tracks for ERG (MEXC, KuCoin, CoinEx, Gate, Nonkyc.io as of writing —
+  // whichever set CoinGecko is currently tracking, not a hardcoded list).
+  // null if CoinGecko returned no ticker data at all, not a guessed 0 —
+  // distinct from a real "no CEX volume right now."
+  cexVolumeUsd24h: number | null
+  // How many individual exchange/pair rows the sum above came from — real
+  // transparency about the figure's own coverage, not a claim of
+  // completeness (CoinGecko tracks whichever exchanges chose to integrate
+  // with it, not necessarily literally every place ERG is ever listed).
+  cexTickerCount: number
+}
+
+// Exported for coingecko.test.ts — pure, no network/DB, safe to test
+// directly against fixture tickers rather than a live CoinGecko response.
+export interface CoinGeckoTicker {
+  market?: { identifier?: string }
+  converted_volume?: { usd?: number }
+  is_anomaly?: boolean
+  is_stale?: boolean
+}
+
+// Our own Spectrum/ErgoDEX volume is already computed independently, from
+// our own real trade ledger (see routes/prices.ts's dexVolumeUsd24h) —
+// CoinGecko also lists it as one of ERG's "tickers" (identifier
+// 'spectrum_finance'), so it has to be excluded here or it would be
+// double-counted once as "DEX" and again inside "CEX." Confirmed via a
+// live fetch: CoinGecko's own tickers array has no explicit CEX/DEX flag,
+// just individual exchange identifiers — this is the one identifier that
+// is not a real CEX and needs naming explicitly for that reason.
+const NON_CEX_TICKER_IDENTIFIERS = new Set(['spectrum_finance'])
+
+export function sumCexVolume(tickers: CoinGeckoTicker[]): { volumeUsd: number; count: number } {
+  let volumeUsd = 0
+  let count = 0
+  for (const t of tickers) {
+    const identifier = t.market?.identifier
+    if (!identifier || NON_CEX_TICKER_IDENTIFIERS.has(identifier)) continue
+    // Real reliability flags CoinGecko itself computes per ticker — an
+    // anomaly or stale quote is exactly the kind of bad data "real data or
+    // nothing" means excluding, not summing anyway because it's there.
+    if (t.is_anomaly || t.is_stale) continue
+    const usd = t.converted_volume?.usd
+    if (typeof usd !== 'number') continue
+    volumeUsd += usd
+    count++
+  }
+  return { volumeUsd, count }
 }
 
 async function fetchMarketData(): Promise<ErgMarketData> {
   const res = await fetch(
-    'https://api.coingecko.com/api/v3/coins/ergo?localization=false&tickers=false&market_data=true&community_data=false&developer_data=false',
+    'https://api.coingecko.com/api/v3/coins/ergo?localization=false&tickers=true&market_data=true&community_data=false&developer_data=false',
   )
   if (!res.ok) throw new Error(`CoinGecko API ${res.status}`)
   const data = (await res.json()) as {
     market_data?: { circulating_supply?: number; total_supply?: number; market_cap?: { usd?: number } }
+    tickers?: CoinGeckoTicker[]
   }
   const md = data.market_data
   if (
@@ -60,7 +109,14 @@ async function fetchMarketData(): Promise<ErgMarketData> {
   ) {
     throw new Error('CoinGecko: missing ERG market data')
   }
-  return { circulatingSupply: md.circulating_supply, totalSupply: md.total_supply, marketCapUsd: md.market_cap.usd }
+  const cex = Array.isArray(data.tickers) ? sumCexVolume(data.tickers) : null
+  return {
+    circulatingSupply: md.circulating_supply,
+    totalSupply: md.total_supply,
+    marketCapUsd: md.market_cap.usd,
+    cexVolumeUsd24h: cex ? cex.volumeUsd : null,
+    cexTickerCount: cex?.count ?? 0,
+  }
 }
 
 const getMarketData = memoizeWithTtl(fetchMarketData, MARKET_DATA_TTL_MS, { staleOnError: true })

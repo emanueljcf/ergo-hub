@@ -67,6 +67,14 @@ export interface ErgMarketData {
   circulatingSupply: number
   totalSupply: number
   marketCapUsd: number
+  // Real 24h volume summed across the centralized exchanges CoinGecko
+  // tracks for ERG (our own Spectrum/DEX volume excluded — that's
+  // dexVolumeUsd24h below, from our own trade ledger). null means
+  // CoinGecko returned no ticker data at all, not a real zero.
+  cexVolumeUsd24h: number | null
+  // How many exchange/pair rows the sum above came from — real
+  // transparency about coverage, not a claim of completeness.
+  cexTickerCount: number
 }
 
 export interface NodeStats {

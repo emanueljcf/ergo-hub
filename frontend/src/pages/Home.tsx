@@ -346,9 +346,21 @@ export function Home() {
           </div>
           <div className="flex flex-col items-center gap-0.5" style={{ width: COL.volume }}>
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">24h Volume</span>
-            <span className="font-mono font-semibold">
-              {prices?.dexVolumeUsd24h != null
-                ? formatCompactFiat(prices.dexVolumeUsd24h, fiatCurrency, fx)
+            <span className="font-mono font-semibold text-[0.7rem]" title="DEX: real, from our own trade ledger — every token we actively track">
+              DEX{' '}
+              {prices?.dexVolumeUsd24h != null ? formatCompactFiat(prices.dexVolumeUsd24h, fiatCurrency, fx) : '—'}
+            </span>
+            <span
+              className="font-mono font-semibold text-[0.7rem]"
+              title={
+                prices?.ergMarketData != null
+                  ? `Real, via CoinGecko — summed across ${prices.ergMarketData.cexTickerCount} exchange/pair listings, our own Spectrum DEX volume excluded (see DEX above)`
+                  : undefined
+              }
+            >
+              CEX{' '}
+              {prices?.ergMarketData?.cexVolumeUsd24h != null
+                ? formatCompactFiat(prices.ergMarketData.cexVolumeUsd24h, fiatCurrency, fx)
                 : '—'}
             </span>
           </div>
