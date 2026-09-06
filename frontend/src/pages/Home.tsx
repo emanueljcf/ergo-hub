@@ -207,7 +207,7 @@ export function Home() {
   const navigate = useNavigate()
   const { data: prices, loading: pricesLoading } = usePrices()
   const { currency: fiatCurrency } = useCurrency()
-  const [currency, setCurrency] = useState<Currency>('USD')
+  const [currency, setCurrency] = useState<Currency>('ERG')
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>('Trending')
   const [sortKey, setSortKey] = useState<SortKey>('volume24h')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')

@@ -28,7 +28,10 @@ export function CurrencySelector() {
     <div ref={rootRef} className="relative flex-none">
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={(e) => {
+          e.stopPropagation()
+          setOpen((o) => !o)
+        }}
         title="Display currency"
         className="flex items-center gap-1 text-ergo-muted hover:text-ergo-text bg-ergo-panel border border-ergo-border rounded-md px-2 py-1.5 text-sm transition-colors"
       >
@@ -37,12 +40,20 @@ export function CurrencySelector() {
       </button>
 
       {open && (
-        <div className="absolute left-0 top-full mt-1.5 w-36 bg-ergo-panel border border-ergo-border rounded-md shadow-lg overflow-hidden z-20">
+        // z-50 (not the previous z-20) and stopPropagation on every option
+        // below — found causing a real, reported bug: the dropdown's own
+        // items overlap whatever page content sits just below the header
+        // (on the homepage, that's the EcosystemSpotlight banner, which
+        // opens a new tab on literally any click inside it), and without
+        // an explicit, unambiguous top stacking position a click meant for
+        // "EUR"/"BTC" could still reach the banner underneath.
+        <div className="absolute left-0 top-full mt-1.5 w-36 bg-ergo-panel border border-ergo-border rounded-md shadow-lg overflow-hidden z-50">
           {OPTIONS.map(({ value, label, icon: Icon }) => (
             <button
               key={value}
               type="button"
-              onClick={() => {
+              onClick={(e) => {
+                e.stopPropagation()
                 setCurrency(value)
                 setOpen(false)
               }}

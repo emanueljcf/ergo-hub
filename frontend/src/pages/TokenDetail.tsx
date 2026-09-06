@@ -91,7 +91,7 @@ export function TokenDetail() {
   const { data: prices } = usePrices()
   const { currency: fiatCurrency } = useCurrency()
   const fx = prices?.fxPerUsd ?? null
-  const [currency, setCurrency] = useState<Currency>('USD')
+  const [currency, setCurrency] = useState<Currency>('ERG')
   const chartContainerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null)
