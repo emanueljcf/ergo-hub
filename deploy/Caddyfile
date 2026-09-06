@@ -1,0 +1,89 @@
+# Ergo Hub — production reverse proxy + TLS + security headers.
+#
+# Prepared ahead of time — NOT active anywhere yet. There is no domain
+# pointing at this machine and this file isn't wired into any running
+# service. Kept here, ready to drop in the day this goes live — see
+# ../docs/deferred-later.md for the full pre-launch checklist this is
+# item #1 of.
+#
+# Before using:
+#   1. Point the real domain's DNS A/AAAA record at this machine's public
+#      IP. Caddy's automatic HTTPS needs to complete an ACME HTTP-01
+#      challenge on port 80, which needs ports 80/443 actually reachable
+#      from the internet — this won't work from behind a home router
+#      without port forwarding (or a reverse tunnel/VPS instead).
+#   2. Replace ergohub.example.com below with that real domain.
+#   3. `frontend/`: npm ci && npm run build (produces frontend/dist/).
+#      `backend/`: npm ci && npm run build && npm start (or a systemd
+#      service — ask for one when this is actually happening, it's a
+#      5-minute addition once the real paths/user are known).
+#   4. caddy run --config deploy/Caddyfile (from the repo root, or adjust
+#      the root path below to an absolute path if running from elsewhere).
+
+ergohub.example.com {
+	# Caddy issues + renews a real Let's Encrypt certificate for this
+	# domain automatically — no separate certbot setup needed.
+
+	encode zstd gzip
+
+	# Everything under /api/* goes to the backend (Fastify, port 3002 —
+	# see backend/package.json's start script). Same-origin from the
+	# browser's point of view, so no CORS configuration is needed either
+	# here or in the backend.
+	handle /api/* {
+		reverse_proxy localhost:3002
+	}
+
+	# Everything else is the built frontend's static files. try_files
+	# falls back to index.html for client-side routing (react-router's
+	# BrowserRouter) — without this, refreshing on e.g. /tokens/xyz would
+	# 404 instead of loading the app.
+	handle {
+		root * /home/submarine/ergo-hub/frontend/dist
+		try_files {path} /index.html
+		file_server
+	}
+
+	# --- Security headers — see the swap-transaction security review,
+	# 2026-09-06 (project memory), for the reasoning this responds to ---
+	header {
+		# HSTS. Deliberately NOT submitted to the browser preload list
+		# (hstspreload.org) here — that's close to irreversible. Only do
+		# that once this domain has been permanently HTTPS-only for a
+		# while and you're confident you won't need to roll back.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+		# script-src: 'self' only — no inline scripts, no remote script
+		# hosts. 'wasm-unsafe-eval' is specifically for WebAssembly
+		# instantiation (ergo-lib-wasm-browser, the swap feature's crypto
+		# engine) — narrower than the old 'unsafe-eval', which would also
+		# allow plain eval()/new Function() anywhere on the page.
+		#
+		# style-src allows 'unsafe-inline': Tailwind's own stylesheet is
+		# self-hosted, but the chart library (lightweight-charts) sets
+		# inline style attributes at runtime. Blocking that buys little
+		# real security — a style-only injection can't move funds or
+		# exfiltrate data — for real breakage risk.
+		#
+		# connect-src: 'self' (our own /api) + api.ergoplatform.com — the
+		# swap feature's pool discovery and transaction building talk to
+		# Spectrum's public Explorer directly from the browser (see
+		# frontend/src/lib/spectrumSwap.ts). If the frontend ever calls a
+		# new external API directly, add it here explicitly — don't
+		# widen this to a wildcard.
+		#
+		# object-src 'none' + base-uri 'self' close the two classic paths
+		# an otherwise-blocked injection could still use to escalate.
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://api.ergoplatform.com; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
+
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+}
+
+# Optional: redirect a www/apex variant to whichever is canonical, once
+# that's decided. Example:
+# www.ergohub.example.com {
+# 	redir https://ergohub.example.com{uri} permanent
+# }
