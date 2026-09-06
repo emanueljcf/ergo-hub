@@ -36,10 +36,10 @@ import ergoLogo from '../assets/ergo-logo.svg'
 // visible — a real trader wants finer candles for a shorter window (a 90-
 // day view of 5-minute bars is unreadable noise) and coarser ones for a
 // longer one (a 3-year view of daily bars is too dense to read). The
-// underlying data is still always the full amount the backend returns for
-// that resolution (see history.ts's RESOLUTION_WINDOW_DAYS) — visibleDays
-// only sets where the chart starts zoomed to; scrolling/zooming out from
-// there reaches everything further back at that same resolution.
+// underlying data is always that resolution's FULL real history —
+// visibleDays only sets where the chart starts zoomed to; scrolling/
+// zooming out from there reaches everything further back, all the way to
+// genesis, at that same resolution.
 // visibleDays: 0 means "All" (fitContent, not a fixed window).
 interface RangeOption {
   label: string

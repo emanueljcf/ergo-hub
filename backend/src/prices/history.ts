@@ -156,22 +156,12 @@ const RESOLUTION_BUCKET_MS: Record<CandleResolution, number> = {
   '1w': 7 * 24 * 60 * 60 * 1000,
 }
 
-// How far back each resolution looks — 1d/1w always return the FULL real
-// history: it's cheap (the busiest token we track, 66K trades over ~3
-// years, tops out around 1,900 daily / 280 weekly candles ever) and a
-// trader switching to a daily/weekly view expects every candle that ever
-// existed to be there. 5m/1h deliberately don't get the same treatment:
-// that same busiest token's full history at 5-minute resolution is
-// ~44,000 candles (several MB), almost entirely from years-old activity
-// nobody opens a 5-minute chart to look at. Bounding the window instead —
-// same idea real trading platforms use, coarsening to daily/weekly for
-// older history rather than keeping intraday resolution forever — keeps
-// the fine-grained views cheap while still giving generous scrollback
-// relative to what each button defaults to showing (1D/7D).
-const RESOLUTION_WINDOW_DAYS: Partial<Record<CandleResolution, number>> = {
-  '5m': 14,
-  '1h': 180,
-}
+// Every resolution returns the FULL real history — including 5m/1h, even
+// though that's several MB for the busiest tokens (e.g. ~44,000 5-minute
+// candles for SigUSD's ~66K trades over ~3 years). Deliberate: real data
+// or nothing means "give up your own history past 14/180 days" isn't a
+// tradeoff to make silently on a trader's behalf. If this ever needs
+// bounding again for a genuine performance reason, this is the place.
 
 // Daily and weekly buckets align to UTC calendar boundaries (midnight,
 // and Monday respectively) — what a trader expects a "daily"/"weekly" bar
@@ -191,22 +181,19 @@ function bucketStart(timestamp: number, resolution: CandleResolution): number {
 }
 
 // Bars bucketed directly from real trade prints at the requested
-// resolution — no synthetic walk, no rescaling to match "today's" price.
-// A quiet bucket with zero real trades simply produces no bar rather than
-// an interpolated one. The frontend's range selector (7D/30D/90D/1Y/All)
-// pairs each range with a resolution and only changes which slice of the
-// result is *visible* (chart.timeScale().setVisibleRange) — not a
-// separate concern from resolution, since 1d/1w always return full
-// history anyway (see RESOLUTION_WINDOW_DAYS above) and switching within
-// the three ranges that share '1w' needs no refetch at all.
+// resolution, across the FULL real history regardless of resolution — no
+// synthetic walk, no rescaling to match "today's" price, no bounded
+// window. A quiet bucket with zero real trades simply produces no bar
+// rather than an interpolated one. The frontend's range selector
+// (1D/7D/30D/90D/1Y/All) pairs each range with a resolution and only
+// changes which slice of the result is *visible*
+// (chart.timeScale().setVisibleRange) — switching within the three
+// ranges that share '1w' needs no refetch at all.
 export function getCandles(tokenId: string, resolution: CandleResolution): Candle[] {
-  const all = loadCleanedTrades(tokenId) // full history, ascending — spike flags need neighbors outside any window cutoff
-  const windowDays = RESOLUTION_WINDOW_DAYS[resolution]
-  const since = windowDays ? Date.now() - windowDays * 24 * 60 * 60 * 1000 : 0
+  const all = loadCleanedTrades(tokenId) // full history, ascending
 
   const byBucket = new Map<number, { candle: Candle; bucketTrades: (TradeRow & { isSpike: boolean })[] }>()
   for (const t of all) {
-    if (t.timestamp < since) continue
     const bucket = bucketStart(t.timestamp, resolution)
     let entry = byBucket.get(bucket)
     if (!entry) {

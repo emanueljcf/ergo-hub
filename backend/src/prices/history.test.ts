@@ -123,13 +123,17 @@ describe('getCandles — resolution bucketing', () => {
     assert.equal(new Date(candles[1].time * 1000).toISOString().slice(0, 10), '2024-01-08')
   })
 
-  test('5m/1h only look back a bounded window; 1d/1w always return full history', () => {
-    const tokenId = 'res-window-tok'
-    // DAY is a fixed 2024-01-01 timestamp — long past both the 14-day (5m)
-    // and 180-day (1h) windows relative to whenever this test actually runs.
+  // Every resolution returns the full real history, including 5m/1h — a
+  // deliberate choice (not the default for a busy token, several MB of
+  // mostly-old data) the user asked for explicitly: never trim a trader's
+  // own history to save bandwidth.
+  test('every resolution returns full history, even a trade far in the past', () => {
+    const tokenId = 'res-full-history-tok'
+    // DAY is a fixed 2024-01-01 timestamp — long before whenever this test
+    // actually runs, which is exactly the case this locks in.
     trade(tokenId, 0, 1.0, 0)
-    assert.equal(getCandles(tokenId, '5m').length, 0)
-    assert.equal(getCandles(tokenId, '1h').length, 0)
+    assert.equal(getCandles(tokenId, '5m').length, 1)
+    assert.equal(getCandles(tokenId, '1h').length, 1)
     assert.equal(getCandles(tokenId, '1d').length, 1)
     assert.equal(getCandles(tokenId, '1w').length, 1)
   })
