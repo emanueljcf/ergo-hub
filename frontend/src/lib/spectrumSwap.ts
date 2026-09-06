@@ -41,6 +41,7 @@ import {
   ergoTxFromProxy,
   ergoTxToProxy,
   isNative,
+  publicKeyFromAddress,
   type Wallet,
   type Address,
   type OverallAmount,
@@ -274,6 +275,15 @@ export async function buildAndSignSwap(opts: BuildSwapOptions): Promise<ErgoTx> 
   const [exFeePerToken, extremums] = vars
 
   const changeAddress = await wallet.getChangeAddress()
+  // A real bug found via /swap-test: `pk` needs the address's actual
+  // public key (hex), not the bech58 address string itself — passing the
+  // address directly produced "08cd" (the P2PK sigma-prop prefix,
+  // SigmaPropConstPrefixHex) glued straight onto the address text, which
+  // failed to decode as hex the moment the order box's script tried to
+  // embed it. publicKeyFromAddress only returns a value for a genuine
+  // P2PK address, which a wallet's own change address always is.
+  const pk = publicKeyFromAddress(changeAddress)
+  if (!pk) throw new Error(`Wallet change address is not a P2PK address: ${changeAddress}`)
   const networkContext: NetworkContext = await explorer.getNetworkContext()
   const minerFeeNErg = 1_100_000n // standard Ergo network min fee, same as every other real swap tx on-chain
 
@@ -287,7 +297,7 @@ export async function buildAndSignSwap(opts: BuildSwapOptions): Promise<ErgoTx> 
   const actions = makeWrappedNativePoolActionsSelector(uiFeeAddress ?? changeAddress, wallet, txAssembler)(pool)
   return actions.swap(
     {
-      pk: changeAddress,
+      pk,
       poolId: pool.id,
       poolFeeNum: Number(pool.feeNum),
       baseInput: new AssetAmount(inputAsset, inputAmountRaw),
