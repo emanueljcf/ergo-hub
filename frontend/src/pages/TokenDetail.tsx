@@ -10,7 +10,7 @@ import {
   type MouseEventParams,
   type Time,
 } from 'lightweight-charts'
-import { ArrowLeft, ArrowDown, ExternalLink, Star } from 'lucide-react'
+import { ArrowLeft, ExternalLink, Star } from 'lucide-react'
 import {
   findTokenById,
   colorForSymbol,
@@ -21,6 +21,7 @@ import {
   type CandleResolution,
 } from '../lib/tokens.ts'
 import { TokenIcon } from '../components/TokenIcon.tsx'
+import { SwapCard } from '../components/SwapCard.tsx'
 import { ChangeChip } from '../components/ChangeChip.tsx'
 import { CurrencyToggle, type Currency } from '../components/CurrencyToggle.tsx'
 import { TransactionsFeed } from '../components/TransactionsFeed.tsx'
@@ -512,30 +513,12 @@ export function TokenDetail() {
             )}
           </section>
 
-          <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-5 flex flex-col gap-3">
-            <h2 className="font-semibold text-sm pb-2.5 mb-0.5 border-b border-ergo-border">Swap</h2>
-            <div className="flex flex-col gap-1.5 opacity-60 pointer-events-none select-none">
-              <div className="flex items-center justify-between bg-ergo-raised border border-ergo-border rounded-md px-3 py-2.5">
-                <span className="text-ergo-muted text-xs">You pay</span>
-                <span className="font-mono text-sm">0.0 ERG</span>
-              </div>
-              <div className="flex justify-center -my-2 relative z-10">
-                <span className="w-6 h-6 rounded-full bg-ergo-panel border border-ergo-border flex items-center justify-center">
-                  <ArrowDown size={12} className="text-ergo-muted" />
-                </span>
-              </div>
-              <div className="flex items-center justify-between bg-ergo-raised border border-ergo-border rounded-md px-3 py-2.5">
-                <span className="text-ergo-muted text-xs">You receive</span>
-                <span className="font-mono text-sm">0.0 {data.symbol}</span>
-              </div>
-            </div>
-            <button
-              disabled
-              className="w-full text-center text-sm font-semibold py-2 rounded-md bg-ergo-raised text-ergo-muted border border-ergo-border cursor-not-allowed"
-            >
-              Coming soon
-            </button>
-          </section>
+          {!isErg && data.tokenId && (
+            <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-5 flex flex-col gap-3">
+              <h2 className="font-semibold text-sm pb-2.5 mb-0.5 border-b border-ergo-border">Swap</h2>
+              <SwapCard tokenId={data.tokenId} tokenSymbol={data.symbol} />
+            </section>
+          )}
 
           <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-5 flex flex-col gap-2">
             <h2 className="font-semibold text-sm pb-2.5 mb-0.5 border-b border-ergo-border">Top Holders</h2>

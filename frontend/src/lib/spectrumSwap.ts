@@ -1,0 +1,314 @@
+// Real swap execution against Spectrum Finance's own AMM pools, built
+// entirely client-side — the user's wallet extension (Nautilus) selects
+// inputs and signs, we never see or hold a private key. This reuses
+// Spectrum's own published SDK (@ergolabs/ergo-dex-sdk +
+// @ergolabs/ergo-sdk) — the exact package their own live site
+// (spectrum-finance/interface) still depends on — rather than
+// hand-rolling AMM contract byte-level details ourselves, which would be
+// far too risky to get right from scratch for something that moves real
+// funds.
+//
+// Why this needs no backend, no bot, and no infrastructure of our own:
+// a Spectrum swap is two steps that don't have to happen in the same
+// place. (1) The user's wallet creates a small "order" box holding their
+// input asset, with registers telling any executor which pool to match it
+// against, the minimum acceptable output (slippage protection), and how
+// much execution-fee reward is on offer. (2) Some off-chain bot — anyone
+// can run one, Spectrum's own bots do this today for orders placed on
+// their site — later spends that order box together with the real pool
+// box in one transaction, completing the swap and collecting the
+// execution fee for doing so. Our order box is built with the exact same
+// contract template Spectrum's own site uses, so their existing bots
+// execute it exactly like any other order — we only ever construct step
+// (1); we don't need to run a bot ourselves for the swap to complete.
+//
+// The one thing that DOES change by not going through Spectrum's own
+// site: their frontend adds its own extra "UI fee" output on top of the
+// execution fee above — confirmed directly in their SDK source
+// (N2tPoolActions.mkUiReward only creates that output when uiFee > 0).
+// We default it to 0 here, i.e. removed entirely; DEFAULT_UI_FEE_BPS/
+// DEFAULT_UI_FEE_ADDRESS below are where a future decision to charge our
+// own cut instead would go — same mechanism, just uiFee > 0 and our own
+// address.
+import {
+  Explorer,
+  DefaultBoxSelector,
+  DefaultTxAssembler,
+  RustModule,
+  AssetAmount,
+  ergoBoxFromProxy,
+  unsignedErgoTxToProxy,
+  ergoTxFromProxy,
+  ergoTxToProxy,
+  NativeAssetId,
+  isNative,
+  type Wallet,
+  type Address,
+  type OverallAmount,
+  type BoxSelection,
+  type ErgoBox,
+  type ErgoBoxProxy,
+  type ErgoTx,
+  type UnsignedErgoTx,
+} from '@ergolabs/ergo-sdk'
+import type { Balance } from '@ergolabs/ergo-sdk/build/main/wallet/entities/balance'
+import type { NetworkContext } from '@ergolabs/ergo-sdk/build/main/entities/networkContext'
+import {
+  makeNativePools,
+  makeWrappedNativePoolActionsSelector,
+  swapVars,
+  type AmmPool,
+} from '@ergolabs/ergo-dex-sdk'
+
+// Public Explorer, not our own node — this code runs in the visitor's
+// browser, which can't reach our private local node, and it's the same
+// data source Spectrum's own site itself queries for pool state.
+const EXPLORER_URI = 'https://api.ergoplatform.com'
+const explorer = new Explorer(EXPLORER_URI, 30_000)
+const nativePools = makeNativePools(explorer)
+const txAssembler = new DefaultTxAssembler(true) // true = mainnet
+
+// The execution fee reserved for whichever bot fulfills the order —
+// separate from our own (removed-by-default) UI fee above, and paid no
+// matter who executes it. We could not find Spectrum's exact current
+// production default published anywhere reachable (their docs site
+// wasn't resolvable, and their own SDK ships no hardcoded default — it's
+// a per-call parameter in their frontend). Chosen deliberately on the
+// generous side: too low risks a real, user-visible failure mode (no bot
+// ever picks up the order, leaving it stuck until manually reclaimed);
+// too high only costs a fraction of a cent more, negligible on Ergo's
+// fee scale. Exposed as an adjustable "Advanced" field in the swap UI
+// rather than silently baked in, given the uncertainty.
+export const DEFAULT_MIN_EXECUTION_FEE_NERG = 4_000_000n // 0.004 ERG
+export const DEFAULT_NITRO = 1.2 // max execution fee = minExFee * nitro
+export const DEFAULT_MAX_SLIPPAGE_PERCENT = 3
+
+export const DEFAULT_UI_FEE_BPS = 0 // 0 = removed entirely, see module header
+
+let rustModuleReady: Promise<unknown> | null = null
+// The SDK's address/transaction helpers are backed by ergo-lib-wasm-
+// browser and need this loaded once before use — memoized so every
+// caller can just await it without re-triggering the (slow, one-time)
+// WASM fetch.
+function ensureRustModule(): Promise<unknown> {
+  if (!rustModuleReady) rustModuleReady = RustModule.load()
+  return rustModuleReady
+}
+
+// Finds the real Spectrum ERG/<token> pool, if one exists — independent
+// of our own box-diffing swap-detection heuristic used elsewhere in this
+// app for charts/stats (see backend swapDetection.ts). This instead asks
+// Spectrum's SDK to find a box matching their own known pool contract
+// template containing both assets — a different, arguably more direct
+// way to identify a real pool, not affected by any of the false-positive
+// patterns found and fixed in that other code path.
+export async function findPool(tokenId: string): Promise<AmmPool | undefined> {
+  const [pools] = await nativePools.getByTokens([NativeAssetId, tokenId], { offset: 0, limit: 10 })
+  return pools.find((p) => (isNative(p.assetX) && p.assetY.id === tokenId) || (isNative(p.assetY) && p.assetX.id === tokenId))
+}
+
+// Every real n2t pool has exactly one native (ERG) side and one token
+// side, in whichever order the pool box happened to store them — shared
+// so callers (the preview math below, the tx builder, and the swap UI
+// itself for decimals/labels) never have to re-derive this ternary.
+export function getPoolAssets(pool: AmmPool): { ergAsset: typeof pool.assetX; tokenAsset: typeof pool.assetX } {
+  return isNative(pool.assetX) ? { ergAsset: pool.assetX, tokenAsset: pool.assetY } : { ergAsset: pool.assetY, tokenAsset: pool.assetX }
+}
+
+export interface SwapPreview {
+  pool: AmmPool
+  inputIsErg: boolean
+  inputAmount: bigint
+  outputAmount: bigint
+  minOutputAmount: bigint
+  priceImpactPercent: number
+}
+
+// Real preview math straight from the pool's own current reserves
+// (AmmPool.outputAmount already accounts for the pool's swap fee and the
+// requested slippage tolerance) — no guessing, no synthetic quote.
+export function previewSwap(
+  pool: AmmPool,
+  inputIsErg: boolean,
+  inputAmountRaw: bigint,
+  maxSlippagePercent: number = DEFAULT_MAX_SLIPPAGE_PERCENT,
+): SwapPreview | undefined {
+  if (inputAmountRaw <= 0n) return undefined
+  const { ergAsset, tokenAsset } = getPoolAssets(pool)
+  const inputAsset = inputIsErg ? ergAsset : tokenAsset
+  const input = new AssetAmount(inputAsset, inputAmountRaw)
+  const withSlippage = pool.outputAmount(input, maxSlippagePercent)
+  const pure = pool.pureOutputAmount(input)
+  // Price impact: how much worse the real (fee+slippage-adjusted) output
+  // is than the theoretical zero-impact rate implied by current reserves.
+  const priceImpactPercent = pure.amount > 0n ? Number(((pure.amount - withSlippage.amount) * 10_000n) / pure.amount) / 100 : 0
+  return {
+    pool,
+    inputIsErg,
+    inputAmount: inputAmountRaw,
+    outputAmount: pure.amount,
+    minOutputAmount: withSlippage.amount,
+    priceImpactPercent,
+  }
+}
+
+// Bridges Spectrum's SDK Wallet interface to the user's actual browser
+// wallet extension (Nautilus, via EIP-12 window.ergo) — this is the only
+// place a private key could ever be involved, and it never is: signing
+// happens entirely inside the extension, we only pass it a transaction to
+// review and get a signed one back.
+class NautilusWallet implements Wallet {
+  private get ctx() {
+    if (!window.ergo) throw new Error('Wallet not connected')
+    return window.ergo
+  }
+
+  async getTotalBalance(): Promise<Balance> {
+    const nErgs = BigInt(await this.ctx.get_balance())
+    return { nErgs, tokens: new Map(), of: () => undefined } as Balance
+  }
+
+  async getBalance(tokenId: string): Promise<bigint> {
+    return BigInt(await this.ctx.get_balance(tokenId))
+  }
+
+  async getChangeAddress(): Promise<Address> {
+    return this.ctx.get_change_address()
+  }
+
+  async getAddresses(unused: boolean): Promise<Address[]> {
+    return unused ? this.ctx.get_unused_addresses() : this.ctx.get_used_addresses()
+  }
+
+  async select(target: OverallAmount): Promise<BoxSelection | { message: string }> {
+    const proxies = (await this.ctx.get_utxos()) as ErgoBoxProxy[]
+    const inputs: ErgoBox[] = proxies.map(ergoBoxFromProxy)
+    return DefaultBoxSelector.select(inputs, target)
+  }
+
+  async sign(tx: UnsignedErgoTx): Promise<ErgoTx> {
+    const proxy = unsignedErgoTxToProxy(tx)
+    const signedProxy = await this.ctx.sign_tx(proxy)
+    return ergoTxFromProxy(signedProxy as Parameters<typeof ergoTxFromProxy>[0])
+  }
+
+  async signInput(): Promise<never> {
+    // Not needed for the swap flow (which signs the whole transaction at
+    // once via sign()) — implementing this would mean partial per-input
+    // signing, which Nautilus's EIP-12 surface doesn't expose directly.
+    throw new Error('Partial input signing is not supported')
+  }
+}
+
+export interface BuildSwapOptions {
+  pool: AmmPool
+  inputIsErg: boolean
+  inputAmountRaw: bigint
+  maxSlippagePercent?: number
+  minExecutionFeeNErg?: bigint
+  nitro?: number
+  uiFeeBps?: number
+  uiFeeAddress?: Address
+}
+
+// Builds and signs the real swap order transaction, ready to submit.
+// Throws (rather than silently degrading) on anything that would risk
+// building an invalid or under-protected order — a rejected transaction
+// is a minor inconvenience, a malformed one that a bot somehow still
+// executes is how real funds get lost.
+export async function buildAndSignSwap(opts: BuildSwapOptions): Promise<ErgoTx> {
+  await ensureRustModule()
+  const wallet = new NautilusWallet()
+  const {
+    pool,
+    inputIsErg,
+    inputAmountRaw,
+    maxSlippagePercent = DEFAULT_MAX_SLIPPAGE_PERCENT,
+    minExecutionFeeNErg = DEFAULT_MIN_EXECUTION_FEE_NERG,
+    nitro = DEFAULT_NITRO,
+    uiFeeBps = DEFAULT_UI_FEE_BPS,
+    uiFeeAddress,
+  } = opts
+
+  const uiFee = (inputAmountRaw * BigInt(uiFeeBps)) / 10_000n
+  if (uiFee > 0n && !uiFeeAddress) throw new Error('uiFeeAddress is required when uiFeeBps > 0')
+
+  const preview = previewSwap(pool, inputIsErg, inputAmountRaw, maxSlippagePercent)
+  if (!preview) throw new Error('Invalid input amount')
+
+  const { ergAsset, tokenAsset } = getPoolAssets(pool)
+  const inputAsset = inputIsErg ? ergAsset : tokenAsset
+  const outputAsset = inputIsErg ? tokenAsset : ergAsset
+  const minOutput = new AssetAmount(outputAsset, preview.minOutputAmount)
+
+  const vars = swapVars(minExecutionFeeNErg, nitro, minOutput)
+  if (!vars) throw new Error('Could not compute swap parameters for this pool/amount')
+  const [exFeePerToken, extremums] = vars
+
+  const changeAddress = await wallet.getChangeAddress()
+  const networkContext: NetworkContext = await explorer.getNetworkContext()
+  const minerFeeNErg = 1_100_000n // standard Ergo network min fee, same as every other real swap tx on-chain
+
+  const target: OverallAmount = {
+    nErgs: inputIsErg ? inputAmountRaw + extremums.maxExFee + uiFee + minerFeeNErg : extremums.maxExFee + uiFee + minerFeeNErg,
+    assets: inputIsErg ? [] : [{ tokenId: inputAsset.id, amount: inputAmountRaw }],
+  }
+  const selection = await wallet.select(target)
+  if (!('inputs' in selection)) throw new Error(`Not enough funds in wallet: ${selection.message}`)
+
+  const actions = makeWrappedNativePoolActionsSelector(uiFeeAddress ?? changeAddress, wallet, txAssembler)(pool)
+  return actions.swap(
+    {
+      pk: changeAddress,
+      poolId: pool.id,
+      poolFeeNum: Number(pool.feeNum),
+      baseInput: new AssetAmount(inputAsset, inputAmountRaw),
+      quoteAsset: minOutput.asset.id,
+      minQuoteOutput: extremums.minOutput.amount,
+      exFeePerToken,
+      maxExFee: extremums.maxExFee,
+      uiFee,
+    },
+    {
+      inputs: selection,
+      selfAddress: changeAddress,
+      changeAddress,
+      feeNErgs: minerFeeNErg,
+      network: networkContext,
+    },
+  )
+}
+
+// Submits an already-signed transaction to the network via the wallet
+// extension (which broadcasts it, same as Spectrum's own site does) —
+// returns the real transaction id.
+export async function submitSignedSwap(tx: ErgoTx): Promise<string> {
+  if (!window.ergo) throw new Error('Wallet not connected')
+  return window.ergo.submit_tx(ergoTxToProxy(tx))
+}
+
+// Raw on-chain amount (bigint, in the asset's smallest unit) <-> a human
+// decimal string — shared by the swap UI's input field and preview
+// labels so parsing/formatting stays in one place.
+export function parseDecimalToRaw(text: string, decimals: number): bigint | null {
+  const trimmed = text.trim()
+  if (!/^\d*\.?\d*$/.test(trimmed) || trimmed === '' || trimmed === '.') return null
+  const [whole, frac = ''] = trimmed.split('.')
+  if (frac.length > decimals) return null
+  const paddedFrac = frac.padEnd(decimals, '0')
+  try {
+    return BigInt((whole || '0') + paddedFrac)
+  } catch {
+    return null
+  }
+}
+
+export function formatRawAmount(raw: bigint, decimals: number, maxFractionDigits = 6): string {
+  const negative = raw < 0n
+  const abs = negative ? -raw : raw
+  const divisor = 10n ** BigInt(decimals)
+  const whole = abs / divisor
+  const frac = (abs % divisor).toString().padStart(decimals, '0').slice(0, maxFractionDigits).replace(/0+$/, '')
+  const sign = negative ? '-' : ''
+  return frac ? `${sign}${whole}.${frac}` : `${sign}${whole}`
+}

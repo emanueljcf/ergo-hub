@@ -12,6 +12,12 @@ export interface ErgoContext {
   get_balance(tokenId?: string): Promise<string>
   get_utxos(): Promise<unknown[]>
   get_current_height(): Promise<number>
+  // EIP-12 standard methods, added for real swap signing/submission
+  // (spectrumSwap.ts) — the shapes are the SDK's own *Proxy types
+  // (@ergolabs/ergo-sdk), left as `unknown` here since this file has no
+  // reason to depend on that package just for a type declaration.
+  sign_tx(tx: unknown): Promise<unknown>
+  submit_tx(tx: unknown): Promise<string>
 }
 
 declare global {
