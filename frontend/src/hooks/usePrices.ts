@@ -75,6 +75,12 @@ export interface ErgMarketData {
   // How many exchange/pair rows the sum above came from — real
   // transparency about coverage, not a claim of completeness.
   cexTickerCount: number
+  // Real % price change from CoinGecko's own market data — ERG isn't one
+  // of our own tracked tokens (it's what everything else is priced in,
+  // not traded "against itself"), so this doesn't come from our trade
+  // ledger like TokenPrice.periods does. null only if that specific
+  // field was missing from CoinGecko's response.
+  periods: { h1: number | null; h24: number | null; d7: number | null; m1: number | null; y1: number | null }
 }
 
 export interface NodeStats {

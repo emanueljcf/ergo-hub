@@ -53,6 +53,15 @@ export interface ErgMarketData {
   // completeness (CoinGecko tracks whichever exchanges chose to integrate
   // with it, not necessarily literally every place ERG is ever listed).
   cexTickerCount: number
+  // Real % price change, straight from CoinGecko's own market_data — ERG
+  // isn't one of our own tracked tokens (it's the base currency everything
+  // else is priced in, not traded "against itself"), so history.ts's
+  // trade-ledger-based getPeriodChanges() doesn't apply to it. CoinGecko
+  // already computes these from ERG's real, liquid CEX markets, in the
+  // same response this module already fetches every 5 minutes for supply/
+  // market cap — no extra request. null only if that specific field was
+  // missing from the response, not a guessed 0.
+  periods: { h1: number | null; h24: number | null; d7: number | null; m1: number | null; y1: number | null }
 }
 
 // Exported for coingecko.test.ts — pure, no network/DB, safe to test
@@ -98,7 +107,16 @@ async function fetchMarketData(): Promise<ErgMarketData> {
   )
   if (!res.ok) throw new Error(`CoinGecko API ${res.status}`)
   const data = (await res.json()) as {
-    market_data?: { circulating_supply?: number; total_supply?: number; market_cap?: { usd?: number } }
+    market_data?: {
+      circulating_supply?: number
+      total_supply?: number
+      market_cap?: { usd?: number }
+      price_change_percentage_1h_in_currency?: { usd?: number }
+      price_change_percentage_24h?: number
+      price_change_percentage_7d?: number
+      price_change_percentage_30d?: number
+      price_change_percentage_1y?: number
+    }
     tickers?: CoinGeckoTicker[]
   }
   const md = data.market_data
@@ -110,12 +128,20 @@ async function fetchMarketData(): Promise<ErgMarketData> {
     throw new Error('CoinGecko: missing ERG market data')
   }
   const cex = Array.isArray(data.tickers) ? sumCexVolume(data.tickers) : null
+  const num = (n: number | undefined): number | null => (typeof n === 'number' ? n : null)
   return {
     circulatingSupply: md.circulating_supply,
     totalSupply: md.total_supply,
     marketCapUsd: md.market_cap.usd,
     cexVolumeUsd24h: cex ? cex.volumeUsd : null,
     cexTickerCount: cex?.count ?? 0,
+    periods: {
+      h1: num(md.price_change_percentage_1h_in_currency?.usd),
+      h24: num(md.price_change_percentage_24h),
+      d7: num(md.price_change_percentage_7d),
+      m1: num(md.price_change_percentage_30d),
+      y1: num(md.price_change_percentage_1y),
+    },
   }
 }
 

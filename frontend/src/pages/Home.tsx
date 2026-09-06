@@ -66,6 +66,12 @@ const COL = {
   holders: '9%',
 }
 
+// The ERG summary row shows a 5th period column (1Y) that the Native
+// Assets table below doesn't have — narrower than COL.period (9%) so the
+// extra column fits without widening the row or triggering horizontal
+// scroll: 5 x 7.2% covers the same total space 4 x 9% used to.
+const ERG_PERIOD_WIDTH = '7.2%'
+
 function FavoriteStar({ tokenId, tokenName }: { tokenId: string; tokenName: string }) {
   const wallet = useWallet()
   const { isFavorite, toggleFavorite } = useFavorites()
@@ -328,22 +334,28 @@ export function Home() {
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">Price</span>
             <span className="font-mono font-bold">{ergPrice != null ? formatFiat(ergPrice, fiatCurrency, fx) : '—'}</span>
           </div>
-          <div className="flex flex-col items-center gap-0.5" style={{ width: COL.period }}>
-            <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">1h</span>
-            <PeriodCell changePct={null} />
-          </div>
-          <div className="flex flex-col items-center gap-0.5" style={{ width: COL.period }}>
-            <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">24h</span>
-            <PeriodCell changePct={null} />
-          </div>
-          <div className="flex flex-col items-center gap-0.5" style={{ width: COL.period }}>
-            <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">7d</span>
-            <PeriodCell changePct={null} />
-          </div>
-          <div className="flex flex-col items-center gap-0.5" style={{ width: COL.period }}>
-            <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">1m</span>
-            <PeriodCell changePct={null} />
-          </div>
+          {/* Real % change from CoinGecko's own market data (see
+          ErgMarketData.periods) — ERG isn't one of our own tracked tokens,
+          so this doesn't come from our trade ledger the way the table
+          below's period columns do. A 5th column (1Y) alongside the usual
+          4 that the Native Assets table below has, so ERG_PERIOD_WIDTH is
+          narrower than COL.period rather than reusing it — kept local to
+          this row instead of widening COL itself, which the table below
+          also uses and has no matching 1Y column for. */}
+          {(
+            [
+              ['1h', prices?.ergMarketData?.periods.h1],
+              ['24h', prices?.ergMarketData?.periods.h24],
+              ['7d', prices?.ergMarketData?.periods.d7],
+              ['1m', prices?.ergMarketData?.periods.m1],
+              ['1y', prices?.ergMarketData?.periods.y1],
+            ] as const
+          ).map(([label, changePct]) => (
+            <div key={label} className="flex flex-col items-center gap-0.5" style={{ width: ERG_PERIOD_WIDTH }}>
+              <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">{label}</span>
+              <PeriodCell changePct={changePct ?? null} />
+            </div>
+          ))}
           <div className="flex flex-col items-center gap-0.5" style={{ width: COL.volume }}>
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">24h Volume</span>
             <span className="font-mono font-semibold text-[0.7rem]" title="DEX: real, from our own trade ledger — every token we actively track">
