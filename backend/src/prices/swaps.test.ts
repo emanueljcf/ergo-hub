@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import type { ExplorerTx, ExplorerTxBox } from '../ergo/explorerClient.js'
-import { sumTokenAt, findPoolLegCandidates, parseSwap, MINER_FEE_ADDRESS } from './swapDetection.js'
+import { sumTokenAt, findPoolLegCandidates, parseSwap, isPlausiblePoolReserve, MINER_FEE_ADDRESS } from './swapDetection.js'
 
 const TOKEN_ID = 'tok1234567890abcdef'
 const DECIMALS = 2 // 100 raw units == 1.00 token, used throughout these fixtures
@@ -300,5 +300,32 @@ describe('parseSwap', () => {
       outputs: [box('b', 100)],
     }
     assert.equal(parseSwap(tx, TOKEN_ID, DECIMALS), null)
+  })
+})
+
+describe('isPlausiblePoolReserve', () => {
+  // The real bug this exists to catch: SigUSD's "pool reserves" briefly
+  // read as ~100 billion SigUSD backed by ~784K ERG — SigmaUSD's bank
+  // contract, not a trading pool — implying a price of ~0.0000078
+  // ERG/SigUSD against a real market price of ~3.8, ~487,000x off.
+  test('rejects a reserve reading wildly inconsistent with the real market price', () => {
+    assert.equal(isPlausiblePoolReserve(783_699.78, 99_999_999_498.89, 3.8), false)
+  })
+
+  test('accepts a real pool reserve whose implied price is close to the market price', () => {
+    // 110,000 ERG / 490,000 token implies ~0.2245 ERG/token, close to a
+    // 0.22 real market price.
+    assert.equal(isPlausiblePoolReserve(110_000, 490_000, 0.22), true)
+  })
+
+  test('tolerates a genuinely thin/stale pool up to 10x off, not just an exact match', () => {
+    assert.equal(isPlausiblePoolReserve(1000, 10_000, 0.05), true) // implied 0.1, market 0.05 -> 2x, fine
+    assert.equal(isPlausiblePoolReserve(1000, 10_000, 0.005), false) // implied 0.1, market 0.005 -> 20x, rejected
+  })
+
+  test('rejects non-positive token amount or market price rather than dividing by zero', () => {
+    assert.equal(isPlausiblePoolReserve(100, 0, 1), false)
+    assert.equal(isPlausiblePoolReserve(100, 10, 0), false)
+    assert.equal(isPlausiblePoolReserve(100, -10, 1), false)
   })
 })

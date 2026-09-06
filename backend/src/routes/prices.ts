@@ -4,6 +4,7 @@ import { getAllErgMarkets, type ErgMarket } from '../prices/spectrum.js'
 import { getTokenStats, type TokenStats, type HolderEntry } from '../prices/tokenStats.js'
 import { getTrackedTokenIds } from '../db/trackedTokens.js'
 import { getPoolReserves } from '../prices/swaps.js'
+import { isPlausiblePoolReserve } from '../prices/swapDetection.js'
 import { getNodeStats, type NodeStats } from '../prices/nodeStats.js'
 import { getPeriodChanges, get24hVolume, type PeriodChanges } from '../prices/history.js'
 import { getTokenMeta, type TokenMeta } from '../prices/tokenMeta.js'
@@ -159,7 +160,13 @@ async function buildPricesPayload(log: FastifyBaseLogger) {
     for (const [symbol, tokenId] of Object.entries(trackedTokenIds)) {
       const reserves = getPoolReserves(tokenId)
       const priceUsd = tokens[symbol]?.priceUsd
-      if (!reserves || priceUsd == null) continue
+      const market = marketsByTokenId.get(tokenId)
+      if (!reserves || priceUsd == null || !market) continue
+      // Rejects a real false-positive shape (SigmaUSD's bank/reserve
+      // contract mistaken for a trading pool, once inflating site-wide
+      // TVL to $103 BILLION on one token alone) — see
+      // isPlausiblePoolReserve's own comment in swapDetection.ts.
+      if (!isPlausiblePoolReserve(reserves.ergAmount, reserves.tokenAmount, market.priceErg)) continue
       any = true
       total += reserves.ergAmount * ergUsd + reserves.tokenAmount * priceUsd
     }

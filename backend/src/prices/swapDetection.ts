@@ -189,3 +189,31 @@ export function parseSwap(tx: ExplorerTx, tokenId: string, decimals: number): Pa
   }
   return null
 }
+
+// A fourth real false-positive shape, found investigating a wildly wrong
+// TVL figure (site-wide total reading $103 BILLION, one token alone
+// dwarfing Ergo's entire ~$22M real market cap): SigUSD's "pool reserves"
+// briefly read as ~100 billion SigUSD backed by ~784K ERG. That box
+// wasn't a Spectrum trading pool at all — it was SigmaUSD's bank/reserve
+// contract, holding the un-minted SigUSD supply as ERG collateral, which
+// structurally matches findPoolLegCandidates()'s shape checks the same
+// way a real AMM pool does (singleton in/out, opposite-direction delta,
+// the right number of other assets). Unlike the first three false
+// positives, this one still parses a perfectly reasonable per-trade PRICE
+// (a mint/redeem moves a small, real delta) — it's specifically the
+// box's absolute post-trade BALANCE that's nonsensical to treat as pool
+// liquidity, so this check belongs at the reserves/TVL layer, not inside
+// parseSwap's per-trade logic.
+//
+// A genuine AMM pool's own reserve ratio (ergAmount / tokenAmount) is by
+// definition close to its last real trade price — that IS the pool's
+// price. A reserve reading implying a price orders of magnitude away from
+// the token's actual known market price isn't a trading pool's liquidity,
+// whatever contract it came from. 10x in either direction comfortably
+// covers real staleness/slippage in a genuinely thin pool while rejecting
+// shape-alike non-pool contracts like a stablecoin's bank reserve.
+export function isPlausiblePoolReserve(ergAmount: number, tokenAmount: number, marketPriceErg: number): boolean {
+  if (tokenAmount <= 0 || marketPriceErg <= 0) return false
+  const impliedPriceErg = ergAmount / tokenAmount
+  return impliedPriceErg > 0 && impliedPriceErg <= marketPriceErg * 10 && impliedPriceErg >= marketPriceErg / 10
+}
