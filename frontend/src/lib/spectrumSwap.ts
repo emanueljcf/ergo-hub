@@ -55,7 +55,7 @@ import type { Balance } from '@ergolabs/ergo-sdk/build/main/wallet/entities/bala
 import type { NetworkContext } from '@ergolabs/ergo-sdk/build/main/entities/networkContext'
 import {
   makeNativePools,
-  makeWrappedNativePoolActionsSelector,
+  makeNativePoolActionsSelector,
   swapVars,
   type AmmPool,
 } from '@ergolabs/ergo-dex-sdk'
@@ -186,7 +186,7 @@ export function previewSwap(
 // place a private key could ever be involved, and it never is: signing
 // happens entirely inside the extension, we only pass it a transaction to
 // review and get a signed one back.
-class NautilusWallet implements Wallet {
+export class NautilusWallet implements Wallet {
   private get ctx() {
     if (!window.ergo) throw new Error('Wallet not connected')
     return window.ergo
@@ -240,12 +240,13 @@ export interface BuildSwapOptions {
   uiFeeAddress?: Address
 }
 
-// Builds and signs the real swap order transaction, ready to submit.
-// Throws (rather than silently degrading) on anything that would risk
-// building an invalid or under-protected order — a rejected transaction
-// is a minor inconvenience, a malformed one that a bot somehow still
-// executes is how real funds get lost.
-export async function buildAndSignSwap(opts: BuildSwapOptions): Promise<ErgoTx> {
+// Builds the real swap order transaction WITHOUT signing it — split out
+// from signing (below) deliberately, found necessary while debugging a
+// real Nautilus failure with no usable error message: the wrapped, one-
+// shot build+sign helper the SDK also offers gives no way to inspect the
+// exact unsigned transaction sent to the wallet before it's sent. This
+// version returns it, so a caller can log/display it first.
+export async function buildSwapTx(opts: BuildSwapOptions): Promise<{ tx: UnsignedErgoTx; wallet: NautilusWallet }> {
   await ensureRustModule()
   const wallet = new NautilusWallet()
   const {
@@ -294,8 +295,8 @@ export async function buildAndSignSwap(opts: BuildSwapOptions): Promise<ErgoTx> 
   const selection = await wallet.select(target)
   if (!('inputs' in selection)) throw new Error(`Not enough funds in wallet: ${selection.message}`)
 
-  const actions = makeWrappedNativePoolActionsSelector(uiFeeAddress ?? changeAddress, wallet, txAssembler)(pool)
-  return actions.swap(
+  const actions = makeNativePoolActionsSelector(uiFeeAddress ?? changeAddress)(pool)
+  const txRequest = await actions.swap(
     {
       pk,
       poolId: pool.id,
@@ -315,6 +316,15 @@ export async function buildAndSignSwap(opts: BuildSwapOptions): Promise<ErgoTx> 
       network: networkContext,
     },
   )
+  const tx = txAssembler.assemble(txRequest, networkContext)
+  return { tx, wallet }
+}
+
+// Signs an already-built transaction via the wallet extension — split
+// from buildSwapTx (above) so a caller can inspect the exact unsigned
+// transaction first (see that function's comment for why).
+export async function signSwapTx(tx: UnsignedErgoTx, wallet: NautilusWallet): Promise<ErgoTx> {
+  return wallet.sign(tx)
 }
 
 // Submits an already-signed transaction to the network via the wallet

@@ -3,13 +3,16 @@ import { useWallet } from '../hooks/useWallet.tsx'
 import {
   findPool,
   previewSwap,
-  buildAndSignSwap,
+  buildSwapTx,
+  signSwapTx,
   submitSignedSwap,
   getPoolAssets,
   parseDecimalToRaw,
   formatRawAmount,
   DEFAULT_MAX_SLIPPAGE_PERCENT,
+  type NautilusWallet,
 } from '../lib/spectrumSwap.ts'
+import type { UnsignedErgoTx } from '@ergolabs/ergo-sdk'
 import type { AmmPool } from '@ergolabs/ergo-dex-sdk'
 
 // Isolated diagnostic page for the Spectrum swap integration — not linked
@@ -59,6 +62,10 @@ export function SwapTest() {
   const [previewDetail, setPreviewDetail] = useState<string | undefined>()
   const [inputText, setInputText] = useState('1')
 
+  const [buildState, setBuildState] = useState<StepState>('pending')
+  const [buildDetail, setBuildDetail] = useState<string | undefined>()
+  const [builtTx, setBuiltTx] = useState<{ tx: UnsignedErgoTx; wallet: NautilusWallet } | null>(null)
+
   const [swapState, setSwapState] = useState<StepState>('pending')
   const [swapDetail, setSwapDetail] = useState<string | undefined>()
 
@@ -104,15 +111,48 @@ export function SwapTest() {
     }
   }
 
-  const runSwap = async () => {
+  // Split from signing/submitting — found necessary while debugging a
+  // real Nautilus failure with no usable error message: this shows the
+  // exact unsigned transaction (input/output counts, values, ergoTree
+  // lengths) *before* it's ever sent to the wallet, since the wallet's
+  // own error gave no clue which part it didn't like.
+  const runBuild = async () => {
     if (!pool) return
-    setSwapState('running')
+    setBuildState('running')
+    setBuildDetail(undefined)
+    setBuiltTx(null)
+    setSwapState('pending')
     setSwapDetail(undefined)
     try {
       const raw = parseDecimalToRaw(inputText, 9)
       if (!raw) throw new Error('Invalid input amount')
-      setSwapDetail('Building + requesting signature — check your wallet extension…')
-      const signed = await buildAndSignSwap({ pool, inputIsErg: true, inputAmountRaw: raw })
+      const built = await buildSwapTx({ pool, inputIsErg: true, inputAmountRaw: raw })
+      setBuiltTx(built)
+      setBuildState('ok')
+      const { tx } = built
+      setBuildDetail(
+        `inputs: ${tx.inputs.length}\noutputs: ${tx.outputs.length}\n\n` +
+          tx.outputs
+            .map(
+              (o, i) =>
+                `output[${i}]: value=${o.value} ergoTreeLen=${o.ergoTree.length} assets=${o.assets.length} registers=${Object.keys(o.additionalRegisters).join(',') || 'none'}`,
+            )
+            .join('\n') +
+          '\n\nfull JSON:\n' +
+          JSON.stringify(tx, (_k, v) => (typeof v === 'bigint' ? v.toString() : v), 2),
+      )
+    } catch (err) {
+      setBuildState('error')
+      setBuildDetail(errorDetail(err))
+    }
+  }
+
+  const runSignAndSubmit = async () => {
+    if (!builtTx) return
+    setSwapState('running')
+    setSwapDetail('Requesting signature — check your wallet extension…')
+    try {
+      const signed = await signSwapTx(builtTx.tx, builtTx.wallet)
       setSwapDetail('Signed. Submitting…')
       const id = await submitSignedSwap(signed)
       setSwapState('ok')
@@ -190,12 +230,25 @@ export function SwapTest() {
 
       {pool && wallet.status === 'connected' && (
         <section className="bg-ergo-panel border border-ergo-orange/40 rounded-lg p-4 flex flex-col gap-2">
-          <h2 className="font-semibold text-sm text-ergo-orange">4. Real swap — moves real funds</h2>
+          <h2 className="font-semibold text-sm text-ergo-orange">4. Build transaction (no signing yet)</h2>
           <button
-            onClick={runSwap}
+            onClick={runBuild}
             className="self-start text-sm font-semibold px-3 py-1.5 rounded-md bg-ergo-orange text-white"
           >
-            Build, sign & submit real swap
+            Build swap transaction
+          </button>
+          <StepRow label={`build: ${buildState}`} state={buildState} detail={buildDetail} />
+        </section>
+      )}
+
+      {builtTx && (
+        <section className="bg-ergo-panel border border-ergo-orange/40 rounded-lg p-4 flex flex-col gap-2">
+          <h2 className="font-semibold text-sm text-ergo-orange">5. Sign & submit — moves real funds</h2>
+          <button
+            onClick={runSignAndSubmit}
+            className="self-start text-sm font-semibold px-3 py-1.5 rounded-md bg-ergo-orange text-white"
+          >
+            Sign & submit real swap
           </button>
           <StepRow label={`swap: ${swapState}`} state={swapState} detail={swapDetail} />
         </section>

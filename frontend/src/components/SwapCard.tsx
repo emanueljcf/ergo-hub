@@ -5,7 +5,8 @@ import { useWallet } from '../hooks/useWallet.tsx'
 import {
   findPool,
   previewSwap,
-  buildAndSignSwap,
+  buildSwapTx,
+  signSwapTx,
   submitSignedSwap,
   getPoolAssets,
   parseDecimalToRaw,
@@ -85,7 +86,8 @@ export function SwapCard({ tokenId, tokenSymbol }: Props) {
     setErrorMessage(null)
     setTxId(null)
     try {
-      const signed = await buildAndSignSwap({ pool, inputIsErg, inputAmountRaw, maxSlippagePercent: maxSlippage })
+      const { tx, wallet: nautilusWallet } = await buildSwapTx({ pool, inputIsErg, inputAmountRaw, maxSlippagePercent: maxSlippage })
+      const signed = await signSwapTx(tx, nautilusWallet)
       setStatus('submitting')
       const id = await submitSignedSwap(signed)
       setTxId(id)
