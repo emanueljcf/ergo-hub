@@ -1,18 +1,20 @@
 import { useEffect, useState } from 'react'
 import type { PeriodChanges } from './usePrices.ts'
-import type { Candle } from '../lib/tokens.ts'
+import type { Candle, CandleResolution } from '../lib/tokens.ts'
 
 interface TokenHistory {
   periods: PeriodChanges | null
   candles: Candle[]
 }
 
-// Always the full real history for this token — the chart's range
-// selector (7D/30D/90D/1Y/All) only changes which part of it is initially
-// visible (see TokenDetail.tsx), not what gets fetched, so the user can
-// always scroll/zoom back past whatever range is selected instead of
-// hitting the edge of a shorter dataset.
-export function useTokenHistory(tokenId: string | undefined) {
+// `resolution` mirrors the chart's range selector (7D/30D/90D/1Y/All),
+// each range paired with a candle size — see TokenDetail.tsx's
+// RANGE_OPTIONS. 1d/1w resolutions always get the full real history from
+// the backend; 5m/1h are bounded to a recent window (see backend
+// history.ts's RESOLUTION_WINDOW_DAYS) since the full history of a busy
+// token at 5-minute resolution would be several MB of years-old data
+// nobody opens a 5-minute chart to look at.
+export function useTokenHistory(tokenId: string | undefined, resolution: CandleResolution) {
   const [data, setData] = useState<TokenHistory | null>(null)
 
   useEffect(() => {
@@ -20,13 +22,14 @@ export function useTokenHistory(tokenId: string | undefined) {
       setData(null)
       return
     }
-    // Guards against a stale response landing after tokenId has already
-    // changed (found via code review — without this, quickly switching
-    // from token A's page to token B's before the slower response
-    // arrives could overwrite the correct chart/period data with stale
-    // data). Same pattern useTokenTrades.ts already uses.
+    // Guards against a stale response landing after tokenId/resolution has
+    // already changed (found via code review — without this, quickly
+    // switching from token A's page to token B's, or flipping the range
+    // selector, before the slower response arrives could overwrite the
+    // correct chart/period data with stale data). Same pattern
+    // useTokenTrades.ts already uses.
     let cancelled = false
-    fetch(`/api/tokens/${tokenId}/history`)
+    fetch(`/api/tokens/${tokenId}/history?resolution=${resolution}`)
       .then((res) => res.json() as Promise<TokenHistory>)
       .then((history) => {
         if (!cancelled) setData(history)
@@ -35,7 +38,7 @@ export function useTokenHistory(tokenId: string | undefined) {
     return () => {
       cancelled = true
     }
-  }, [tokenId])
+  }, [tokenId, resolution])
 
   return data
 }

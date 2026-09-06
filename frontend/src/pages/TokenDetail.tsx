@@ -18,6 +18,7 @@ import {
   formatCompactErg,
   formatFiat,
   formatCompactFiat,
+  type CandleResolution,
 } from '../lib/tokens.ts'
 import { TokenIcon } from '../components/TokenIcon.tsx'
 import { ChangeChip } from '../components/ChangeChip.tsx'
@@ -31,14 +32,49 @@ import { useCurrency } from '../hooks/useCurrency.tsx'
 import { truncateAddress } from '../lib/wallet.ts'
 import ergoLogo from '../assets/ergo-logo.svg'
 
-// 0 means "All" — see history.ts's getDailyCandles(tokenId, days) contract.
-const RANGE_OPTIONS: { label: string; days: number }[] = [
-  { label: '7D', days: 7 },
-  { label: '30D', days: 30 },
-  { label: '90D', days: 90 },
-  { label: '1Y', days: 365 },
-  { label: 'All', days: 0 },
+// Each range pairs a candle resolution with how much of it is initially
+// visible — a real trader wants finer candles for a shorter window (a 90-
+// day view of 5-minute bars is unreadable noise) and coarser ones for a
+// longer one (a 3-year view of daily bars is too dense to read). The
+// underlying data is still always the full amount the backend returns for
+// that resolution (see history.ts's RESOLUTION_WINDOW_DAYS) — visibleDays
+// only sets where the chart starts zoomed to; scrolling/zooming out from
+// there reaches everything further back at that same resolution.
+// visibleDays: 0 means "All" (fitContent, not a fixed window).
+interface RangeOption {
+  label: string
+  resolution: CandleResolution
+  visibleDays: number
+}
+
+const RANGE_OPTIONS: RangeOption[] = [
+  { label: '1D', resolution: '5m', visibleDays: 1 },
+  { label: '7D', resolution: '1h', visibleDays: 7 },
+  { label: '30D', resolution: '1d', visibleDays: 30 },
+  { label: '90D', resolution: '1w', visibleDays: 90 },
+  { label: '1Y', resolution: '1w', visibleDays: 365 },
+  { label: 'All', resolution: '1w', visibleDays: 0 },
 ]
+
+// 90D/1Y/All all share the '1w' resolution — no separate fetch needed
+// switching between them, only the visible window changes.
+function formatCandleTime(unixSeconds: number, resolution: CandleResolution): string {
+  const d = new Date(unixSeconds * 1000)
+  if (resolution === '5m' || resolution === '1h') {
+    return (
+      d.toLocaleString('en-US', {
+        timeZone: 'UTC',
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }) + ' UTC'
+    )
+  }
+  return d.toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' })
+}
 
 export function TokenDetail() {
   // Route is /tokens/:id, where id is a real tokenId or the literal "ERG"
@@ -60,11 +96,9 @@ export function TokenDetail() {
   const chartRef = useRef<IChartApi | null>(null)
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null)
   const volumeSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null)
-  // 0 means "All" — the full real history, not a guessed range. Matches
-  // history.ts's getDailyCandles(tokenId, days) contract.
-  const [rangeDays, setRangeDays] = useState(90)
+  const [selectedRange, setSelectedRange] = useState<RangeOption>(RANGE_OPTIONS[3]) // 90D default
   const [crosshairInfo, setCrosshairInfo] = useState<{
-    time: string
+    time: number
     open: number
     high: number
     low: number
@@ -96,7 +130,7 @@ export function TokenDetail() {
 
   // Matched by tokenId, the only reliable key (see route comment above).
   const real = data?.tokenId ? Object.values(prices?.tokens ?? {}).find((t) => t.tokenId === data.tokenId) : undefined
-  const history = useTokenHistory(data?.tokenId)
+  const history = useTokenHistory(data?.tokenId, selectedRange.resolution)
   const candles = history?.candles ?? []
 
   const priceUsd = isErg ? (prices?.ergUsd ?? null) : (real?.priceUsd ?? listEntry?.priceUsd ?? null)
@@ -122,7 +156,10 @@ export function TokenDetail() {
       grid: { vertLines: { color: '#1a1f28' }, horzLines: { color: '#1a1f28' } },
       width: container.clientWidth,
       height: container.clientHeight,
-      timeScale: { borderColor: '#242A33' },
+      // timeVisible shows hour:minute on the axis once the visible range
+      // is narrow enough to need it (5m/1h resolutions) — harmless no-op
+      // for daily/weekly data, where the spacing never gets that tight.
+      timeScale: { borderColor: '#242A33', timeVisible: true, secondsVisible: false },
       rightPriceScale: { borderColor: '#242A33' },
       crosshair: { mode: 0 },
       localization: { locale: 'en-US' },
@@ -136,7 +173,7 @@ export function TokenDetail() {
       wickUpColor: '#3FB950',
       wickDownColor: '#F85149',
     })
-    candleSeries.setData(candles)
+    candleSeries.setData(candles.map((c) => ({ ...c, time: c.time as Time })))
     candleSeriesRef.current = candleSeries
 
     // Volume pane, TradingView-style — a second pane below price, same
@@ -177,7 +214,7 @@ export function TokenDetail() {
         return
       }
       setCrosshairInfo({
-        time: String(param.time),
+        time: param.time as number,
         open: bar.open,
         high: bar.high,
         low: bar.low,
@@ -200,27 +237,27 @@ export function TokenDetail() {
     }
   }, [candles])
 
-  // The range selector (7D/30D/90D/1Y/All) only changes which slice of the
-  // already-fully-loaded history is initially visible — not what data
-  // exists — so scrolling/zooming out always reaches everything further
-  // back, regardless of which button is selected. Deliberately separate
-  // from the chart-creation effect above: this only moves the existing
-  // chart's viewport, it never tears down and rebuilds the chart/series
-  // (which would also lose crosshair state) just because the user clicked
-  // a different range.
+  // Sets the chart's initial viewport for the selected range's
+  // visibleDays — not what data exists, so scrolling/zooming out always
+  // reaches everything further back at the current resolution. Separate
+  // from the chart-creation effect above so switching between ranges that
+  // share a resolution (90D/1Y/All all use '1w' — see RANGE_OPTIONS) only
+  // moves the viewport instead of tearing down and rebuilding the whole
+  // chart/series (which would also lose crosshair state). Switching to a
+  // range with a *different* resolution does still change `candles`
+  // (a real refetch), which re-runs the chart-creation effect too — that
+  // one IS a full rebuild, correctly, since the underlying data changed.
   useEffect(() => {
     const chart = chartRef.current
     if (!chart || candles.length === 0) return
-    if (rangeDays === 0) {
+    if (selectedRange.visibleDays === 0) {
       chart.timeScale().fitContent()
       return
     }
-    const to = candles[candles.length - 1].time
-    const fromDate = new Date(`${to}T00:00:00Z`)
-    fromDate.setUTCDate(fromDate.getUTCDate() - rangeDays)
-    const from = fromDate.toISOString().slice(0, 10)
+    const to = candles[candles.length - 1].time // Unix seconds
+    const from = to - selectedRange.visibleDays * 24 * 60 * 60
     chart.timeScale().setVisibleRange({ from: from as Time, to: to as Time })
-  }, [rangeDays, candles])
+  }, [selectedRange, candles])
 
   if (!data) {
     return (
@@ -318,7 +355,7 @@ export function TokenDetail() {
                 <div className="font-mono text-xs text-ergo-muted min-h-[1rem]">
                   {crosshairInfo && (
                     <span className="flex items-center gap-3 flex-wrap">
-                      <span>{crosshairInfo.time}</span>
+                      <span>{formatCandleTime(crosshairInfo.time, selectedRange.resolution)}</span>
                       <span>
                         O <span className="text-ergo-text">{formatErgPrice(crosshairInfo.open)}</span>
                       </span>
@@ -341,9 +378,9 @@ export function TokenDetail() {
                   {RANGE_OPTIONS.map((opt) => (
                     <button
                       key={opt.label}
-                      onClick={() => setRangeDays(opt.days)}
+                      onClick={() => setSelectedRange(opt)}
                       className={`text-xs font-semibold px-2 py-1 rounded transition-colors ${
-                        rangeDays === opt.days
+                        selectedRange.label === opt.label
                           ? 'bg-ergo-orange/15 text-ergo-orange'
                           : 'text-ergo-muted hover:text-ergo-text'
                       }`}

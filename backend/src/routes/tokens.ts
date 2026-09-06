@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify'
 import { getRecentSwaps } from '../prices/swaps.js'
-import { getPeriodChanges, getDailyCandles } from '../prices/history.js'
+import { getPeriodChanges, getCandles, type CandleResolution } from '../prices/history.js'
+
+const VALID_RESOLUTIONS: readonly CandleResolution[] = ['5m', '1h', '1d', '1w']
 
 // A real Ergo token id is a 32-byte hash, hex-encoded — always exactly 64
 // hex characters. Rejecting anything else before it reaches
@@ -18,13 +20,13 @@ export async function tokenRoutes(app: FastifyInstance) {
     return { trades: getRecentSwaps(req.params.tokenId) }
   })
 
-  app.get<{ Params: { tokenId: string } }>('/:tokenId/history', async (req, reply) => {
+  app.get<{ Params: { tokenId: string }; Querystring: { resolution?: string } }>('/:tokenId/history', async (req, reply) => {
     const { tokenId } = req.params
     if (!TOKEN_ID_PATTERN.test(tokenId)) return reply.code(400).send({ error: 'invalid tokenId' })
-    // Always the full real history — the frontend's range selector only
-    // changes which part of it is initially visible, not what's fetched
-    // (see getDailyCandles), so a user can always scroll/zoom back past
-    // whatever range is selected.
-    return { periods: getPeriodChanges(tokenId), candles: getDailyCandles(tokenId) }
+    const requested = req.query.resolution
+    const resolution: CandleResolution = VALID_RESOLUTIONS.includes(requested as CandleResolution)
+      ? (requested as CandleResolution)
+      : '1d'
+    return { periods: getPeriodChanges(tokenId), candles: getCandles(tokenId, resolution) }
   })
 }

@@ -160,10 +160,17 @@ export function formatHashrate(hashesPerSecond: number): string {
 // Real OHLC candle shape, produced once Phase B's trade ledger has enough
 // history to bucket into bars — no mock generator here anymore.
 export interface Candle {
-  time: string
+  // Unix seconds, UTC — the bucket's start instant. Numeric across every
+  // resolution (5m/1h/1d/1w) so lightweight-charts can plot all of them
+  // the same way; see backend history.ts's Candle for the full reasoning.
+  time: number
   open: number
   high: number
   low: number
   close: number
   volumeErg: number
 }
+
+// Mirrors backend history.ts's CandleResolution — kept in sync manually
+// since the frontend has no shared-types package with the backend.
+export type CandleResolution = '5m' | '1h' | '1d' | '1w'

@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import { recordTrades } from '../db/trades.js'
-import { getDailyCandles } from './history.js'
+import { getCandles } from './history.js'
 
 // Runs against the in-memory DB (ERGO_HUB_DB_PATH=:memory:, set by
 // `npm test` — see package.json) via the real recordTrades/getTradesSince
@@ -26,7 +26,7 @@ function trade(tokenId: string, hourOfDay: number, priceErg: number, seq: number
   ])
 }
 
-describe('getDailyCandles — dust-trade filtering', () => {
+describe('getCandles — dust-trade filtering', () => {
   test('a single dust trade is excluded from OHLC but still counts toward volume', () => {
     const tokenId = 'single-dust-tok'
     // Real trading around 1.6-1.7 all day...
@@ -38,7 +38,7 @@ describe('getDailyCandles — dust-trade filtering', () => {
     ])
     for (let h = 10; h < 20; h++) trade(tokenId, h, 1.6 + h * 0.01, h)
 
-    const candles = getDailyCandles(tokenId)
+    const candles = getCandles(tokenId, '1d')
     assert.equal(candles.length, 1)
     const [candle] = candles
     // Low should reflect real trading, not the dust trade's near-zero price.
@@ -64,7 +64,7 @@ describe('getDailyCandles — dust-trade filtering', () => {
     ])
     for (let h = 7; h < 13; h++) trade(tokenId, h, 1.65 + h * 0.005, h)
 
-    const candles = getDailyCandles(tokenId)
+    const candles = getCandles(tokenId, '1d')
     assert.equal(candles.length, 1)
     assert.ok(candles[0].low > 1.5, `expected low > 1.5, got ${candles[0].low}`)
   })
@@ -76,9 +76,61 @@ describe('getDailyCandles — dust-trade filtering', () => {
     // one-off spike surrounded by the old price.
     for (let h = 6; h < 13; h++) trade(tokenId, h, 1.5, h)
 
-    const candles = getDailyCandles(tokenId)
+    const candles = getCandles(tokenId, '1d')
     assert.equal(candles.length, 1)
     assert.equal(candles[0].close, 1.5)
     assert.equal(candles[0].high, 1.5)
+  })
+})
+
+describe('getCandles — resolution bucketing', () => {
+  test('5m buckets trades into separate candles by 5-minute window', () => {
+    const tokenId = 'res-5m-tok'
+    const now = Date.now()
+    recordTrades(tokenId, [
+      { txId: 'a', timestamp: now - 1000, type: 'buy', priceErg: 1.0, amountToken: 1, amountErg: 1, wallet: 'w' },
+      { txId: 'b', timestamp: now - 1000 + 6 * 60 * 1000, type: 'buy', priceErg: 1.1, amountToken: 1, amountErg: 1, wallet: 'w' },
+    ])
+    const candles = getCandles(tokenId, '5m')
+    // Two trades 6 minutes apart land in different 5-minute buckets.
+    assert.equal(candles.length, 2)
+  })
+
+  test('1h buckets several trades in the same hour into one candle', () => {
+    const tokenId = 'res-1h-tok'
+    const now = Date.now()
+    recordTrades(tokenId, [
+      { txId: 'a', timestamp: now - 20 * 60 * 1000, type: 'buy', priceErg: 1.0, amountToken: 1, amountErg: 1, wallet: 'w' },
+      { txId: 'b', timestamp: now - 10 * 60 * 1000, type: 'buy', priceErg: 1.2, amountToken: 1, amountErg: 1, wallet: 'w' },
+    ])
+    const candles = getCandles(tokenId, '1h')
+    assert.equal(candles.length, 1)
+  })
+
+  test('1w buckets align to the UTC calendar week (Monday), not a rolling 7 days', () => {
+    const tokenId = 'res-1w-tok'
+    // 2024-01-01 is a Monday and 2024-01-07 is the following Sunday — same
+    // ISO week, should collapse into one weekly candle.
+    recordTrades(tokenId, [
+      { txId: 'mon', timestamp: new Date('2024-01-01T12:00:00Z').getTime(), type: 'buy', priceErg: 1.0, amountToken: 1, amountErg: 1, wallet: 'w' },
+      { txId: 'sun', timestamp: new Date('2024-01-07T12:00:00Z').getTime(), type: 'buy', priceErg: 1.2, amountToken: 1, amountErg: 1, wallet: 'w' },
+      // The next Monday starts a new week.
+      { txId: 'nextmon', timestamp: new Date('2024-01-08T12:00:00Z').getTime(), type: 'buy', priceErg: 1.3, amountToken: 1, amountErg: 1, wallet: 'w' },
+    ])
+    const candles = getCandles(tokenId, '1w')
+    assert.equal(candles.length, 2)
+    assert.equal(new Date(candles[0].time * 1000).toISOString().slice(0, 10), '2024-01-01')
+    assert.equal(new Date(candles[1].time * 1000).toISOString().slice(0, 10), '2024-01-08')
+  })
+
+  test('5m/1h only look back a bounded window; 1d/1w always return full history', () => {
+    const tokenId = 'res-window-tok'
+    // DAY is a fixed 2024-01-01 timestamp — long past both the 14-day (5m)
+    // and 180-day (1h) windows relative to whenever this test actually runs.
+    trade(tokenId, 0, 1.0, 0)
+    assert.equal(getCandles(tokenId, '5m').length, 0)
+    assert.equal(getCandles(tokenId, '1h').length, 0)
+    assert.equal(getCandles(tokenId, '1d').length, 1)
+    assert.equal(getCandles(tokenId, '1w').length, 1)
   })
 })

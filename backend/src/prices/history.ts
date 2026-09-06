@@ -131,38 +131,89 @@ export function get24hVolume(tokenId: string): { ergAmount: number } | null {
 }
 
 export interface Candle {
-  time: string
+  // Unix seconds, UTC — the bucket's start instant. A single numeric type
+  // across every resolution (rather than a 'yyyy-mm-dd' string for daily
+  // bars and something else for intraday ones) since lightweight-charts
+  // accepts a UTCTimestamp uniformly and it's what 5m/1h bars need anyway
+  // (a date string can't express a time of day).
+  time: number
   open: number
   high: number
   low: number
   close: number
   // Real, from the trade ledger's own amount_erg — not Spectrum's
-  // unwindowed baseVolume (see spectrum.ts) and not a guess for a day
-  // with no trades (those days just don't produce a bar at all).
+  // unwindowed baseVolume (see spectrum.ts) and not a guess for a bar
+  // with no trades (those just don't produce a bar at all).
   volumeErg: number
 }
 
-// Daily bars bucketed directly from real trade prints — no synthetic walk,
-// no rescaling to match "today's" price. A quiet day with zero real trades
-// simply produces no bar for that day rather than an interpolated one.
-// Always the full history — every real trade ever detected for this
-// token. The frontend's range selector (7D/30D/90D/1Y/All) only changes
-// which slice of this is *visible* (chart.timeScale().setVisibleRange),
-// not what's fetched — a user reported wanting to always be able to
-// scroll/zoom back past whatever range is selected, which isn't possible
-// if a shorter range means the data past it was never sent at all.
-export function getDailyCandles(tokenId: string): Candle[] {
-  const all = loadCleanedTrades(tokenId) // full history, ascending
+export type CandleResolution = '5m' | '1h' | '1d' | '1w'
 
-  const byDay = new Map<string, { candle: Candle; dayTrades: (TradeRow & { isSpike: boolean })[] }>()
+const RESOLUTION_BUCKET_MS: Record<CandleResolution, number> = {
+  '5m': 5 * 60 * 1000,
+  '1h': 60 * 60 * 1000,
+  '1d': 24 * 60 * 60 * 1000,
+  '1w': 7 * 24 * 60 * 60 * 1000,
+}
+
+// How far back each resolution looks — 1d/1w always return the FULL real
+// history: it's cheap (the busiest token we track, 66K trades over ~3
+// years, tops out around 1,900 daily / 280 weekly candles ever) and a
+// trader switching to a daily/weekly view expects every candle that ever
+// existed to be there. 5m/1h deliberately don't get the same treatment:
+// that same busiest token's full history at 5-minute resolution is
+// ~44,000 candles (several MB), almost entirely from years-old activity
+// nobody opens a 5-minute chart to look at. Bounding the window instead —
+// same idea real trading platforms use, coarsening to daily/weekly for
+// older history rather than keeping intraday resolution forever — keeps
+// the fine-grained views cheap while still giving generous scrollback
+// relative to what each button defaults to showing (1D/7D).
+const RESOLUTION_WINDOW_DAYS: Partial<Record<CandleResolution, number>> = {
+  '5m': 14,
+  '1h': 180,
+}
+
+// Daily and weekly buckets align to UTC calendar boundaries (midnight,
+// and Monday respectively) — what a trader expects a "daily"/"weekly" bar
+// to mean. 5m/1h don't need that special-casing: flooring a UTC timestamp
+// to a 5-minute or 1-hour multiple already lands on natural boundaries
+// (UTC midnight is itself a multiple of both).
+function bucketStart(timestamp: number, resolution: CandleResolution): number {
+  if (resolution === '1d' || resolution === '1w') {
+    const d = new Date(timestamp)
+    if (resolution === '1d') return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())
+    const dayOfWeek = d.getUTCDay() // 0=Sun..6=Sat
+    const daysSinceMonday = (dayOfWeek + 6) % 7
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - daysSinceMonday)
+  }
+  const bucketMs = RESOLUTION_BUCKET_MS[resolution]
+  return Math.floor(timestamp / bucketMs) * bucketMs
+}
+
+// Bars bucketed directly from real trade prints at the requested
+// resolution — no synthetic walk, no rescaling to match "today's" price.
+// A quiet bucket with zero real trades simply produces no bar rather than
+// an interpolated one. The frontend's range selector (7D/30D/90D/1Y/All)
+// pairs each range with a resolution and only changes which slice of the
+// result is *visible* (chart.timeScale().setVisibleRange) — not a
+// separate concern from resolution, since 1d/1w always return full
+// history anyway (see RESOLUTION_WINDOW_DAYS above) and switching within
+// the three ranges that share '1w' needs no refetch at all.
+export function getCandles(tokenId: string, resolution: CandleResolution): Candle[] {
+  const all = loadCleanedTrades(tokenId) // full history, ascending — spike flags need neighbors outside any window cutoff
+  const windowDays = RESOLUTION_WINDOW_DAYS[resolution]
+  const since = windowDays ? Date.now() - windowDays * 24 * 60 * 60 * 1000 : 0
+
+  const byBucket = new Map<number, { candle: Candle; bucketTrades: (TradeRow & { isSpike: boolean })[] }>()
   for (const t of all) {
-    const day = new Date(t.timestamp).toISOString().slice(0, 10)
-    let entry = byDay.get(day)
+    if (t.timestamp < since) continue
+    const bucket = bucketStart(t.timestamp, resolution)
+    let entry = byBucket.get(bucket)
     if (!entry) {
-      entry = { candle: { time: day, open: NaN, high: -Infinity, low: Infinity, close: NaN, volumeErg: 0 }, dayTrades: [] }
-      byDay.set(day, entry)
+      entry = { candle: { time: bucket / 1000, open: NaN, high: -Infinity, low: Infinity, close: NaN, volumeErg: 0 }, bucketTrades: [] }
+      byBucket.set(bucket, entry)
     }
-    entry.dayTrades.push(t)
+    entry.bucketTrades.push(t)
     // Real volume counts every trade, dust or not — only OHLC (the price
     // shown) excludes local spikes, see markLocalSpikes above.
     entry.candle.volumeErg += t.amount_erg
@@ -170,23 +221,23 @@ export function getDailyCandles(tokenId: string): Candle[] {
     if (Number.isNaN(entry.candle.open)) entry.candle.open = t.price_erg
     entry.candle.high = Math.max(entry.candle.high, t.price_erg)
     entry.candle.low = Math.min(entry.candle.low, t.price_erg)
-    entry.candle.close = t.price_erg // trades are ascending, so the last clean one processed per day is chronologically last
+    entry.candle.close = t.price_erg // trades are ascending, so the last clean one processed per bucket is chronologically last
   }
 
   const candles: Candle[] = []
-  for (const { candle, dayTrades } of byDay.values()) {
-    // A day whose only real trades all happened to be local spikes (rare)
-    // has no clean price at all — fall back to those trades' own prices
-    // rather than drop the bar outright. A technically-extreme-but-real
-    // price for one bar beats a silent gap in the history.
+  for (const { candle, bucketTrades } of byBucket.values()) {
+    // A bucket whose only real trades all happened to be local spikes
+    // (rare) has no clean price at all — fall back to those trades' own
+    // prices rather than drop the bar outright. A technically-extreme-
+    // but-real price for one bar beats a silent gap in the history.
     if (Number.isNaN(candle.open)) {
-      candle.open = dayTrades[0].price_erg
-      candle.close = dayTrades[dayTrades.length - 1].price_erg
-      candle.high = Math.max(...dayTrades.map((t) => t.price_erg))
-      candle.low = Math.min(...dayTrades.map((t) => t.price_erg))
+      candle.open = bucketTrades[0].price_erg
+      candle.close = bucketTrades[bucketTrades.length - 1].price_erg
+      candle.high = Math.max(...bucketTrades.map((t) => t.price_erg))
+      candle.low = Math.min(...bucketTrades.map((t) => t.price_erg))
     }
     candles.push(candle)
   }
 
-  return candles.sort((a, b) => a.time.localeCompare(b.time))
+  return candles.sort((a, b) => a.time - b.time)
 }
