@@ -211,7 +211,25 @@ export class NautilusWallet implements Wallet {
 
   async select(target: OverallAmount): Promise<BoxSelection | { message: string }> {
     const proxies = (await this.ctx.get_utxos()) as ErgoBoxProxy[]
-    const inputs: ErgoBox[] = proxies.map(ergoBoxFromProxy)
+    // Nautilus's own get_utxos() response carries extra bookkeeping
+    // fields (e.g. a real one seen live: `confirmed: true`) beyond the
+    // ErgoBox shape — ergoBoxFromProxy spreads the whole proxy through
+    // rather than picking fields, so those extras silently rode along
+    // into the box we later hand back to sign_tx. Re-picking only the
+    // real ErgoBox fields here strips them before that round trip, in
+    // case Nautilus's own signing path is stricter about accepting back
+    // exactly what it gave out — found suspicious while investigating a
+    // real sign_tx failure with no usable error message.
+    const inputs: ErgoBox[] = proxies.map(ergoBoxFromProxy).map((box) => ({
+      boxId: box.boxId,
+      transactionId: box.transactionId,
+      index: box.index,
+      ergoTree: box.ergoTree,
+      creationHeight: box.creationHeight,
+      value: box.value,
+      assets: box.assets,
+      additionalRegisters: box.additionalRegisters,
+    }))
     return DefaultBoxSelector.select(inputs, target)
   }
 
