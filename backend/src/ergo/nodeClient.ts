@@ -83,9 +83,18 @@ export class NodeClient {
     return results
   }
 
-  // Raw page at an arbitrary offset, oldest-first — same contract as
-  // ExplorerClient.getTokenBoxHistoryPage, used by swaps.ts's genesis
-  // backfill to walk arbitrarily far back through a token's full history.
+  // Raw page at an arbitrary offset. NOT oldest-first, despite this
+  // function's own contract previously claiming parity with
+  // ExplorerClient.getTokenBoxHistoryPage (which genuinely is oldest-
+  // first, confirmed directly) — a real bug found investigating several
+  // tracked tokens (SigUSD, RSN, and others) going stale for days with no
+  // fresh 24h volume detected. Verified directly against the raw node API
+  // for two different tokens: offset=0 always lands at the current chain
+  // tip (inclusionHeight matching the node's live fullHeight), and
+  // offset=total-N lands hundreds of thousands of blocks in the past.
+  // The node's default order is newest-first (descending) — the *opposite*
+  // of Explorer's. getTokenBoxHistory() below is written around this.
+  //
   // Every asset entry gets tagged with *this* token's decimals, even other
   // tokens that happen to share the same box — fine because every caller
   // only ever looks up the entry matching `tokenId` itself and ignores the
@@ -122,19 +131,25 @@ export class NodeClient {
     }
   }
 
-  // Full (spent + unspent) box history for a token, newest first — same
-  // contract as ExplorerClient.getTokenBoxHistory: fetch page 1 to learn
-  // total, jump to the end, reverse (the node's box index is the same
-  // underlying design as Explorer's, and empirically returns oldest-first
-  // the same way).
+  // Full (spent + unspent) box history for a token, newest first. Used to
+  // be written like ExplorerClient.getTokenBoxHistory below (fetch page 1
+  // to learn total, jump to offset=total-limit, reverse) on the assumption
+  // the node's ordering matched Explorer's oldest-first default — it
+  // doesn't. The node already returns newest-first at offset=0 (see
+  // getTokenBoxHistoryPage's comment above for how this was confirmed),
+  // so that's just... the answer, directly, no jump or reverse needed.
+  // The old code's `offset=total-limit` used to fetch the *oldest* items
+  // in the entire history instead — real impact: computeRecentSwaps()
+  // (swaps.ts) calls this for every tracked token's "live" 24h volume/
+  // price-change/reserves, and got genesis-era data back every time. Some
+  // tokens still looked current only because a real trade landed via the
+  // ZMQ new-block feed (zmqFeed.ts) more recently than their last correct
+  // poll — any token that went quiet for a while lost its 24h volume
+  // entirely until this fix.
   async getTokenBoxHistory(tokenId: string, limit = 100): Promise<TokenBoxHistoryItem[]> {
     limit = Math.min(limit, 100)
-    const first = await this.getTokenBoxHistoryPage(tokenId, 0, limit)
-    if (first.total === 0) return []
-
-    const offset = Math.max(first.total - limit, 0)
-    const page = offset === 0 ? first : await this.getTokenBoxHistoryPage(tokenId, offset, limit)
-    return page.items.reverse()
+    const { items } = await this.getTokenBoxHistoryPage(tokenId, 0, limit)
+    return items
   }
 
   // Full transaction detail (inputs/outputs with per-box assets) — same
