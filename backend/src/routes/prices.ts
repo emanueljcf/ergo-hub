@@ -7,20 +7,13 @@ import { getPoolReserves } from '../prices/swaps.js'
 import { getNodeStats, type NodeStats } from '../prices/nodeStats.js'
 import { getPeriodChanges, get24hVolume, type PeriodChanges } from '../prices/history.js'
 import { getTokenMeta, type TokenMeta } from '../prices/tokenMeta.js'
-import { memoizeWithTtl } from '../util/memoize.js'
 
 // Building this payload touches a SQL query plus a base58 address decode
-// per holder row for every tracked token (getTokenStats), 5 more SQL
-// statements per tracked token (getPeriodChanges), and 3 upstream fetches
-// — at ~180 tracked tokens that's real, measured cost, and unlike every
-// other data source feeding this route it had NO caching at all (found
-// via code review). Worse, usePrices() on the frontend is mounted
-// independently in 3+ places on a single TokenDetail page load (Layout,
-// TokenDetail, TransactionsFeed) with no shared client-side cache, so one
-// page view could trigger this full computation multiple times over.
-// TTL is short — 15s, far under the ~2min average block time — so data
-// still feels live while absorbing exactly that kind of same-page
-// duplicate-request burst.
+// per holder row for every tracked token (getTokenStats), a full trade-
+// history scan per tracked token (getPeriodChanges), and 3 upstream
+// fetches — at ~180 tracked tokens that's real, measured cost (~5s cold,
+// confirmed directly with `time curl`). TTL is short — 15s, far under the
+// ~2min average block time — so data still feels live.
 const PRICES_TTL_MS = 15_000
 
 async function buildPricesPayload(log: FastifyBaseLogger) {
@@ -202,8 +195,42 @@ async function buildPricesPayload(log: FastifyBaseLogger) {
   }
 }
 
-export async function pricesRoutes(app: FastifyInstance) {
-  const getCachedPricesPayload = memoizeWithTtl(() => buildPricesPayload(app.log), PRICES_TTL_MS, { staleOnError: true })
+// A user reported the homepage briefly showing only the 5 hand-picked
+// tokens before all ~180 real ones appeared a few seconds later — traced
+// to this being the ONE data source on the whole site still built
+// on-demand (memoizeWithTtl computes on the next call after the TTL
+// expires, so whichever visitor's request happens to land right after
+// expiry pays the full ~5s cost themselves, live, before getting a
+// response). Every other background sync in this codebase
+// (backfillTrackedTokensLoop, bootstrapAllTrackedTokensLoop, etc.)
+// refreshes itself on a timer instead of on request — this now matches
+// that pattern: a loop recomputes the payload proactively in the
+// background, and a request just reads whatever was last computed,
+// instantly, no matter when it lands. The tradeoff (data can be up to
+// ~15s stale instead of exact-at-request-time) is the same one the TTL
+// already accepted; this just moves who pays the computation cost from
+// "whichever visitor is unlucky" to "nobody, ever."
+let cachedPricesPayload: Awaited<ReturnType<typeof buildPricesPayload>> | null = null
 
-  app.get('/', async () => getCachedPricesPayload())
+async function pricesRefreshLoop(app: FastifyInstance): Promise<void> {
+  for (;;) {
+    try {
+      cachedPricesPayload = await buildPricesPayload(app.log)
+    } catch (err) {
+      app.log.error(err, 'buildPricesPayload() failed during background refresh — keeping the last good snapshot')
+    }
+    await new Promise((resolve) => setTimeout(resolve, PRICES_TTL_MS))
+  }
+}
+
+export async function pricesRoutes(app: FastifyInstance) {
+  void pricesRefreshLoop(app)
+
+  app.get('/', async () => {
+    // Only a brand-new server, before the loop's very first iteration has
+    // completed, pays the on-demand cost — every request after that reads
+    // the already-computed snapshot above.
+    if (!cachedPricesPayload) cachedPricesPayload = await buildPricesPayload(app.log)
+    return cachedPricesPayload
+  })
 }
