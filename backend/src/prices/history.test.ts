@@ -98,10 +98,14 @@ describe('getCandles — resolution bucketing', () => {
 
   test('1h buckets several trades in the same hour into one candle', () => {
     const tokenId = 'res-1h-tok'
-    const now = Date.now()
+    // Fixed timestamps within one UTC hour, not relative to Date.now() —
+    // the previous version (`now - 20min`, `now - 10min`) was flaky
+    // whenever the test happened to run within 20 minutes of an hour
+    // boundary, since the two trades would then land in different real
+    // hours despite the fixed 10-minute gap between them.
     recordTrades(tokenId, [
-      { txId: 'a', timestamp: now - 20 * 60 * 1000, type: 'buy', priceErg: 1.0, amountToken: 1, amountErg: 1, wallet: 'w' },
-      { txId: 'b', timestamp: now - 10 * 60 * 1000, type: 'buy', priceErg: 1.2, amountToken: 1, amountErg: 1, wallet: 'w' },
+      { txId: 'a', timestamp: new Date('2024-01-01T10:10:00Z').getTime(), type: 'buy', priceErg: 1.0, amountToken: 1, amountErg: 1, wallet: 'w' },
+      { txId: 'b', timestamp: new Date('2024-01-01T10:40:00Z').getTime(), type: 'buy', priceErg: 1.2, amountToken: 1, amountErg: 1, wallet: 'w' },
     ])
     const candles = getCandles(tokenId, '1h')
     assert.equal(candles.length, 1)
