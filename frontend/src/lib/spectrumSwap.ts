@@ -40,7 +40,6 @@ import {
   unsignedErgoTxToProxy,
   ergoTxFromProxy,
   ergoTxToProxy,
-  NativeAssetId,
   isNative,
   type Wallet,
   type Address,
@@ -122,7 +121,17 @@ async function getNativePools() {
 // patterns found and fixed in that other code path.
 export async function findPool(tokenId: string): Promise<AmmPool | undefined> {
   const nativePools = await getNativePools()
-  const [pools] = await nativePools.getByTokens([NativeAssetId, tokenId], { offset: 0, limit: 10 })
+  // Real bug found via the isolated /swap-test page: a genuine n2t pool
+  // box (confirmed directly against N2TAmmPoolsParser's own source) never
+  // lists ERG as one of its `assets` — ERG is the box's native `value`,
+  // parsed separately as `AssetAmount.native(box.value)`. Searching with
+  // `[NativeAssetId, tokenId]` asked for a box containing BOTH as
+  // assets, which no real pool (or any real box) ever does — every token
+  // failed identically, matching what was seen. The pool-contract
+  // template hash (baked into getByTokens by the SDK itself) already
+  // scopes this to n2t pool boxes specifically, so searching for the
+  // traded token alone is sufficient.
+  const [pools] = await nativePools.getByTokens([tokenId], { offset: 0, limit: 10 })
   return pools.find((p) => (isNative(p.assetX) && p.assetY.id === tokenId) || (isNative(p.assetY) && p.assetX.id === tokenId))
 }
 
