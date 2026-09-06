@@ -123,6 +123,32 @@ describe('getCandles — resolution bucketing', () => {
     assert.equal(new Date(candles[1].time * 1000).toISOString().slice(0, 10), '2024-01-08')
   })
 
+  test('1mo buckets align to the UTC calendar month, not a rolling 30 days', () => {
+    const tokenId = 'res-1mo-tok'
+    recordTrades(tokenId, [
+      { txId: 'a', timestamp: new Date('2024-01-01T00:00:00Z').getTime(), type: 'buy', priceErg: 1.0, amountToken: 1, amountErg: 1, wallet: 'w' },
+      { txId: 'b', timestamp: new Date('2024-01-31T23:00:00Z').getTime(), type: 'buy', priceErg: 1.1, amountToken: 1, amountErg: 1, wallet: 'w' },
+      { txId: 'c', timestamp: new Date('2024-02-01T00:00:00Z').getTime(), type: 'buy', priceErg: 1.2, amountToken: 1, amountErg: 1, wallet: 'w' },
+    ])
+    const candles = getCandles(tokenId, '1mo')
+    assert.equal(candles.length, 2)
+    assert.equal(new Date(candles[0].time * 1000).toISOString().slice(0, 10), '2024-01-01')
+    assert.equal(new Date(candles[1].time * 1000).toISOString().slice(0, 10), '2024-02-01')
+  })
+
+  test('1y buckets align to the UTC calendar year', () => {
+    const tokenId = 'res-1y-tok'
+    recordTrades(tokenId, [
+      { txId: 'a', timestamp: new Date('2024-03-01T00:00:00Z').getTime(), type: 'buy', priceErg: 1.0, amountToken: 1, amountErg: 1, wallet: 'w' },
+      { txId: 'b', timestamp: new Date('2024-11-01T00:00:00Z').getTime(), type: 'buy', priceErg: 1.1, amountToken: 1, amountErg: 1, wallet: 'w' },
+      { txId: 'c', timestamp: new Date('2025-01-01T00:00:00Z').getTime(), type: 'buy', priceErg: 1.2, amountToken: 1, amountErg: 1, wallet: 'w' },
+    ])
+    const candles = getCandles(tokenId, '1y')
+    assert.equal(candles.length, 2)
+    assert.equal(new Date(candles[0].time * 1000).toISOString().slice(0, 10), '2024-01-01')
+    assert.equal(new Date(candles[1].time * 1000).toISOString().slice(0, 10), '2025-01-01')
+  })
+
   // Every resolution returns the full real history, including 5m/1h — a
   // deliberate choice (not the default for a busy token, several MB of
   // mostly-old data) the user asked for explicitly: never trim a trader's
@@ -136,5 +162,7 @@ describe('getCandles — resolution bucketing', () => {
     assert.equal(getCandles(tokenId, '1h').length, 1)
     assert.equal(getCandles(tokenId, '1d').length, 1)
     assert.equal(getCandles(tokenId, '1w').length, 1)
+    assert.equal(getCandles(tokenId, '1mo').length, 1)
+    assert.equal(getCandles(tokenId, '1y').length, 1)
   })
 })

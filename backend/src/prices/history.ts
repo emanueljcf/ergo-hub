@@ -147,13 +147,15 @@ export interface Candle {
   volumeErg: number
 }
 
-export type CandleResolution = '5m' | '1h' | '1d' | '1w'
+export type CandleResolution = '5m' | '1h' | '1d' | '1w' | '1mo' | '1y'
 
-const RESOLUTION_BUCKET_MS: Record<CandleResolution, number> = {
+// Only the fixed-length resolutions can bucket by flooring a timestamp to
+// a constant millisecond size — a month/year doesn't have one (28-31 or
+// 365-366 days), so those two are handled by calendar math in
+// bucketStart() below instead.
+const FIXED_RESOLUTION_BUCKET_MS: Record<'5m' | '1h', number> = {
   '5m': 5 * 60 * 1000,
   '1h': 60 * 60 * 1000,
-  '1d': 24 * 60 * 60 * 1000,
-  '1w': 7 * 24 * 60 * 60 * 1000,
 }
 
 // Every resolution returns the FULL real history — including 5m/1h, even
@@ -163,21 +165,23 @@ const RESOLUTION_BUCKET_MS: Record<CandleResolution, number> = {
 // tradeoff to make silently on a trader's behalf. If this ever needs
 // bounding again for a genuine performance reason, this is the place.
 
-// Daily and weekly buckets align to UTC calendar boundaries (midnight,
-// and Monday respectively) — what a trader expects a "daily"/"weekly" bar
-// to mean. 5m/1h don't need that special-casing: flooring a UTC timestamp
-// to a 5-minute or 1-hour multiple already lands on natural boundaries
-// (UTC midnight is itself a multiple of both).
+// Daily/weekly/monthly/yearly buckets align to UTC calendar boundaries
+// (midnight, Monday, the 1st, and Jan 1st respectively) — what a trader
+// expects those bar sizes to mean. 5m/1h don't need that special-casing:
+// flooring a UTC timestamp to a 5-minute or 1-hour multiple already lands
+// on natural boundaries (UTC midnight is itself a multiple of both).
 function bucketStart(timestamp: number, resolution: CandleResolution): number {
-  if (resolution === '1d' || resolution === '1w') {
-    const d = new Date(timestamp)
-    if (resolution === '1d') return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())
-    const dayOfWeek = d.getUTCDay() // 0=Sun..6=Sat
-    const daysSinceMonday = (dayOfWeek + 6) % 7
-    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - daysSinceMonday)
+  if (resolution === '5m' || resolution === '1h') {
+    const bucketMs = FIXED_RESOLUTION_BUCKET_MS[resolution]
+    return Math.floor(timestamp / bucketMs) * bucketMs
   }
-  const bucketMs = RESOLUTION_BUCKET_MS[resolution]
-  return Math.floor(timestamp / bucketMs) * bucketMs
+  const d = new Date(timestamp)
+  if (resolution === '1d') return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())
+  if (resolution === '1mo') return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)
+  if (resolution === '1y') return Date.UTC(d.getUTCFullYear(), 0, 1)
+  const dayOfWeek = d.getUTCDay() // 0=Sun..6=Sat
+  const daysSinceMonday = (dayOfWeek + 6) % 7
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - daysSinceMonday)
 }
 
 // Bars bucketed directly from real trade prints at the requested
@@ -185,10 +189,9 @@ function bucketStart(timestamp: number, resolution: CandleResolution): number {
 // synthetic walk, no rescaling to match "today's" price, no bounded
 // window. A quiet bucket with zero real trades simply produces no bar
 // rather than an interpolated one. The frontend's range selector
-// (1D/7D/30D/90D/1Y/All) pairs each range with a resolution and only
-// changes which slice of the result is *visible*
-// (chart.timeScale().setVisibleRange) — switching within the three
-// ranges that share '1w' needs no refetch at all.
+// (1D/7D/30D/90D/1Y/All) pairs each range with its own resolution — 5m,
+// 1h, 1d, 1w, 1mo, 1y respectively — and only changes which slice of the
+// result is *visible* (chart.timeScale().setVisibleRange).
 export function getCandles(tokenId: string, resolution: CandleResolution): Candle[] {
   const all = loadCleanedTrades(tokenId) // full history, ascending
 

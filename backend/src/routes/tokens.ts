@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { getRecentSwaps } from '../prices/swaps.js'
 import { getPeriodChanges, getCandles, type CandleResolution } from '../prices/history.js'
 
-const VALID_RESOLUTIONS: readonly CandleResolution[] = ['5m', '1h', '1d', '1w']
+const VALID_RESOLUTIONS: readonly CandleResolution[] = ['5m', '1h', '1d', '1w', '1mo', '1y']
 
 // A real Ergo token id is a 32-byte hash, hex-encoded — always exactly 64
 // hex characters. Rejecting anything else before it reaches

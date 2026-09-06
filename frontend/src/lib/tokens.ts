@@ -173,4 +173,4 @@ export interface Candle {
 
 // Mirrors backend history.ts's CandleResolution — kept in sync manually
 // since the frontend has no shared-types package with the backend.
-export type CandleResolution = '5m' | '1h' | '1d' | '1w'
+export type CandleResolution = '5m' | '1h' | '1d' | '1w' | '1mo' | '1y'

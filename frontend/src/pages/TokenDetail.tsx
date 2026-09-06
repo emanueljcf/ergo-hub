@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
   createChart,
@@ -52,12 +52,10 @@ const RANGE_OPTIONS: RangeOption[] = [
   { label: '7D', resolution: '1h', visibleDays: 7 },
   { label: '30D', resolution: '1d', visibleDays: 30 },
   { label: '90D', resolution: '1w', visibleDays: 90 },
-  { label: '1Y', resolution: '1w', visibleDays: 365 },
-  { label: 'All', resolution: '1w', visibleDays: 0 },
+  { label: '1Y', resolution: '1mo', visibleDays: 365 },
+  { label: 'All', resolution: '1y', visibleDays: 0 },
 ]
 
-// 90D/1Y/All all share the '1w' resolution — no separate fetch needed
-// switching between them, only the visible window changes.
 function formatCandleTime(unixSeconds: number, resolution: CandleResolution): string {
   const d = new Date(unixSeconds * 1000)
   if (resolution === '5m' || resolution === '1h') {
@@ -73,6 +71,8 @@ function formatCandleTime(unixSeconds: number, resolution: CandleResolution): st
       }) + ' UTC'
     )
   }
+  if (resolution === '1mo') return d.toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'long' })
+  if (resolution === '1y') return d.toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric' })
   return d.toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' })
 }
 
@@ -132,6 +132,24 @@ export function TokenDetail() {
   const real = data?.tokenId ? Object.values(prices?.tokens ?? {}).find((t) => t.tokenId === data.tokenId) : undefined
   const history = useTokenHistory(data?.tokenId, selectedRange.resolution)
   const candles = history?.candles ?? []
+
+  // % change over exactly the selected range (1D/7D/30D/90D/1Y/All) —
+  // computed straight from the already-loaded candles, no separate
+  // backend call: the open of the first candle at or after
+  // "now - visibleDays" versus the latest close. "All" compares the very
+  // first candle ever to the latest. Real trade-derived prices only — null
+  // (not a guess) until there's at least one candle to compare against.
+  const rangeChangePct = useMemo(() => {
+    if (candles.length === 0) return null
+    const latest = candles[candles.length - 1]
+    let baseline = candles[0]
+    if (selectedRange.visibleDays > 0) {
+      const cutoff = latest.time - selectedRange.visibleDays * 24 * 60 * 60
+      baseline = candles.find((c) => c.time >= cutoff) ?? candles[0]
+    }
+    if (baseline.open <= 0) return null
+    return ((latest.close - baseline.open) / baseline.open) * 100
+  }, [candles, selectedRange])
 
   const priceUsd = isErg ? (prices?.ergUsd ?? null) : (real?.priceUsd ?? listEntry?.priceUsd ?? null)
   const priceErg = isErg ? 1 : (real?.priceErg ?? listEntry?.priceErg ?? null)
@@ -374,7 +392,8 @@ export function TokenDetail() {
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-1 flex-none">
+                <div className="flex items-center gap-2 flex-none">
+                  {rangeChangePct != null && <ChangeChip value={rangeChangePct} />}
                   {RANGE_OPTIONS.map((opt) => (
                     <button
                       key={opt.label}
