@@ -65,7 +65,6 @@ import {
 // data source Spectrum's own site itself queries for pool state.
 const EXPLORER_URI = 'https://api.ergoplatform.com'
 const explorer = new Explorer(EXPLORER_URI, 30_000)
-const nativePools = makeNativePools(explorer)
 const txAssembler = new DefaultTxAssembler(true) // true = mainnet
 
 // The execution fee reserved for whichever bot fulfills the order —
@@ -95,6 +94,25 @@ function ensureRustModule(): Promise<unknown> {
   return rustModuleReady
 }
 
+// makeNativePools() itself — not just the pool-fetching it later does —
+// touches the WASM module eagerly at construction time (it hashes the
+// pool contract templates right away, via RustModule.SigmaRust.ErgoTree,
+// to know what to search for). A real bug found the hard way: this used
+// to be a plain top-level `const nativePools = makeNativePools(explorer)`
+// in this file, which ran the moment the module was imported — before
+// ensureRustModule() ever had a chance to run, since that was only
+// awaited later, inside buildAndSignSwap(). The resulting crash (reading
+// a property of undefined) happened on every single token, at *import*
+// time, before any of the code below ever ran — which is exactly why it
+// looked identical for every token tried rather than a per-pool issue.
+// Lazy + memoized the same way ensureRustModule() itself is, so
+// constructing this always happens after the WASM module is ready.
+let nativePoolsReady: ReturnType<typeof makeNativePools> | Promise<ReturnType<typeof makeNativePools>> | null = null
+async function getNativePools() {
+  if (!nativePoolsReady) nativePoolsReady = ensureRustModule().then(() => makeNativePools(explorer))
+  return nativePoolsReady
+}
+
 // Finds the real Spectrum ERG/<token> pool, if one exists — independent
 // of our own box-diffing swap-detection heuristic used elsewhere in this
 // app for charts/stats (see backend swapDetection.ts). This instead asks
@@ -103,6 +121,7 @@ function ensureRustModule(): Promise<unknown> {
 // way to identify a real pool, not affected by any of the false-positive
 // patterns found and fixed in that other code path.
 export async function findPool(tokenId: string): Promise<AmmPool | undefined> {
+  const nativePools = await getNativePools()
   const [pools] = await nativePools.getByTokens([NativeAssetId, tokenId], { offset: 0, limit: 10 })
   return pools.find((p) => (isNative(p.assetX) && p.assetY.id === tokenId) || (isNative(p.assetY) && p.assetX.id === tokenId))
 }
