@@ -95,21 +95,40 @@ async function buildPricesPayload(log: FastifyBaseLogger) {
     try {
       const priceUsd = ergUsd != null ? market.priceErg * ergUsd : null
       const tokenStats = stats[symbol]
+      const volumeUsdTotal = ergUsd != null ? market.volumeErg * ergUsd : null
       // Real, genuinely time-windowed — built from our own trade ledger,
       // unlike volumeErgTotal below (see spectrum.ts for why that one
       // isn't a 24h figure despite living in a "price-tracking" API).
       const real24h = get24hVolume(tokenId)
       const tokenMeta: TokenMeta | undefined = meta[symbol]
 
+      // price × circulatingSupply is only a real market cap if the price
+      // itself reflects a real market — found via a real bug: a token
+      // with a genuine Spectrum pool but almost no lifetime trading (a
+      // handful of dollars, sometimes one trade ever) produced market
+      // caps into the billions once multiplied against a large declared
+      // supply. Worst case found: GCTT ("Git Circles Testing Token") —
+      // 999,999,995,462 of its 1 trillion supply sitting untouched in one
+      // wallet, a $0.023 price set by $8 of lifetime volume, extrapolated
+      // to a $23 BILLION market cap. The price and the supply are each
+      // individually real; extrapolating one $8 trade to the value of a
+      // trillion-token supply isn't. $20 of real lifetime volume is a
+      // low, deliberately permissive bar — it clears every token with
+      // even a modest real trading history while catching every case
+      // found this way (also "Elehmental Book" $36M on $0.11, "Love God"
+      // $4M on $0, "BTC" $258K on $0.26, "ADA" $224K on $18, ...).
+      const MIN_LIFETIME_VOLUME_USD_FOR_MARKET_CAP = 20
+      const hasRealLiquidity = volumeUsdTotal != null && volumeUsdTotal >= MIN_LIFETIME_VOLUME_USD_FOR_MARKET_CAP
+
       tokens[symbol] = {
         tokenId,
         priceErg: market.priceErg,
         priceUsd,
         volumeErgTotal: market.volumeErg,
-        volumeUsdTotal: ergUsd != null ? market.volumeErg * ergUsd : null,
+        volumeUsdTotal,
         volume24hErg: real24h?.ergAmount ?? null,
         volume24hUsd: real24h != null && ergUsd != null ? real24h.ergAmount * ergUsd : null,
-        marketCapUsd: tokenStats && priceUsd != null ? tokenStats.circulatingSupply * priceUsd : null,
+        marketCapUsd: tokenStats && priceUsd != null && hasRealLiquidity ? tokenStats.circulatingSupply * priceUsd : null,
         holders: tokenStats?.holders ?? null,
         circulatingSupply: tokenStats?.circulatingSupply ?? null,
         topHolders: tokenStats?.topHolders ?? [],
