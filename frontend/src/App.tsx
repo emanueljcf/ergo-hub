@@ -1,9 +1,18 @@
+import { lazy, Suspense } from 'react'
 import { Routes, Route } from 'react-router-dom'
 import { Layout } from './components/Layout.tsx'
+import { ErrorBoundary } from './components/ErrorBoundary.tsx'
 import { Home } from './pages/Home.tsx'
 import { Portfolio } from './pages/Portfolio.tsx'
 import { TokenDetail } from './pages/TokenDetail.tsx'
 import { AddressView } from './pages/AddressView.tsx'
+
+// Lazy, same reasoning as TokenDetail.tsx's SwapCard import (see that
+// file's comment): pulls in the same heavy WASM-backed dependency, and
+// this project's routes aren't code-split, so an eager import here would
+// put it back in the app's single initial bundle regardless of the fix
+// already made inside TokenDetail.tsx.
+const SwapTest = lazy(() => import('./pages/SwapTest.tsx').then((m) => ({ default: m.SwapTest })))
 
 export default function App() {
   return (
@@ -20,6 +29,21 @@ export default function App() {
         <Route path="/portfolio" element={<Portfolio />} />
         {/* Hidden: reachable only by clicking a wallet address, not from the sidebar. */}
         <Route path="/address/:address" element={<AddressView />} />
+        {/* Hidden: isolated diagnostic page for the Spectrum swap
+        integration (see SwapTest.tsx) — deliberately not reachable from
+        any nav or button, so it can be iterated on without needing it to
+        look finished, and so a failure here (however it's wrapped) is
+        never one click away from a real visitor. */}
+        <Route
+          path="/swap-test"
+          element={
+            <ErrorBoundary fallback={<div className="p-6 text-ergo-down text-sm">Swap test page crashed — check the console.</div>}>
+              <Suspense fallback={<div className="p-6 text-ergo-muted text-sm">Loading…</div>}>
+                <SwapTest />
+              </Suspense>
+            </ErrorBoundary>
+          }
+        />
       </Routes>
     </Layout>
   )
