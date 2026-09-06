@@ -24,7 +24,7 @@ const nav = [
 export function Layout({ children }: Props) {
   const wallet = useWallet()
   const { currency } = useCurrency()
-  const prices = usePrices()
+  const { data: prices } = usePrices()
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('ergo-hub:sidebar-collapsed') === '1')
 
   const fx = prices?.fxPerUsd ?? null

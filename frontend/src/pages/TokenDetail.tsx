@@ -52,7 +52,7 @@ export function TokenDetail() {
   const navigate = useNavigate()
   const wallet = useWallet()
   const { isFavorite, toggleFavorite } = useFavorites()
-  const prices = usePrices()
+  const { data: prices } = usePrices()
   const { currency: fiatCurrency } = useCurrency()
   const fx = prices?.fxPerUsd ?? null
   const [currency, setCurrency] = useState<Currency>('USD')

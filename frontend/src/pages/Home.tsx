@@ -99,6 +99,37 @@ function PeriodCell({ changePct }: { changePct: number | null }) {
   )
 }
 
+// Shown in place of real rows while the first `/api/prices` fetch is still
+// in flight — see `pricesLoading` above. A pulsing placeholder reads as
+// "loading" at a glance; the old behavior (rendering the 5 hand-picked
+// tokens with every number as "—") read as real, if sparse, data.
+function SkeletonRow() {
+  const bar = (w: string) => <div className={`h-3 ${w} mx-auto rounded bg-ergo-chrome/10 animate-pulse`} />
+  return (
+    <tr className="border-b border-ergo-border">
+      <td className="py-2.5" />
+      <td className="px-2 py-2.5">{bar('w-4')}</td>
+      <td className="pl-2.5 pr-4 py-2.5">
+        <div className="flex items-center gap-2">
+          <div className="w-7 h-7 rounded-full bg-ergo-chrome/10 animate-pulse flex-none" />
+          <div className="flex-1 min-w-0 space-y-1.5">
+            <div className="h-3 w-24 rounded bg-ergo-chrome/10 animate-pulse" />
+            <div className="h-2.5 w-10 rounded bg-ergo-chrome/10 animate-pulse" />
+          </div>
+        </div>
+      </td>
+      <td className="py-2.5">{bar('w-14')}</td>
+      <td className="py-2.5">{bar('w-10')}</td>
+      <td className="py-2.5">{bar('w-10')}</td>
+      <td className="py-2.5">{bar('w-10')}</td>
+      <td className="py-2.5">{bar('w-10')}</td>
+      <td className="py-2.5">{bar('w-14')}</td>
+      <td className="py-2.5">{bar('w-14')}</td>
+      <td className="py-2.5">{bar('w-10')}</td>
+    </tr>
+  )
+}
+
 // One row of the Native Assets table — every ERG-quoted token on Spectrum,
 // enriched with our tracked-token metadata (logo/badge/periods/market
 // cap/holders): every token with a real market gets tracked, no curated
@@ -174,7 +205,7 @@ function SortHeader({
 
 export function Home() {
   const navigate = useNavigate()
-  const prices = usePrices()
+  const { data: prices, loading: pricesLoading } = usePrices()
   const { currency: fiatCurrency } = useCurrency()
   const [currency, setCurrency] = useState<Currency>('USD')
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>('Trending')
@@ -216,8 +247,15 @@ export function Home() {
       })
     }
 
-    // API unavailable — still show the hand-picked identity (logo/name/
-    // badge) so the page isn't blank, but every number is "—", not a guess.
+    // The first fetch is still in flight — render nothing here; the table
+    // shows skeleton rows instead (see `pricesLoading` below) rather than
+    // this static 5-token placeholder, which used to render unconditionally
+    // during this exact window on every page load (a real reported bug).
+    if (pricesLoading) return []
+
+    // Fetch settled and genuinely came back empty/failed — still show the
+    // hand-picked identity (logo/name/badge) so the page isn't blank, but
+    // every number is "—", not a guess.
     return tokens.map((t) => ({
       tokenId: t.tokenId,
       symbol: t.symbol,
@@ -233,7 +271,7 @@ export function Home() {
       marketCapUsd: null,
       holders: null,
     }))
-  }, [prices, statsByTokenId])
+  }, [prices, statsByTokenId, pricesLoading])
 
   const renderPrice = (row: DisplayRow) => {
     if (currency === 'ERG') return row.priceErg != null ? formatErgPrice(row.priceErg) : '—'
@@ -349,7 +387,7 @@ export function Home() {
         <div className="flex items-center justify-between px-7 py-2.5 border-b border-ergo-border">
           <h2 className="font-semibold text-sm">Native Assets</h2>
           <div className="flex items-center gap-3">
-            <span className="text-ergo-muted text-xs">{rows.length} tokens tracked</span>
+            <span className="text-ergo-muted text-xs">{pricesLoading ? 'Loading…' : `${rows.length} tokens tracked`}</span>
             <CurrencyToggle value={currency} onChange={setCurrency} fiatLabel={fiatCurrency} />
           </div>
         </div>
@@ -375,7 +413,9 @@ export function Home() {
               </tr>
             </thead>
             <tbody>
-              {sortedTokens.map((t, i) => (
+              {pricesLoading
+                ? Array.from({ length: 8 }, (_, i) => <SkeletonRow key={i} />)
+                : sortedTokens.map((t, i) => (
                 <tr
                   key={t.tokenId}
                   className="hover:bg-white/[0.025] cursor-pointer"

@@ -86,15 +86,26 @@ export interface PricesResponse {
   nodeStats: NodeStats | null
 }
 
-export function usePrices() {
+// `loading` distinguishes "first fetch still in flight" from "fetch
+// settled and there's genuinely nothing" — the backend now answers this
+// route in ~10-30ms (see routes/prices.ts's background-refresh loop), but
+// a request/render round trip is never exactly 0ms. Without this,
+// Home.tsx couldn't tell those two states apart and fell back to
+// rendering its static 5-token placeholder list during that brief window
+// on every single page load — a real, reported bug (looked like "only 5
+// tokens, then a few seconds later the real ~180" even after the backend
+// fix made the actual wait imperceptible).
+export function usePrices(): { data: PricesResponse | null; loading: boolean } {
   const [data, setData] = useState<PricesResponse | null>(null)
+  const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     fetch('/api/prices')
       .then((res) => res.json() as Promise<PricesResponse>)
       .then(setData)
       .catch(() => {})
+      .finally(() => setLoading(false))
   }, [])
 
-  return data
+  return { data, loading }
 }

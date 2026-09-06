@@ -13,7 +13,7 @@ function formatTime(ts: number): string {
 export function TransactionsFeed({ tokenId, symbol }: { tokenId: string | undefined; symbol: string }) {
   const trades = useTokenTrades(tokenId)
   const { currency } = useCurrency()
-  const prices = usePrices()
+  const { data: prices } = usePrices()
   const navigate = useNavigate()
   const ergUsd = prices?.ergUsd
   const fx = prices?.fxPerUsd ?? null
