@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
   createChart,
@@ -21,7 +21,7 @@ import {
   type CandleResolution,
 } from '../lib/tokens.ts'
 import { TokenIcon } from '../components/TokenIcon.tsx'
-import { SwapCard } from '../components/SwapCard.tsx'
+import { ErrorBoundary } from '../components/ErrorBoundary.tsx'
 import { ChangeChip } from '../components/ChangeChip.tsx'
 import { CurrencyToggle, type Currency } from '../components/CurrencyToggle.tsx'
 import { TransactionsFeed } from '../components/TransactionsFeed.tsx'
@@ -32,6 +32,15 @@ import { useTokenHistory } from '../hooks/useTokenHistory.ts'
 import { useCurrency } from '../hooks/useCurrency.tsx'
 import { truncateAddress } from '../lib/wallet.ts'
 import ergoLogo from '../assets/ergo-logo.svg'
+
+// Lazy — SwapCard pulls in a heavy WASM-backed dependency
+// (@ergolabs/ergo-sdk) for real swap construction/signing. Loading it
+// eagerly here once put it in the app's single initial bundle (routes in
+// App.tsx aren't code-split), so any runtime failure in that import
+// chain blanked the *entire* site, every route, not just token pages —
+// a real incident, not a hypothetical one. Lazy + the ErrorBoundary
+// around it below confine any future failure to this one card.
+const SwapCard = lazy(() => import('../components/SwapCard.tsx').then((m) => ({ default: m.SwapCard })))
 
 // Each range pairs a candle resolution with how much of it is initially
 // visible — a real trader wants finer candles for a shorter window (a 90-
@@ -516,7 +525,17 @@ export function TokenDetail() {
           {!isErg && data.tokenId && (
             <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-5 flex flex-col gap-3">
               <h2 className="font-semibold text-sm pb-2.5 mb-0.5 border-b border-ergo-border">Swap</h2>
-              <SwapCard tokenId={data.tokenId} tokenSymbol={data.symbol} />
+              <ErrorBoundary
+                fallback={
+                  <p className="text-xs text-ergo-muted text-center py-4">
+                    Swap is temporarily unavailable for this token.
+                  </p>
+                }
+              >
+                <Suspense fallback={<p className="text-xs text-ergo-muted text-center py-4">Loading swap…</p>}>
+                  <SwapCard tokenId={data.tokenId} tokenSymbol={data.symbol} />
+                </Suspense>
+              </ErrorBoundary>
             </section>
           )}
 
