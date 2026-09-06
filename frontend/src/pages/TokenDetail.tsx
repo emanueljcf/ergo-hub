@@ -164,6 +164,10 @@ export function TokenDetail() {
   const volume24hUsd = real?.volume24hUsd ?? null
   const volume24hErg = real?.volume24hErg ?? null
   const marketCapUsd = isErg ? (prices?.ergMarketData?.marketCapUsd ?? null) : (real?.marketCapUsd ?? null)
+  // ERG's own market cap "in ERG" isn't a real concept (it'd just be its
+  // own circulating supply) — only non-ERG tokens get an ERG-denominated
+  // figure; the ERG page always shows fiat anyway (see showFiat above).
+  const marketCapErg = isErg ? null : (real?.marketCapErg ?? null)
 
   useEffect(() => {
     if (!chartContainerRef.current || candles.length === 0) return
@@ -294,30 +298,32 @@ export function TokenDetail() {
   // tokenId (those are 64-char hex).
   const favoriteKey = data.tokenId ?? data.symbol
   const active = isFavorite(favoriteKey)
-  const displayPrice =
-    currency === 'USD'
-      ? priceUsd != null
-        ? formatFiat(priceUsd, fiatCurrency, fx)
-        : '—'
-      : priceErg != null
-        ? formatErgPrice(priceErg)
-        : '—'
-  const displayVolumeTotal =
-    currency === 'USD'
-      ? volumeUsdTotal != null
-        ? formatCompactFiat(volumeUsdTotal, fiatCurrency, fx)
-        : '—'
-      : volumeErgTotal != null
-        ? formatCompactErg(volumeErgTotal)
-        : '—'
-  const displayVolume24h =
-    currency === 'USD'
-      ? volume24hUsd != null
-        ? formatCompactFiat(volume24hUsd, fiatCurrency, fx)
-        : '—'
-      : volume24hErg != null
-        ? formatCompactErg(volume24hErg)
-        : '—'
+  // ERG's own page hides the ERG/fiat toggle (priced in itself is
+  // meaningless — see `!isErg && <CurrencyToggle .../>` below), but
+  // `currency` still defaults to 'ERG' site-wide — without this override
+  // that would silently show "1.0000 ERG" as ERG's own headline price.
+  const showFiat = currency === 'USD' || isErg
+  const displayPrice = showFiat
+    ? priceUsd != null
+      ? formatFiat(priceUsd, fiatCurrency, fx)
+      : '—'
+    : priceErg != null
+      ? formatErgPrice(priceErg)
+      : '—'
+  const displayVolumeTotal = showFiat
+    ? volumeUsdTotal != null
+      ? formatCompactFiat(volumeUsdTotal, fiatCurrency, fx)
+      : '—'
+    : volumeErgTotal != null
+      ? formatCompactErg(volumeErgTotal)
+      : '—'
+  const displayVolume24h = showFiat
+    ? volume24hUsd != null
+      ? formatCompactFiat(volume24hUsd, fiatCurrency, fx)
+      : '—'
+    : volume24hErg != null
+      ? formatCompactErg(volume24hErg)
+      : '—'
 
   return (
     <div className="px-6 py-6">
@@ -453,7 +459,13 @@ export function TokenDetail() {
             <div className="flex items-center justify-between text-sm">
               <span className="text-ergo-muted">Market Cap</span>
               <span className="font-mono font-semibold">
-                {marketCapUsd != null ? formatCompactFiat(marketCapUsd, fiatCurrency, fx) : '—'}
+                {showFiat
+                  ? marketCapUsd != null
+                    ? formatCompactFiat(marketCapUsd, fiatCurrency, fx)
+                    : '—'
+                  : marketCapErg != null
+                    ? formatCompactErg(marketCapErg)
+                    : '—'}
               </span>
             </div>
             <div className="flex items-center justify-between text-sm">

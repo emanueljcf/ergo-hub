@@ -76,6 +76,7 @@ async function buildPricesPayload(log: FastifyBaseLogger) {
       volume24hErg: number | null
       volume24hUsd: number | null
       marketCapUsd: number | null
+      marketCapErg: number | null
       holders: number | null
       circulatingSupply: number | null
       topHolders: HolderEntry[]
@@ -129,6 +130,11 @@ async function buildPricesPayload(log: FastifyBaseLogger) {
         volume24hErg: real24h?.ergAmount ?? null,
         volume24hUsd: real24h != null && ergUsd != null ? real24h.ergAmount * ergUsd : null,
         marketCapUsd: tokenStats && priceUsd != null && hasRealLiquidity ? tokenStats.circulatingSupply * priceUsd : null,
+        // Same figure, ERG-denominated — found via a real bug: the site's
+        // ERG/fiat toggle didn't change the Market Cap column at all,
+        // since only a USD version existed. Same hasRealLiquidity gate as
+        // above, so a token hidden in USD stays hidden in ERG too.
+        marketCapErg: tokenStats && hasRealLiquidity ? tokenStats.circulatingSupply * market.priceErg : null,
         holders: tokenStats?.holders ?? null,
         circulatingSupply: tokenStats?.circulatingSupply ?? null,
         topHolders: tokenStats?.topHolders ?? [],

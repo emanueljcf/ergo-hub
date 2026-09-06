@@ -41,6 +41,10 @@ export interface TokenPrice {
   volume24hErg: number | null
   volume24hUsd: number | null
   marketCapUsd: number | null
+  // Same figure, ERG-denominated — needed so the site's ERG/fiat toggle
+  // actually changes what Market Cap shows instead of always rendering
+  // the USD figure regardless of which currency is selected.
+  marketCapErg: number | null
   holders: number | null
   circulatingSupply: number | null
   topHolders: HolderEntry[]

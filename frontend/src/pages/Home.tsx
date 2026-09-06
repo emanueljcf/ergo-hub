@@ -156,6 +156,7 @@ interface DisplayRow {
   volume24hUsd: number | null
   periods: PeriodChanges | null
   marketCapUsd: number | null
+  marketCapErg: number | null
   holders: number | null
 }
 
@@ -248,6 +249,7 @@ export function Home() {
           volume24hUsd: stats?.volume24hUsd ?? null,
           periods: stats?.periods ?? null,
           marketCapUsd: stats?.marketCapUsd ?? null,
+          marketCapErg: stats?.marketCapErg ?? null,
           holders: stats?.holders ?? null,
         }
       })
@@ -275,6 +277,7 @@ export function Home() {
       volume24hUsd: null,
       periods: null,
       marketCapUsd: null,
+      marketCapErg: null,
       holders: null,
     }))
   }, [prices, statsByTokenId, pricesLoading])
@@ -287,6 +290,14 @@ export function Home() {
   const renderVolume = (row: DisplayRow) => {
     if (currency === 'ERG') return row.volume24hErg != null ? formatCompactErg(row.volume24hErg) : '—'
     return row.volume24hUsd != null ? formatCompactFiat(row.volume24hUsd, fiatCurrency, fx) : '—'
+  }
+
+  // Found via a real bug: Market Cap always rendered the USD figure
+  // regardless of the ERG/fiat toggle — the ERG-denominated figure
+  // (marketCapErg) simply didn't exist on the backend yet.
+  const renderMarketCap = (row: DisplayRow) => {
+    if (currency === 'ERG') return row.marketCapErg != null ? formatCompactErg(row.marketCapErg) : '—'
+    return row.marketCapUsd != null ? formatCompactFiat(row.marketCapUsd, fiatCurrency, fx) : '—'
   }
 
   const handleSort = (key: SortKey) => {
@@ -479,9 +490,7 @@ export function Home() {
                     <PeriodCell changePct={t.periods?.m1 ?? null} />
                   </td>
                   <td className="text-center font-mono py-2.5 border-b border-ergo-border">{renderVolume(t)}</td>
-                  <td className="text-center font-mono py-2.5 border-b border-ergo-border">
-                    {t.marketCapUsd != null ? formatCompactFiat(t.marketCapUsd, fiatCurrency, fx) : '—'}
-                  </td>
+                  <td className="text-center font-mono py-2.5 border-b border-ergo-border">{renderMarketCap(t)}</td>
                   <td className="text-center font-mono py-2.5 border-b border-ergo-border">
                     {t.holders != null ? t.holders.toLocaleString('en-US') : '—'}
                   </td>
