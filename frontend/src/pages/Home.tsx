@@ -8,7 +8,6 @@ import { useWallet } from '../hooks/useWallet.tsx'
 import { useFavorites } from '../hooks/useFavorites.tsx'
 import { usePrices, type PeriodChanges, type TokenPrice } from '../hooks/usePrices.ts'
 import { useCurrency } from '../hooks/useCurrency.tsx'
-import { CurrencyToggle, type Currency } from '../components/CurrencyToggle.tsx'
 import {
   tokens,
   findTokenById,
@@ -222,8 +221,10 @@ function SortHeader({
 export function Home() {
   const navigate = useNavigate()
   const { data: prices, loading: pricesLoading } = usePrices()
-  const { currency: fiatCurrency } = useCurrency()
-  const [currency, setCurrency] = useState<Currency>('ERG')
+  // Single global choice (USD/EUR/BTC/ERG), picked in the header's
+  // CurrencySelector — previously ERG-vs-fiat was a second, separate
+  // toggle local to this page (CurrencyToggle, since removed).
+  const { currency } = useCurrency()
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>('Trending')
   const [sortKey, setSortKey] = useState<SortKey>('volume24h')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
@@ -291,14 +292,17 @@ export function Home() {
     }))
   }, [prices, statsByTokenId, pricesLoading])
 
+  // Each prefers the token's own real ERG-denominated field over
+  // converting the USD figure through fx — see formatFiat's comment in
+  // lib/tokens.ts for why.
   const renderPrice = (row: DisplayRow) => {
     if (currency === 'ERG') return row.priceErg != null ? formatErgPrice(row.priceErg) : '—'
-    return row.priceUsd != null ? formatFiat(row.priceUsd, fiatCurrency, fx) : '—'
+    return row.priceUsd != null ? formatFiat(row.priceUsd, currency, fx) : '—'
   }
 
   const renderVolume = (row: DisplayRow) => {
     if (currency === 'ERG') return row.volume24hErg != null ? formatCompactErg(row.volume24hErg) : '—'
-    return row.volume24hUsd != null ? formatCompactFiat(row.volume24hUsd, fiatCurrency, fx) : '—'
+    return row.volume24hUsd != null ? formatCompactFiat(row.volume24hUsd, currency, fx) : '—'
   }
 
   // Found via a real bug: Market Cap always rendered the USD figure
@@ -306,7 +310,7 @@ export function Home() {
   // (marketCapErg) simply didn't exist on the backend yet.
   const renderMarketCap = (row: DisplayRow) => {
     if (currency === 'ERG') return row.marketCapErg != null ? formatCompactErg(row.marketCapErg) : '—'
-    return row.marketCapUsd != null ? formatCompactFiat(row.marketCapUsd, fiatCurrency, fx) : '—'
+    return row.marketCapUsd != null ? formatCompactFiat(row.marketCapUsd, currency, fx) : '—'
   }
 
   const handleSort = (key: SortKey) => {
@@ -352,7 +356,13 @@ export function Home() {
 
           <div className="flex flex-col items-center gap-0.5" style={{ width: COL.price }}>
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">Price</span>
-            <span className="font-mono font-bold">{ergPrice != null ? formatFiat(ergPrice, fiatCurrency, fx) : '—'}</span>
+            {/* "ERG priced in ERG" is a meaningless tautology (always
+            1.0000) — falls back to USD specifically for this one figure
+            when that's the globally-selected currency, same reasoning as
+            TokenDetail.tsx's own ERG page. */}
+            <span className="font-mono font-bold">
+              {ergPrice != null ? formatFiat(ergPrice, currency === 'ERG' ? 'USD' : currency, fx) : '—'}
+            </span>
           </div>
           {/* Real % change from CoinGecko's own market data (see
           ErgMarketData.periods) — ERG isn't one of our own tracked tokens,
@@ -380,7 +390,7 @@ export function Home() {
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">24h Volume</span>
             <span className="font-mono font-semibold text-[0.7rem]" title="DEX: real, from our own trade ledger — every token we actively track">
               DEX{' '}
-              {prices?.dexVolumeUsd24h != null ? formatCompactFiat(prices.dexVolumeUsd24h, fiatCurrency, fx) : '—'}
+              {prices?.dexVolumeUsd24h != null ? formatCompactFiat(prices.dexVolumeUsd24h, currency, fx) : '—'}
             </span>
             <span
               className="font-mono font-semibold text-[0.7rem]"
@@ -392,7 +402,7 @@ export function Home() {
             >
               CEX{' '}
               {prices?.ergMarketData?.cexVolumeUsd24h != null
-                ? formatCompactFiat(prices.ergMarketData.cexVolumeUsd24h, fiatCurrency, fx)
+                ? formatCompactFiat(prices.ergMarketData.cexVolumeUsd24h, currency, fx)
                 : '—'}
             </span>
           </div>
@@ -400,7 +410,7 @@ export function Home() {
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">Market Cap</span>
             <span className="font-mono font-semibold">
               {prices?.ergMarketData != null
-                ? formatCompactFiat(prices.ergMarketData.marketCapUsd, fiatCurrency, fx)
+                ? formatCompactFiat(prices.ergMarketData.marketCapUsd, currency, fx)
                 : '—'}
             </span>
           </div>
@@ -430,10 +440,7 @@ export function Home() {
       <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg">
         <div className="flex items-center justify-between px-7 py-2.5 border-b border-ergo-border">
           <h2 className="font-semibold text-sm">Native Assets</h2>
-          <div className="flex items-center gap-3">
-            <span className="text-ergo-muted text-xs">{pricesLoading ? 'Loading…' : `${rows.length} tokens tracked`}</span>
-            <CurrencyToggle value={currency} onChange={setCurrency} fiatLabel={fiatCurrency} />
-          </div>
+          <span className="text-ergo-muted text-xs">{pricesLoading ? 'Loading…' : `${rows.length} tokens tracked`}</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm table-fixed" style={{ minWidth: 900 }}>

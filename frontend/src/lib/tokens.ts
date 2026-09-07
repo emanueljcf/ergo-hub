@@ -108,22 +108,34 @@ export function formatCompactErg(n: number): string {
   return `${n.toLocaleString('en-US')} ERG`
 }
 
-// Global fiat display currency, independent of the per-section USD/ERG
-// toggle: this picks which real-world currency "USD" figures get converted
-// into before formatting. BTC needs its own decimal/compacting rules since
-// even a $100K market cap is a tiny fraction of one coin.
-export type DisplayCurrency = 'USD' | 'EUR' | 'BTC'
+// Global display currency, picked once in the header's CurrencySelector
+// and used everywhere on the site — previously USD/EUR/BTC lived here
+// while ERG-vs-fiat was a second, separate per-page toggle
+// (CurrencyToggle, since removed); now it's one flat choice. BTC needs
+// its own decimal/compacting rules since even a $100K market cap is a
+// tiny fraction of one coin; ERG is handled by delegating to
+// formatErgPrice/formatCompactErg below rather than a $-style symbol.
+export type DisplayCurrency = 'USD' | 'EUR' | 'BTC' | 'ERG'
 export type FxRates = Record<DisplayCurrency, number>
 
-const CURRENCY_SYMBOL: Record<DisplayCurrency, string> = { USD: '$', EUR: '€', BTC: '₿' }
+const CURRENCY_SYMBOL: Record<DisplayCurrency, string> = { USD: '$', EUR: '€', BTC: '₿', ERG: '' }
 
 export function convertFromUsd(usdAmount: number, currency: DisplayCurrency, fx: FxRates | null): number {
   if (currency === 'USD' || !fx) return usdAmount
   return usdAmount * fx[currency]
 }
 
+// For a given token/pool figure that already has its own real
+// ERG-denominated field (priceErg, volumeErgTotal, marketCapErg, …),
+// prefer that over converting the USD figure through fx — it comes
+// straight from the trade ledger rather than a derived rate, and stays
+// real even in the rare case the ERG/USD rate fetch itself failed (see
+// callers in TokenDetail.tsx/Home.tsx). formatFiat/formatCompactFiat
+// below still handle 'ERG' correctly on their own for the site-wide
+// aggregate figures that have no such dedicated field (e.g. TVL).
 export function formatFiat(usdAmount: number, currency: DisplayCurrency, fx: FxRates | null): string {
   const amount = convertFromUsd(usdAmount, currency, fx)
+  if (currency === 'ERG') return formatErgPrice(amount)
   const symbol = CURRENCY_SYMBOL[currency]
   const decimals =
     currency === 'BTC'
@@ -142,6 +154,7 @@ export function formatFiat(usdAmount: number, currency: DisplayCurrency, fx: FxR
 
 export function formatCompactFiat(usdAmount: number, currency: DisplayCurrency, fx: FxRates | null): string {
   const amount = convertFromUsd(usdAmount, currency, fx)
+  if (currency === 'ERG') return formatCompactErg(amount)
   const symbol = CURRENCY_SYMBOL[currency]
   if (currency === 'BTC') {
     if (amount >= 1_000) return `${symbol}${(amount / 1_000).toFixed(2)}K`

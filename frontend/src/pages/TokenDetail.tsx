@@ -24,7 +24,6 @@ import {
 import { TokenIcon } from '../components/TokenIcon.tsx'
 import { ErrorBoundary } from '../components/ErrorBoundary.tsx'
 import { ChangeChip } from '../components/ChangeChip.tsx'
-import { CurrencyToggle, type Currency } from '../components/CurrencyToggle.tsx'
 import { TransactionsFeed } from '../components/TransactionsFeed.tsx'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { useFavorites } from '../hooks/useFavorites.tsx'
@@ -100,9 +99,11 @@ export function TokenDetail() {
   const wallet = useWallet()
   const { isFavorite, toggleFavorite } = useFavorites()
   const { data: prices } = usePrices()
-  const { currency: fiatCurrency } = useCurrency()
+  // Single global choice (USD/EUR/BTC/ERG), picked in the header's
+  // CurrencySelector — previously ERG-vs-fiat was a second, separate
+  // toggle local to this page (CurrencyToggle, since removed).
+  const { currency } = useCurrency()
   const fx = prices?.fxPerUsd ?? null
-  const [currency, setCurrency] = useState<Currency>('ERG')
   const chartContainerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null)
@@ -177,7 +178,8 @@ export function TokenDetail() {
   const marketCapUsd = isErg ? (prices?.ergMarketData?.marketCapUsd ?? null) : (real?.marketCapUsd ?? null)
   // ERG's own market cap "in ERG" isn't a real concept (it'd just be its
   // own circulating supply) — only non-ERG tokens get an ERG-denominated
-  // figure; the ERG page always shows fiat anyway (see showFiat above).
+  // figure; the ERG page forces away from ERG mode anyway (see
+  // effectiveCurrency below).
   const marketCapErg = isErg ? null : (real?.marketCapErg ?? null)
 
   useEffect(() => {
@@ -309,31 +311,35 @@ export function TokenDetail() {
   // tokenId (those are 64-char hex).
   const favoriteKey = data.tokenId ?? data.symbol
   const active = isFavorite(favoriteKey)
-  // ERG's own page hides the ERG/fiat toggle (priced in itself is
-  // meaningless — see `!isErg && <CurrencyToggle .../>` below), but
-  // `currency` still defaults to 'ERG' site-wide — without this override
-  // that would silently show "1.0000 ERG" as ERG's own headline price.
-  const showFiat = currency === 'USD' || isErg
-  const displayPrice = showFiat
-    ? priceUsd != null
-      ? formatFiat(priceUsd, fiatCurrency, fx)
-      : '—'
-    : priceErg != null
+  // ERG's own page forces away from ERG mode specifically (priced in
+  // itself is meaningless — would silently show "1.0000 ERG" as ERG's own
+  // headline price) — any other currency picked globally (USD/EUR/BTC)
+  // still applies normally on this page.
+  const effectiveCurrency = isErg && currency === 'ERG' ? 'USD' : currency
+  const showErg = effectiveCurrency === 'ERG'
+  // Each prefers the token's own real ERG-denominated field over
+  // converting the USD figure through fx — see formatFiat's comment in
+  // lib/tokens.ts for why.
+  const displayPrice = showErg
+    ? priceErg != null
       ? formatErgPrice(priceErg)
       : '—'
-  const displayVolumeTotal = showFiat
-    ? volumeUsdTotal != null
-      ? formatCompactFiat(volumeUsdTotal, fiatCurrency, fx)
+    : priceUsd != null
+      ? formatFiat(priceUsd, effectiveCurrency, fx)
       : '—'
-    : volumeErgTotal != null
+  const displayVolumeTotal = showErg
+    ? volumeErgTotal != null
       ? formatCompactErg(volumeErgTotal)
       : '—'
-  const displayVolume24h = showFiat
-    ? volume24hUsd != null
-      ? formatCompactFiat(volume24hUsd, fiatCurrency, fx)
+    : volumeUsdTotal != null
+      ? formatCompactFiat(volumeUsdTotal, effectiveCurrency, fx)
       : '—'
-    : volume24hErg != null
+  const displayVolume24h = showErg
+    ? volume24hErg != null
       ? formatCompactErg(volume24hErg)
+      : '—'
+    : volume24hUsd != null
+      ? formatCompactFiat(volume24hUsd, effectiveCurrency, fx)
       : '—'
 
   return (
@@ -364,7 +370,6 @@ export function TokenDetail() {
         </div>
 
         <div className="flex items-center gap-3">
-          {!isErg && <CurrencyToggle value={currency} onChange={setCurrency} fiatLabel={fiatCurrency} />}
           <button
             onClick={() => {
               if (wallet.status === 'connected') toggleFavorite(favoriteKey, data.name)
@@ -470,12 +475,12 @@ export function TokenDetail() {
             <div className="flex items-center justify-between text-sm">
               <span className="text-ergo-muted">Market Cap</span>
               <span className="font-mono font-semibold">
-                {showFiat
-                  ? marketCapUsd != null
-                    ? formatCompactFiat(marketCapUsd, fiatCurrency, fx)
-                    : '—'
-                  : marketCapErg != null
+                {showErg
+                  ? marketCapErg != null
                     ? formatCompactErg(marketCapErg)
+                    : '—'
+                  : marketCapUsd != null
+                    ? formatCompactFiat(marketCapUsd, effectiveCurrency, fx)
                     : '—'}
               </span>
             </div>

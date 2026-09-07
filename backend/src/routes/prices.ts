@@ -62,8 +62,17 @@ async function buildPricesPayload(log: FastifyBaseLogger) {
   // figure below is computed in USD, so the frontend converts to EUR/BTC
   // by multiplying through this map instead of re-deriving from ERG
   // amounts (which would drift if EUR/BTC ever got their own
-  // ERG-denominated source).
-  const fxPerUsd = rates ? { USD: 1, EUR: rates.eur / rates.usd, BTC: rates.btc / rates.usd } : null
+  // ERG-denominated source). ERG included the same way (1/ergUsd = how
+  // many ERG equal 1 USD) so the frontend's currency selector can treat
+  // ERG as just another display currency for site-wide aggregate figures
+  // that have no dedicated real ERG field of their own (e.g. TVL, CEX
+  // volume) — per-token prices/volumes still prefer their own real
+  // ERG-denominated fields (priceErg, volumeErgTotal, etc.) over this
+  // conversion where both exist, since those come straight from the
+  // trade ledger rather than a derived rate.
+  const fxPerUsd = rates
+    ? { USD: 1, EUR: rates.eur / rates.usd, BTC: rates.btc / rates.usd, ERG: 1 / rates.usd }
+    : null
 
   const tokens: Record<
     string,

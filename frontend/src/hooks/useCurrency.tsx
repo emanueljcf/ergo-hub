@@ -14,7 +14,7 @@ const CurrencyContext = createContext<CurrencyContextValue | null>(null)
 
 function readStored(): DisplayCurrency {
   const stored = localStorage.getItem(STORAGE_KEY)
-  return stored === 'EUR' || stored === 'BTC' ? stored : 'USD'
+  return stored === 'EUR' || stored === 'BTC' || stored === 'ERG' ? stored : 'USD'
 }
 
 export function CurrencyProvider({ children }: PropsWithChildren) {
