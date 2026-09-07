@@ -2,6 +2,34 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Self-hosted, not the system's font-mono stack — a real bug this fixed:
+   without a bundled font, every visitor's OS supplies its own monospace
+   font (Menlo on macOS, Consolas on Windows, whatever's installed on
+   Linux), each with different internal ascent/descent metrics. A pixel-
+   tuned fix for small badge/label text (see Home.tsx's category badges)
+   measured perfectly centered against one system's font and visibly
+   off-center against another's — impossible to fix for everyone without
+   everyone rendering the *same* font. This is JetBrains Mono's variable
+   font (both weights below point to the same file on purpose — Google's
+   own serving does the same thing for this family; the browser reads the
+   requested weight off the file's own weight axis), latin subset only
+   (this site has no cyrillic/greek content, no reason to ship it).
+   OFL-1.1 licensed. */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./assets/fonts/JetBrainsMono-Latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./assets/fonts/JetBrainsMono-Latin.woff2') format('woff2');
+}
+
 body {
   @apply bg-ergo-dark text-ergo-text;
 }
