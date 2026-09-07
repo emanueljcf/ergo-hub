@@ -20,3 +20,10 @@ const labelsByAddress = new Map<string, AddressLabel>(
 export function getAddressLabel(address: string): AddressLabel | null {
   return labelsByAddress.get(address) ?? null
 }
+
+// For the search bar (routes/labels.ts) — lets typing a known contract's
+// name ("ergopad vesting") surface its address, not just the reverse
+// address->label lookup above.
+export function getAllLabels(): (AddressLabel & { address: string })[] {
+  return Array.from(labelsByAddress, ([address, label]) => ({ address, ...label }))
+}

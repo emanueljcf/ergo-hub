@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { NavLink } from 'react-router-dom'
-import { Wallet, Loader2, LayoutGrid, Briefcase, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react'
+import { Wallet, Loader2, LayoutGrid, Briefcase, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { useCurrency } from '../hooks/useCurrency.tsx'
 import { usePrices } from '../hooks/usePrices.ts'
 import { truncateAddress } from '../lib/wallet.ts'
 import { formatFiat, formatCompactFiat, formatHashrate } from '../lib/tokens.ts'
 import { CurrencySelector } from './CurrencySelector.tsx'
+import { SearchBar } from './SearchBar.tsx'
 
 interface Props {
   children: React.ReactNode
@@ -143,10 +144,7 @@ export function Layout({ children }: Props) {
 
           <div className="flex items-center gap-3 flex-none">
             <CurrencySelector />
-            <div className="hidden md:flex items-center gap-2 bg-ergo-panel border border-ergo-border rounded-md px-3 py-1.5 text-sm text-ergo-muted w-64">
-              <Search size={14} />
-              <span className="truncate">Search a token or address…</span>
-            </div>
+            <SearchBar markets={prices?.list ?? []} />
             <button
               onClick={handleWalletClick}
               disabled={wallet.status === 'connecting'}
