@@ -48,7 +48,7 @@ const tradeCountsStmt = db.prepare<[], { token_id: string; count: number }>(
 )
 
 // Lifetime trade count per token — real, from the ledger, not a volume
-// estimate. Powers the frontend's "50+ Trades" filter tab (a spam/rug
+// estimate. Powers the frontend's "Spam off" filter tab (a spam/rug
 // token can still show real ERG volume from a handful of large trades;
 // counting actual trades is a different, complementary signal).
 export function getTradeCounts(): Record<string, number> {

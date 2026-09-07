@@ -100,7 +100,7 @@ async function buildPricesPayload(log: FastifyBaseLogger) {
       description: string | null
       totalSupply: number | null
       // Real lifetime trade count from the ledger — powers the
-      // frontend's "50+ Trades" filter tab. Deliberately a count of real
+      // frontend's "Spam off" filter tab. Deliberately a count of real
       // trades, not a volume threshold: a spam/rug token can still show
       // real ERG volume from a handful of large trades, so this is a
       // different, complementary signal.

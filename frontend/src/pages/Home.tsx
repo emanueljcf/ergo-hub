@@ -59,19 +59,18 @@ const spotlightProjects: SpotlightProject[] = [
   },
 ]
 
-// 'All' is every real-market token, unfiltered. '50+ Trades' hides
-// tokens with fewer than MIN_TRADES_FOR_FILTER real lifetime trades —
-// deliberately not called "Curated"/"Legit"/"Active": it says exactly
-// what the filter mechanism is (a trade count) without claiming
-// anything about safety (a token can clear 50 trades and still be a
-// rug) or current activity (a token could've hit 50 trades a year ago
-// and gone quiet since). Verified Rosen assets (see 'Rosen' below) are
-// exempt from this threshold even if quiet — being a real, verified
-// bridge asset is its own signal, independent of trade volume. 'Rosen'
-// filters down to real Rosen Bridge assets only — RSN itself plus every
-// token actually wrapped into Ergo by the bridge (see the backend's
-// rosenAssets.ts for how that's verified, not just "starts with rs").
-const tabs = ['All', '50+ Trades', 'Rosen'] as const
+// 'All' is every real-market token, unfiltered. 'Spam off' hides tokens
+// with fewer than MIN_TRADES_FOR_FILTER real lifetime trades — the
+// user's own name for this, deliberately not "Curated"/"Legit": it
+// doesn't claim what's left is safe (a token can clear 50 trades and
+// still be a rug), just that the obvious zero/single-digit-trade spam is
+// gone. Verified Rosen assets (see 'Rosen' below) are exempt from this
+// threshold even if quiet — being a real, verified bridge asset is its
+// own signal, independent of trade volume. 'Rosen' filters down to real
+// Rosen Bridge assets only — RSN itself plus every token actually
+// wrapped into Ergo by the bridge (see the backend's rosenAssets.ts for
+// how that's verified, not just "starts with rs").
+const tabs = ['All', 'Spam off', 'Rosen'] as const
 const MIN_TRADES_FOR_FILTER = 50
 
 // Shared so the ERG spotlight bar's columns line up with the table below it.
@@ -350,7 +349,7 @@ export function Home() {
     let filtered = rows
     if (activeTab === 'Rosen') {
       filtered = filtered.filter((r) => rosenAssetTokenIds.has(r.tokenId))
-    } else if (activeTab === '50+ Trades') {
+    } else if (activeTab === 'Spam off') {
       // Verified Rosen assets are exempt from the threshold — see the
       // `tabs` comment above for why a real bridge asset with real
       // volume shouldn't disappear just because it's traded less often.
