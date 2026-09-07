@@ -564,23 +564,25 @@ export function Home() {
                                 setCategoryFilter((c) => (c === t.badge ? null : (t.badge ?? null)))
                               }}
                               title={`Show ${t.badge} tokens`}
-                              // items-center alone still left the glyphs
-                              // sitting high with a visibly bigger gap
-                              // below than above — this font's line box at
-                              // this size has more reserved space below
-                              // the baseline than above it, so flexbox
-                              // centering the (taller-below) line box isn't
-                              // the same as centering the glyphs
-                              // themselves. translate-y nudges the text
-                              // down without touching the pill's own
-                              // height/padding (kept exactly as-is).
-                              className={`inline-flex items-center justify-center h-[13px] px-1.5 font-mono text-[0.6rem] leading-none font-bold rounded-full uppercase tracking-wide flex-none border transition-all translate-y-[1px] ${
+                              className={`inline-flex items-center justify-center h-[13px] px-1.5 font-mono text-[0.6rem] leading-none font-bold rounded-full uppercase tracking-wide flex-none border transition-all ${
                                 categoryFilter === t.badge
                                   ? 'text-ergo-orange bg-ergo-orange/15 border-ergo-orange/40'
                                   : 'text-ergo-muted bg-ergo-raised border-ergo-chrome/20 hover:text-ergo-orange hover:border-ergo-orange/40 hover:shadow-[0_0_6px_1px_rgba(255,87,34,0.45)]'
                               }`}
                             >
-                              {t.badge}
+                              {/* items-center alone centers the LINE BOX
+                              (exactly font-size tall, since leading-none),
+                              not the actual glyph ink — measured directly
+                              (Playwright) with the label as a bare text
+                              node: 0.70px above it, 1.30px below, out of
+                              2px total slack in a 13px-tall pill. This
+                              span-level nudge (not on the button itself —
+                              transforming the button moves its text along
+                              with it, so it never affects the ink's
+                              position relative to the button's own edges)
+                              splits the difference to land the ink
+                              equidistant top/bottom. */}
+                              <span className="translate-y-[0.3px]">{t.badge}</span>
                             </button>
                           )}
                         </div>
