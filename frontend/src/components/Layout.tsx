@@ -29,9 +29,15 @@ export function Layout({ children }: Props) {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('ergo-hub:sidebar-collapsed') === '1')
 
   const fx = prices?.fxPerUsd ?? null
-  const ergPriceLabel = prices?.ergUsd != null ? formatFiat(prices.ergUsd, currency, fx) : null
+  // "ERG priced/valued in ERG" is a meaningless tautology (price is
+  // always 1.0000, market cap just restates circulating supply) — these
+  // two specific header stats fall back to USD when that's the globally-
+  // selected currency, same reasoning as Home.tsx's ERG summary row and
+  // TokenDetail.tsx's own ERG page.
+  const ergCurrency = currency === 'ERG' ? 'USD' : currency
+  const ergPriceLabel = prices?.ergUsd != null ? formatFiat(prices.ergUsd, ergCurrency, fx) : null
   const marketCapLabel =
-    prices?.ergMarketData != null ? formatCompactFiat(prices.ergMarketData.marketCapUsd, currency, fx) : null
+    prices?.ergMarketData != null ? formatCompactFiat(prices.ergMarketData.marketCapUsd, ergCurrency, fx) : null
   const volumeLabel =
     prices?.dexVolumeUsd24h != null ? formatCompactFiat(prices.dexVolumeUsd24h, currency, fx) : null
   const cexVolumeLabel =
