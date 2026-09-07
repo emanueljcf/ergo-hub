@@ -564,7 +564,17 @@ export function Home() {
                                 setCategoryFilter((c) => (c === t.badge ? null : (t.badge ?? null)))
                               }}
                               title={`Show ${t.badge} tokens`}
-                              className={`inline-flex items-center justify-center h-[13px] px-1.5 font-mono text-[0.6rem] leading-none font-bold rounded-full uppercase tracking-wide flex-none border transition-all ${
+                              // items-center alone still left the glyphs
+                              // sitting high with a visibly bigger gap
+                              // below than above — this font's line box at
+                              // this size has more reserved space below
+                              // the baseline than above it, so flexbox
+                              // centering the (taller-below) line box isn't
+                              // the same as centering the glyphs
+                              // themselves. translate-y nudges the text
+                              // down without touching the pill's own
+                              // height/padding (kept exactly as-is).
+                              className={`inline-flex items-center justify-center h-[13px] px-1.5 font-mono text-[0.6rem] leading-none font-bold rounded-full uppercase tracking-wide flex-none border transition-all translate-y-[1px] ${
                                 categoryFilter === t.badge
                                   ? 'text-ergo-orange bg-ergo-orange/15 border-ergo-orange/40'
                                   : 'text-ergo-muted bg-ergo-raised border-ergo-chrome/20 hover:text-ergo-orange hover:border-ergo-orange/40 hover:shadow-[0_0_6px_1px_rgba(255,87,34,0.45)]'
