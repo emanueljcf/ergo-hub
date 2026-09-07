@@ -8,6 +8,7 @@ import { isPlausiblePoolReserve } from '../prices/swapDetection.js'
 import { getNodeStats, type NodeStats } from '../prices/nodeStats.js'
 import { getPeriodChanges, get24hVolume, type PeriodChanges } from '../prices/history.js'
 import { getTokenMeta, type TokenMeta } from '../prices/tokenMeta.js'
+import { ensureRosenAssetsLoaded, getRosenAssetTokenIds } from '../prices/rosenAssets.js'
 
 // Building this payload touches a SQL query plus a base58 address decode
 // per holder row for every tracked token (getTokenStats), a full trade-
@@ -23,6 +24,11 @@ async function buildPricesPayload(log: FastifyBaseLogger) {
     getAllErgMarkets().catch(() => [] as ErgMarket[]),
     getErgMarketData().catch(() => null as ErgMarketData | null),
     getNodeStats().catch(() => null as NodeStats | null),
+    // Not destructured — just makes sure the very first payload build
+    // waits for the (rare, 6h-refreshed) Rosen Bridge registry to load at
+    // least once before getRosenAssetTokenIds() is read below, rather
+    // than serving an empty set for however long that first fetch takes.
+    ensureRosenAssetsLoaded().catch(() => undefined),
   ])
   // Synchronous now — a local SQL query, not a live public-API fetch (see
   // tokenStats.ts) — but still wrapped in try/catch: this used to be an
@@ -233,6 +239,12 @@ async function buildPricesPayload(log: FastifyBaseLogger) {
     tvlUsd,
     ergMarketData,
     nodeStats,
+    // Real Rosen Bridge assets (RSN + every token actually wrapped into
+    // Ergo by the bridge) — see rosenAssets.ts. Powers the frontend's
+    // "rsAssets" filter tab; a flat tokenId list rather than a per-token
+    // flag since it's a small, rarely-changing set and this is the only
+    // consumer of it.
+    rosenAssetTokenIds: getRosenAssetTokenIds(),
   }
 }
 

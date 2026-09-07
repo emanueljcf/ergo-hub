@@ -58,7 +58,11 @@ const spotlightProjects: SpotlightProject[] = [
   },
 ]
 
-const tabs = ['Trending', 'Top Gainers', 'Top Losers', 'New'] as const
+// 'All' is every real-market token, unfiltered. 'rsAssets' filters down
+// to real Rosen Bridge assets only — RSN itself plus every token
+// actually wrapped into Ergo by the bridge (see the backend's
+// rosenAssets.ts for how that's verified, not just "starts with rs").
+const tabs = ['All', 'rsAssets'] as const
 
 // Shared so the ERG spotlight bar's columns line up with the table below it.
 // Percentages (not px) so both stretch to fill the panel instead of hugging
@@ -225,7 +229,8 @@ export function Home() {
   // CurrencySelector — previously ERG-vs-fiat was a second, separate
   // toggle local to this page (CurrencyToggle, since removed).
   const { currency } = useCurrency()
-  const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>('Trending')
+  const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>('All')
+  const rosenAssetTokenIds = useMemo(() => new Set(prices?.rosenAssetTokenIds ?? []), [prices?.rosenAssetTokenIds])
   const [sortKey, setSortKey] = useState<SortKey>('volume24h')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
 
@@ -323,9 +328,10 @@ export function Home() {
   }
 
   const sortedTokens = useMemo(() => {
+    const filtered = activeTab === 'rsAssets' ? rows.filter((r) => rosenAssetTokenIds.has(r.tokenId)) : rows
     const sign = sortDir === 'asc' ? 1 : -1
-    return [...rows].sort((a, b) => (sortValue(a, sortKey) - sortValue(b, sortKey)) * sign)
-  }, [rows, sortKey, sortDir])
+    return [...filtered].sort((a, b) => (sortValue(a, sortKey) - sortValue(b, sortKey)) * sign)
+  }, [rows, sortKey, sortDir, activeTab, rosenAssetTokenIds])
 
   return (
     <div className="px-6 py-6">
@@ -444,7 +450,9 @@ export function Home() {
       <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg">
         <div className="flex items-center justify-between px-7 py-2.5 border-b border-ergo-border">
           <h2 className="font-semibold text-sm">Native Assets</h2>
-          <span className="text-ergo-muted text-xs">{pricesLoading ? 'Loading…' : `${rows.length} tokens tracked`}</span>
+          <span className="text-ergo-muted text-xs">
+            {pricesLoading ? 'Loading…' : `${sortedTokens.length} token${sortedTokens.length === 1 ? '' : 's'} tracked`}
+          </span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm table-fixed" style={{ minWidth: 900 }}>

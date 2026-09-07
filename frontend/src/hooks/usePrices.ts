@@ -102,6 +102,11 @@ export interface PricesResponse {
   tvlUsd: number | null
   ergMarketData: ErgMarketData | null
   nodeStats: NodeStats | null
+  // Real Rosen Bridge assets — RSN itself plus every token actually
+  // wrapped into Ergo by the bridge (rsADA, rsBTC, rsFIRO, rsHOSKY, …),
+  // sourced from rosen-bridge/contract's own token registry, not a "rs"
+  // ticker-prefix guess. Powers Home.tsx's "rsAssets" filter tab.
+  rosenAssetTokenIds: string[]
 }
 
 // `loading` distinguishes "first fetch still in flight" from "fetch
