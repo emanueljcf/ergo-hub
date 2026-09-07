@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "fetch-token-logos": "node scripts/fetch-token-logos.mjs"
   },
   "dependencies": {
     "@ergolabs/ergo-dex-sdk": "1.9.67-beta.4",

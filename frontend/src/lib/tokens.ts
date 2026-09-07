@@ -1,25 +1,17 @@
-// Real token logos from spectrum-finance/token-logos (the ecosystem's
-// de-facto icon registry, keyed by token id) — downloaded locally so we
-// don't hotlink GitHub on every page view.
-import sigUsdLogo from '../assets/tokens/SigUSD.svg'
-import cmtLogo from '../assets/tokens/CMT.svg'
-import paiLogo from '../assets/tokens/PAI.svg'
-import rsnLogo from '../assets/tokens/RSN.svg'
-import exleLogo from '../assets/tokens/EXLE.svg'
-
 // Pure static metadata — no price/volume/market-cap/holder numbers here.
 // Every number shown on the site comes from a live source (see usePrices,
 // swaps.ts, tokenStats.ts); this registry only maps a hand-picked subset of
-// symbols to a nicer display identity (name, color, logo, category badge,
-// real on-chain token id). Any tracked token not listed here still gets
-// full real data — it just falls back to a generic initials icon and its
-// raw Spectrum ticker as the name (see findTokenById/colorForSymbol).
+// symbols to a nicer display identity (name, color, category badge, real
+// on-chain token id) for tokens worth a friendlier name than Spectrum's
+// raw ticker (e.g. "Rosen Bridge" for RSN, "Comet" for CMT). Any tracked
+// token not listed here still gets full real data and its raw ticker as
+// the name (see findTokenById/colorForSymbol) — logos are handled
+// separately by getTokenLogo below, independently of this curated list.
 export interface TokenRow {
   rank: number
   symbol: string
   name: string
   color: string
-  logo?: string
   /** Crypto-lingo category chip (Stablecoin, Memecoin, DAO, …) shown next to the name. */
   badge?: string
   /** On-chain token id — the only trustworthy key; tickers aren't unique on a permissionless DEX. */
@@ -32,7 +24,6 @@ export const tokens: TokenRow[] = [
     symbol: 'SigUSD',
     name: 'SigUSD',
     color: '#3B82F6',
-    logo: sigUsdLogo,
     badge: 'Stablecoin',
     tokenId: '03faf2cb329f2e90d6d23b58d91bbb6c046aa143261cc21f52fbe2824bfcbf04',
   },
@@ -41,7 +32,6 @@ export const tokens: TokenRow[] = [
     symbol: 'CMT',
     name: 'Comet',
     color: '#8B5CF6',
-    logo: cmtLogo,
     badge: 'Memecoin',
     tokenId: '0cd8c9f416e5b1ca9f986a7f10a84191dfb85941619e49e53c0dc30ebf83324b',
   },
@@ -50,7 +40,6 @@ export const tokens: TokenRow[] = [
     symbol: 'PAI',
     name: 'Paideia',
     color: '#10B981',
-    logo: paiLogo,
     badge: 'DAO',
     tokenId: '1fd6e032e8476c4aa54c18c1a308dce83940e8f4a28f576440513ed7326ad489',
   },
@@ -59,7 +48,6 @@ export const tokens: TokenRow[] = [
     symbol: 'RSN',
     name: 'Rosen Bridge',
     color: '#EC4899',
-    logo: rsnLogo,
     badge: 'Bridge',
     tokenId: '8b08cdd5449a9592a9e79711d7d79249d7a03c535d17efaee83e216e80a44c4b',
   },
@@ -68,7 +56,6 @@ export const tokens: TokenRow[] = [
     symbol: 'EXLE',
     name: 'EXLE',
     color: '#EAB308',
-    logo: exleLogo,
     badge: 'Lending',
     tokenId: '007fd64d1ee54d78dd269c8930a38286caa28d3f29d27cadcb796418ab15c283',
   },
@@ -76,6 +63,27 @@ export const tokens: TokenRow[] = [
 
 export function findTokenById(tokenId: string): TokenRow | undefined {
   return tokens.find((t) => t.tokenId === tokenId)
+}
+
+// Every real logo spectrum-finance/token-logos publishes, keyed by
+// tokenId — see scripts/fetch-token-logos.mjs, which downloads them into
+// assets/token-logos/ (re-run it to pick up newly-added ones; nothing
+// here needs to change when it finds more). import.meta.glob resolves
+// each file to its final bundled asset URL at build time, so this covers
+// any tracked token that repo has an icon for, not just the 5 curated
+// ones above — previously only those 5 (hand-downloaded one at a time)
+// ever got a real logo; everything else fell back to the plain initials
+// circle regardless of whether a real logo existed upstream.
+const logoModules = import.meta.glob('../assets/token-logos/*.svg', { eager: true, import: 'default' }) as Record<
+  string,
+  string
+>
+const logosByTokenId = new Map<string, string>(
+  Object.entries(logoModules).map(([path, url]) => [path.slice(path.lastIndexOf('/') + 1, -'.svg'.length), url]),
+)
+
+export function getTokenLogo(tokenId: string | undefined): string | undefined {
+  return tokenId ? logosByTokenId.get(tokenId) : undefined
 }
 
 const FALLBACK_COLORS = ['#3B82F6', '#8B5CF6', '#10B981', '#EC4899', '#EAB308', '#F97316', '#06B6D4', '#EF4444']

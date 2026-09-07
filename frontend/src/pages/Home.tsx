@@ -9,7 +9,16 @@ import { useFavorites } from '../hooks/useFavorites.tsx'
 import { usePrices, type PeriodChanges, type TokenPrice } from '../hooks/usePrices.ts'
 import { useCurrency } from '../hooks/useCurrency.tsx'
 import { CurrencyToggle, type Currency } from '../components/CurrencyToggle.tsx'
-import { tokens, findTokenById, colorForSymbol, formatErgPrice, formatCompactErg, formatFiat, formatCompactFiat } from '../lib/tokens.ts'
+import {
+  tokens,
+  findTokenById,
+  colorForSymbol,
+  getTokenLogo,
+  formatErgPrice,
+  formatCompactErg,
+  formatFiat,
+  formatCompactFiat,
+} from '../lib/tokens.ts'
 import ergoLogo from '../assets/ergo-logo.svg'
 import rosenImg from '../assets/spotlight/rosen.png'
 import mewImg from '../assets/spotlight/mew.png'
@@ -241,7 +250,7 @@ export function Home() {
           symbol: tracked?.symbol ?? entry.symbol,
           name: tracked?.name ?? entry.symbol,
           color: tracked?.color ?? colorForSymbol(entry.symbol),
-          logo: tracked?.logo,
+          logo: getTokenLogo(entry.tokenId),
           badge: tracked?.badge,
           priceErg: entry.priceErg,
           priceUsd: entry.priceUsd,
@@ -269,7 +278,7 @@ export function Home() {
       symbol: t.symbol,
       name: t.name,
       color: t.color,
-      logo: t.logo,
+      logo: getTokenLogo(t.tokenId),
       badge: t.badge,
       priceErg: null,
       priceUsd: null,

@@ -14,6 +14,7 @@ import { ArrowLeft, ExternalLink, Star } from 'lucide-react'
 import {
   findTokenById,
   colorForSymbol,
+  getTokenLogo,
   formatErgPrice,
   formatCompactErg,
   formatFiat,
@@ -127,13 +128,13 @@ export function TokenDetail() {
   const data = isErg
     ? { symbol: 'ERG', name: 'Ergo', color: '#FF5722', logo: undefined as string | undefined, tokenId: undefined as string | undefined }
     : token
-      ? { symbol: token.symbol, name: token.name, color: token.color, logo: token.logo, tokenId: token.tokenId as string | undefined }
+      ? { symbol: token.symbol, name: token.name, color: token.color, logo: getTokenLogo(token.tokenId), tokenId: token.tokenId as string | undefined }
       : listEntry
         ? {
             symbol: listEntry.symbol,
             name: listEntry.symbol,
             color: colorForSymbol(listEntry.symbol),
-            logo: undefined as string | undefined,
+            logo: getTokenLogo(listEntry.tokenId),
             tokenId: listEntry.tokenId as string | undefined,
           }
         : null
