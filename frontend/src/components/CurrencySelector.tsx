@@ -7,10 +7,10 @@ import ergoLogo from '../assets/ergo-logo.svg'
 // stock "Ergo" glyph, and this stays visually consistent with how ERG is
 // represented everywhere else on the site (Home.tsx, TokenDetail.tsx).
 const OPTIONS: { value: DisplayCurrency; label: string; icon?: typeof DollarSign; image?: string }[] = [
+  { value: 'ERG', label: 'Ergo', image: ergoLogo },
   { value: 'USD', label: 'US Dollar', icon: DollarSign },
   { value: 'EUR', label: 'Euro', icon: Euro },
   { value: 'BTC', label: 'Bitcoin', icon: Bitcoin },
-  { value: 'ERG', label: 'Ergo', image: ergoLogo },
 ]
 
 function OptionIcon({ opt, size }: { opt: (typeof OPTIONS)[number]; size: number }) {
