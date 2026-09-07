@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { NavLink } from 'react-router-dom'
-import { Wallet, Loader2, LayoutGrid, Briefcase, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
+import { Wallet, Loader2, LayoutGrid, Briefcase, Activity, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { useCurrency } from '../hooks/useCurrency.tsx'
 import { usePrices } from '../hooks/usePrices.ts'
@@ -20,6 +20,10 @@ interface Props {
 const nav = [
   { to: '/', label: 'Ecosystem', icon: LayoutGrid },
   { to: '/portfolio', label: 'Portfolio', icon: Briefcase },
+  // First entry in what's meant to be a growing category of chain-wide
+  // stats that don't belong to any one token — real ERG holder counts/
+  // history today (see backend prices/ergHolders.ts), more to follow.
+  { to: '/chain-metrics', label: 'Chain Metrics', icon: Activity },
 ]
 
 export function Layout({ children }: Props) {

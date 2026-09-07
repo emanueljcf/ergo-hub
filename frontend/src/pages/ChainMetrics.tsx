@@ -1,0 +1,151 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { createChart, LineSeries, ColorType, type IChartApi, type ISeriesApi, type Time } from 'lightweight-charts'
+import { useErgHolders, type HolderCounts } from '../hooks/useErgHolders.ts'
+
+// The first metric in what's meant to be a growing "Chain Metrics"
+// category — real, chain-wide stats that don't belong to any one token.
+// See backend prices/ergHolders.ts for how this one is actually computed
+// (a genesis-to-now replay, not a live query — nothing else on Ergo
+// retains historical ERG balance distribution).
+const SERIES = [
+  { key: 'totalHolders', label: 'All holders', color: '#FF5722' },
+  { key: 'gte100', label: '≥ 100 ERG', color: '#3FB950' },
+  { key: 'gte1000', label: '≥ 1,000 ERG', color: '#58A6FF' },
+  { key: 'gte10000', label: '≥ 10,000 ERG', color: '#D29922' },
+  { key: 'gte100000', label: '≥ 100,000 ERG', color: '#F85149' },
+] as const satisfies readonly { key: keyof HolderCounts; label: string; color: string }[]
+
+function todayUtc(): string {
+  return new Date().toISOString().slice(0, 10)
+}
+
+export function ChainMetrics() {
+  const { data, loading } = useErgHolders()
+  const [activeSeries, setActiveSeries] = useState<(typeof SERIES)[number]>(SERIES[0])
+  const chartContainerRef = useRef<HTMLDivElement>(null)
+  const chartRef = useRef<IChartApi | null>(null)
+  const seriesRef = useRef<ISeriesApi<'Line'> | null>(null)
+
+  const history = data?.history ?? []
+  const lastCompleteDate = history.length > 0 ? history[history.length - 1].date : null
+  // Backfill is a one-time, genesis-to-now replay (see the backend
+  // module's own comment on why this can take real days) — this is
+  // real, honest progress, not a spinner: it tells you exactly how far
+  // back the history already reaches.
+  const caughtUp = lastCompleteDate === todayUtc()
+
+  useEffect(() => {
+    if (!chartContainerRef.current || history.length === 0) return
+    const container = chartContainerRef.current
+
+    const chart = createChart(container, {
+      layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: '#8B949E' },
+      grid: { vertLines: { color: '#1a1f28' }, horzLines: { color: '#1a1f28' } },
+      width: container.clientWidth,
+      height: container.clientHeight,
+      timeScale: { borderColor: '#242A33' },
+      rightPriceScale: { borderColor: '#242A33' },
+      crosshair: { mode: 0 },
+      localization: { locale: 'en-US' },
+    })
+    chartRef.current = chart
+
+    const series = chart.addSeries(LineSeries, {
+      color: activeSeries.color,
+      lineWidth: 2,
+      priceFormat: { type: 'volume', precision: 0 },
+    })
+    seriesRef.current = series
+
+    const onResize = () => chart.applyOptions({ width: container.clientWidth })
+    window.addEventListener('resize', onResize)
+    return () => {
+      window.removeEventListener('resize', onResize)
+      chart.remove()
+      chartRef.current = null
+      seriesRef.current = null
+    }
+    // Deliberately only recreated when the underlying data actually
+    // changes shape (new days arriving) — switching which threshold is
+    // selected just re-colors/re-populates the same series (see the
+    // effect below), not a full chart teardown/rebuild.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [history.length])
+
+  useEffect(() => {
+    if (!seriesRef.current) return
+    seriesRef.current.applyOptions({ color: activeSeries.color })
+    seriesRef.current.setData(history.map((h) => ({ time: h.date as Time, value: h[activeSeries.key] })))
+    chartRef.current?.timeScale().fitContent()
+  }, [history, activeSeries])
+
+  const currentCounts = useMemo(() => data?.current ?? null, [data])
+
+  return (
+    <div className="px-6 py-6">
+      <div className="mb-1">
+        <h1 className="text-xl font-bold tracking-tight">Chain Metrics</h1>
+        <p className="text-ergo-muted text-sm mt-1 max-w-2xl">
+          Real, chain-wide statistics that don't belong to any one token — this is the first. More will land here
+          over time.
+        </p>
+      </div>
+
+      {!caughtUp && (
+        <div className="bg-ergo-orange/10 border border-ergo-orange/30 text-ergo-orange text-xs rounded-lg p-3 my-4 max-w-2xl">
+          Reconstructing ERG's real holder history from genesis — a real, one-time replay of the entire chain, not a
+          live query (nothing else retains this). Real history currently reaches{' '}
+          <span className="font-mono font-semibold">{lastCompleteDate ?? '…'}</span> and keeps advancing on its own;
+          this can take real days given how much chain history there is to walk. This page updates itself as it
+          goes — no need to keep it open.
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5 my-6">
+        {SERIES.map((s) => (
+          <div key={s.key} className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-4 flex flex-col gap-1.5">
+            <span className="text-ergo-muted text-xs uppercase tracking-wider">{s.label}</span>
+            <span className="font-mono font-bold text-xl">
+              {loading && !currentCounts ? '—' : (currentCounts?.[s.key] ?? 0).toLocaleString('en-US')}
+            </span>
+          </div>
+        ))}
+      </div>
+
+      <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-4">
+        <div className="flex items-center justify-between mb-2 flex-wrap gap-2">
+          <h2 className="font-semibold text-sm">Wallets holding ERG, by tier</h2>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {SERIES.map((s) => (
+              <button
+                key={s.key}
+                type="button"
+                onClick={() => setActiveSeries(s)}
+                className={`text-xs font-semibold px-2.5 py-1 rounded-full transition-colors ${
+                  activeSeries.key === s.key
+                    ? 'bg-ergo-orange/15 text-ergo-orange'
+                    : 'text-ergo-muted hover:text-ergo-text'
+                }`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {history.length > 0 ? (
+          <div ref={chartContainerRef} className="w-full h-[420px]" />
+        ) : (
+          <div className="h-[420px] flex items-center justify-center">
+            <p className="text-ergo-muted text-sm">
+              {loading ? 'Loading…' : 'No history yet — the genesis replay hasn’t reached a full day yet.'}
+            </p>
+          </div>
+        )}
+        <p className="text-ergo-muted text-[0.65rem] text-center pt-2">
+          One point per completed UTC day, real P2PK addresses only (contract-held ERG — pools, vaults, bank
+          reserves — never counts as a "holder" here, same rule used everywhere else on this site).
+        </p>
+      </section>
+    </div>
+  )
+}

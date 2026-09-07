@@ -6,6 +6,7 @@ import { Home } from './pages/Home.tsx'
 import { Portfolio } from './pages/Portfolio.tsx'
 import { TokenDetail } from './pages/TokenDetail.tsx'
 import { AddressView } from './pages/AddressView.tsx'
+import { ChainMetrics } from './pages/ChainMetrics.tsx'
 
 // Lazy, same reasoning as TokenDetail.tsx's SwapCard import (see that
 // file's comment): pulls in the same heavy WASM-backed dependency, and
@@ -27,6 +28,7 @@ export default function App() {
         64-char hex strings. */}
         <Route path="/tokens/:id" element={<TokenDetail />} />
         <Route path="/portfolio" element={<Portfolio />} />
+        <Route path="/chain-metrics" element={<ChainMetrics />} />
         {/* Hidden: reachable only by clicking a wallet address, not from the sidebar. */}
         <Route path="/address/:address" element={<AddressView />} />
         {/* Hidden: isolated diagnostic page for the Spectrum swap

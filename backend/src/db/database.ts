@@ -101,3 +101,46 @@ db.exec(`
     bootstrapped_at INTEGER NOT NULL
   )
 `)
+
+// "Chain Metrics" — the first one being real ERG holder counts/history
+// (see prices/ergHolders.ts). Reconstructed by replaying every block from
+// genesis: erg_balances is the live running balance per P2PK address
+// (real wallets only — contract-held ERG, pools/vaults/bank reserves,
+// is deliberately never tracked here, same "P2PK-only counts as a real
+// holder" rule already used for token circulating supply elsewhere);
+// erg_open_boxes is our own from-scratch UTXO index (boxId -> owning
+// P2PK address + value) needed only because a spent input in raw block
+// data carries just a boxId, not the address/value that created it — we
+// have to remember that ourselves as we replay forward. Both are
+// intermediate/working state, not the point of the feature — the actual
+// product is erg_holder_snapshots, one row per UTC day the backfill has
+// reached.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS erg_balances (
+    address TEXT PRIMARY KEY,
+    balance INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_erg_balances_balance ON erg_balances (balance);
+
+  CREATE TABLE IF NOT EXISTS erg_open_boxes (
+    box_id TEXT PRIMARY KEY,
+    address TEXT NOT NULL,
+    value INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS erg_holder_snapshots (
+    date TEXT PRIMARY KEY,
+    height INTEGER NOT NULL,
+    total_holders INTEGER NOT NULL,
+    gte_100 INTEGER NOT NULL,
+    gte_1000 INTEGER NOT NULL,
+    gte_10000 INTEGER NOT NULL,
+    gte_100000 INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS erg_holder_backfill_progress (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    last_processed_height INTEGER NOT NULL,
+    last_snapshot_date TEXT
+  )
+`)
