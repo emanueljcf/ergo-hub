@@ -1,19 +1,19 @@
 // Pure static metadata — no price/volume/market-cap/holder numbers here.
 // Every number shown on the site comes from a live source (see usePrices,
 // swaps.ts, tokenStats.ts); this registry only maps a hand-picked subset of
-// symbols to a nicer display identity (name, color, category badge, real
-// on-chain token id) for tokens worth a friendlier name than Spectrum's
-// raw ticker (e.g. "Rosen Bridge" for RSN, "Comet" for CMT). Any tracked
-// token not listed here still gets full real data and its raw ticker as
-// the name (see findTokenById/colorForSymbol) — logos are handled
-// separately by getTokenLogo below, independently of this curated list.
+// symbols to a nicer display identity (name, color, real on-chain token
+// id) for tokens worth a friendlier name than Spectrum's raw ticker (e.g.
+// "Rosen Bridge" for RSN, "Comet" for CMT). Any tracked token not listed
+// here still gets full real data and its raw ticker as the name (see
+// findTokenById/colorForSymbol) — logos and category badges are handled
+// separately (getTokenLogo/getTokenBadge below), independently of this
+// curated list, since plenty of tokens deserve a badge without needing a
+// hand-picked display name too.
 export interface TokenRow {
   rank: number
   symbol: string
   name: string
   color: string
-  /** Crypto-lingo category chip (Stablecoin, Memecoin, DAO, …) shown next to the name. */
-  badge?: string
   /** On-chain token id — the only trustworthy key; tickers aren't unique on a permissionless DEX. */
   tokenId: string
 }
@@ -24,7 +24,6 @@ export const tokens: TokenRow[] = [
     symbol: 'SigUSD',
     name: 'SigUSD',
     color: '#3B82F6',
-    badge: 'Stablecoin',
     tokenId: '03faf2cb329f2e90d6d23b58d91bbb6c046aa143261cc21f52fbe2824bfcbf04',
   },
   {
@@ -32,7 +31,6 @@ export const tokens: TokenRow[] = [
     symbol: 'CMT',
     name: 'Comet',
     color: '#8B5CF6',
-    badge: 'Memecoin',
     tokenId: '0cd8c9f416e5b1ca9f986a7f10a84191dfb85941619e49e53c0dc30ebf83324b',
   },
   {
@@ -40,7 +38,6 @@ export const tokens: TokenRow[] = [
     symbol: 'PAI',
     name: 'Paideia',
     color: '#10B981',
-    badge: 'DAO',
     tokenId: '1fd6e032e8476c4aa54c18c1a308dce83940e8f4a28f576440513ed7326ad489',
   },
   {
@@ -48,7 +45,6 @@ export const tokens: TokenRow[] = [
     symbol: 'RSN',
     name: 'Rosen Bridge',
     color: '#EC4899',
-    badge: 'Bridge',
     tokenId: '8b08cdd5449a9592a9e79711d7d79249d7a03c535d17efaee83e216e80a44c4b',
   },
   {
@@ -56,13 +52,42 @@ export const tokens: TokenRow[] = [
     symbol: 'EXLE',
     name: 'EXLE',
     color: '#EAB308',
-    badge: 'Lending',
     tokenId: '007fd64d1ee54d78dd269c8930a38286caa28d3f29d27cadcb796418ab15c283',
   },
 ]
 
 export function findTokenById(tokenId: string): TokenRow | undefined {
   return tokens.find((t) => t.tokenId === tokenId)
+}
+
+// Category badges, keyed by tokenId — a real category assigned by hand
+// after checking what each project actually is, not a guess from the
+// name. Deliberately separate from the curated `tokens` list above: a
+// token can get a badge here without also needing a hand-picked display
+// name/color (WALRUS, SPF, CRUX, etc. below all use their raw Spectrum
+// ticker as-is). Reviewed and expanded 2026-09-07 — WALRUS was
+// uncategorized despite being a real DAO; SPF (Spectrum Finance's own
+// token) and MEW (Mew Finance) are the ecosystem's DEXes; QUACKS is a
+// lending protocol; CRUX (CruxFinance) is accounting/analytics tooling,
+// a category that didn't exist before; PEPERG/$BASS/BOBER are memecoins.
+export const TOKEN_BADGES: Record<string, string> = {
+  '03faf2cb329f2e90d6d23b58d91bbb6c046aa143261cc21f52fbe2824bfcbf04': 'Stablecoin', // SigUSD
+  '0cd8c9f416e5b1ca9f986a7f10a84191dfb85941619e49e53c0dc30ebf83324b': 'Memecoin', // CMT / Comet
+  '1fd6e032e8476c4aa54c18c1a308dce83940e8f4a28f576440513ed7326ad489': 'DAO', // PAI / Paideia
+  '8b08cdd5449a9592a9e79711d7d79249d7a03c535d17efaee83e216e80a44c4b': 'Bridge', // RSN / Rosen Bridge
+  '007fd64d1ee54d78dd269c8930a38286caa28d3f29d27cadcb796418ab15c283': 'Lending', // EXLE
+  '59ee24951ce668f0ed32bdb2e2e5731b6c36128748a3b23c28407c5f8ccbf0f6': 'DAO', // WALRUS
+  '9a06d9e545a41fd51eeffc5e20d818073bf820c635e2a9d922269913e0de369d': 'DEX', // SPF / Spectrum Finance
+  '6c35aa395c7c75b0f67f7804d6930f0e11ef93c3387dc1faa86498d54af7962c': 'DEX', // MEW / Mew Finance
+  '089990451bb430f05a85f4ef3bcb6ebf852b3d6ee68d86d78658b9ccef20074f': 'Lending', // QUACKS
+  '00b42b41cb438c41d0139aa8432eb5eeb70d5a02d3df891f880d5fe08670c365': 'Accounting', // CRUX / CruxFinance
+  '91289d5cefb9d78e3ea248d4e9c5b0e3c3de54f64bfae85c0070580961995262': 'Memecoin', // PEPERG
+  'ba553573f83c61be880d79db0f4068177fa75ab7c250ce3543f7e7aeb471a9d2': 'Memecoin', // $BASS
+  'b0b312cde931c8bbdac0dac5bfd8e2c03bf4611275dc967988c8d15bd5ec20e0': 'Memecoin', // BOBER
+}
+
+export function getTokenBadge(tokenId: string | undefined): string | undefined {
+  return tokenId ? TOKEN_BADGES[tokenId] : undefined
 }
 
 // Every real logo spectrum-finance/token-logos publishes, keyed by

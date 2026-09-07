@@ -43,6 +43,20 @@ export function getTradesSince(tokenId: string, sinceMs: number): TradeRow[] {
   return sinceStmt.all({ tokenId, since: sinceMs })
 }
 
+const tradeCountsStmt = db.prepare<[], { token_id: string; count: number }>(
+  'SELECT token_id, COUNT(*) as count FROM trades GROUP BY token_id',
+)
+
+// Lifetime trade count per token — real, from the ledger, not a volume
+// estimate. Powers the frontend's "50+ Trades" filter tab (a spam/rug
+// token can still show real ERG volume from a handful of large trades;
+// counting actual trades is a different, complementary signal).
+export function getTradeCounts(): Record<string, number> {
+  const counts: Record<string, number> = {}
+  for (const row of tradeCountsStmt.all()) counts[row.token_id] = row.count
+  return counts
+}
+
 const getBackfillOffsetStmt = db.prepare<{ tokenId: string }, { box_offset: number }>(
   'SELECT box_offset FROM backfill_progress WHERE token_id = @tokenId',
 )

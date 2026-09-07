@@ -13,6 +13,7 @@ import {
   findTokenById,
   colorForSymbol,
   getTokenLogo,
+  getTokenBadge,
   formatErgPrice,
   formatCompactErg,
   formatFiat,
@@ -58,11 +59,20 @@ const spotlightProjects: SpotlightProject[] = [
   },
 ]
 
-// 'All' is every real-market token, unfiltered. 'rsAssets' filters down
-// to real Rosen Bridge assets only — RSN itself plus every token
-// actually wrapped into Ergo by the bridge (see the backend's
+// 'All' is every real-market token, unfiltered. '50+ Trades' hides
+// tokens with fewer than MIN_TRADES_FOR_FILTER real lifetime trades —
+// deliberately not called "Curated"/"Legit"/"Active": it says exactly
+// what the filter mechanism is (a trade count) without claiming
+// anything about safety (a token can clear 50 trades and still be a
+// rug) or current activity (a token could've hit 50 trades a year ago
+// and gone quiet since). Verified Rosen assets (see 'Rosen' below) are
+// exempt from this threshold even if quiet — being a real, verified
+// bridge asset is its own signal, independent of trade volume. 'Rosen'
+// filters down to real Rosen Bridge assets only — RSN itself plus every
+// token actually wrapped into Ergo by the bridge (see the backend's
 // rosenAssets.ts for how that's verified, not just "starts with rs").
-const tabs = ['All', 'rsAssets'] as const
+const tabs = ['All', '50+ Trades', 'Rosen'] as const
+const MIN_TRADES_FOR_FILTER = 50
 
 // Shared so the ERG spotlight bar's columns line up with the table below it.
 // Percentages (not px) so both stretch to fill the panel instead of hugging
@@ -170,6 +180,9 @@ interface DisplayRow {
   marketCapUsd: number | null
   marketCapErg: number | null
   holders: number | null
+  // Real lifetime trade count from the ledger — powers the "50+ Trades"
+  // filter tab. 0 (not null) for a token we have no real stats for yet.
+  tradeCount: number
 }
 
 type SortKey = 'price' | 'h1' | 'h24' | 'd7' | 'm1' | 'volume24h' | 'marketCap' | 'holders'
@@ -230,6 +243,10 @@ export function Home() {
   // toggle local to this page (CurrencyToggle, since removed).
   const { currency } = useCurrency()
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>('All')
+  // Set by clicking a badge on any row — filters the table down to that
+  // category, independent of (ANDed with) whichever tab above is active.
+  // Click the same badge again (or the ✕ chip near the tabs) to clear it.
+  const [categoryFilter, setCategoryFilter] = useState<string | null>(null)
   const rosenAssetTokenIds = useMemo(() => new Set(prices?.rosenAssetTokenIds ?? []), [prices?.rosenAssetTokenIds])
   const [sortKey, setSortKey] = useState<SortKey>('volume24h')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
@@ -257,7 +274,7 @@ export function Home() {
           name: tracked?.name ?? entry.symbol,
           color: tracked?.color ?? colorForSymbol(entry.symbol),
           logo: getTokenLogo(entry.tokenId),
-          badge: tracked?.badge,
+          badge: getTokenBadge(entry.tokenId),
           priceErg: entry.priceErg,
           priceUsd: entry.priceUsd,
           volume24hErg: stats?.volume24hErg ?? null,
@@ -266,6 +283,7 @@ export function Home() {
           marketCapUsd: stats?.marketCapUsd ?? null,
           marketCapErg: stats?.marketCapErg ?? null,
           holders: stats?.holders ?? null,
+          tradeCount: stats?.tradeCount ?? 0,
         }
       })
     }
@@ -285,7 +303,7 @@ export function Home() {
       name: t.name,
       color: t.color,
       logo: getTokenLogo(t.tokenId),
-      badge: t.badge,
+      badge: getTokenBadge(t.tokenId),
       priceErg: null,
       priceUsd: null,
       volume24hErg: null,
@@ -294,6 +312,7 @@ export function Home() {
       marketCapUsd: null,
       marketCapErg: null,
       holders: null,
+      tradeCount: 0,
     }))
   }, [prices, statsByTokenId, pricesLoading])
 
@@ -328,10 +347,19 @@ export function Home() {
   }
 
   const sortedTokens = useMemo(() => {
-    const filtered = activeTab === 'rsAssets' ? rows.filter((r) => rosenAssetTokenIds.has(r.tokenId)) : rows
+    let filtered = rows
+    if (activeTab === 'Rosen') {
+      filtered = filtered.filter((r) => rosenAssetTokenIds.has(r.tokenId))
+    } else if (activeTab === '50+ Trades') {
+      // Verified Rosen assets are exempt from the threshold — see the
+      // `tabs` comment above for why a real bridge asset with real
+      // volume shouldn't disappear just because it's traded less often.
+      filtered = filtered.filter((r) => r.tradeCount >= MIN_TRADES_FOR_FILTER || rosenAssetTokenIds.has(r.tokenId))
+    }
+    if (categoryFilter) filtered = filtered.filter((r) => r.badge === categoryFilter)
     const sign = sortDir === 'asc' ? 1 : -1
     return [...filtered].sort((a, b) => (sortValue(a, sortKey) - sortValue(b, sortKey)) * sign)
-  }, [rows, sortKey, sortDir, activeTab, rosenAssetTokenIds])
+  }, [rows, sortKey, sortDir, activeTab, rosenAssetTokenIds, categoryFilter])
 
   return (
     <div className="px-6 py-6">
@@ -431,7 +459,7 @@ export function Home() {
         </div>
       </section>
 
-      <div className="flex gap-2 px-1 mb-3">
+      <div className="flex items-center gap-2 px-1 mb-3">
         {tabs.map((tab) => (
           <button
             key={tab}
@@ -445,6 +473,18 @@ export function Home() {
             {tab}
           </button>
         ))}
+        {/* Set by clicking a badge on any row below — an orthogonal filter
+        on top of whichever tab is active, so it needs its own visible,
+        clearable indicator rather than living silently in the tab row. */}
+        {categoryFilter && (
+          <button
+            type="button"
+            onClick={() => setCategoryFilter(null)}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border border-ergo-orange/30 bg-ergo-orange/10 text-ergo-orange transition-colors hover:bg-ergo-orange/15"
+          >
+            {categoryFilter} <span className="text-ergo-orange/70">✕</span>
+          </button>
+        )}
       </div>
 
       <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg">
@@ -495,9 +535,23 @@ export function Home() {
                         <div className="flex items-center gap-1.5 min-w-0">
                           <span className="font-semibold truncate">{t.name}</span>
                           {t.badge && (
-                            <span className="font-mono text-[0.6rem] font-bold px-1.5 py-0.5 rounded text-ergo-muted bg-ergo-raised border border-ergo-chrome/20 uppercase tracking-wide flex-none">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                // Row itself navigates to the token on
+                                // click — this needs to win instead.
+                                e.stopPropagation()
+                                setCategoryFilter((c) => (c === t.badge ? null : (t.badge ?? null)))
+                              }}
+                              title={`Show ${t.badge} tokens`}
+                              className={`font-mono text-[0.6rem] font-bold px-1.5 py-[1px] rounded-full uppercase tracking-wide flex-none border transition-all ${
+                                categoryFilter === t.badge
+                                  ? 'text-ergo-orange bg-ergo-orange/15 border-ergo-orange/40'
+                                  : 'text-ergo-muted bg-ergo-raised border-ergo-chrome/20 hover:text-ergo-orange hover:border-ergo-orange/40 hover:shadow-[0_0_6px_1px_rgba(255,87,34,0.45)]'
+                              }`}
+                            >
                               {t.badge}
-                            </span>
+                            </button>
                           )}
                         </div>
                         <div className="text-ergo-muted text-xs font-mono truncate">{t.symbol}</div>

@@ -55,6 +55,11 @@ export interface TokenPrice {
   // a description.
   description: string | null
   totalSupply: number | null
+  // Real lifetime trade count from our own ledger — powers the "50+
+  // Trades" filter tab. A count of real trades, not a volume threshold:
+  // a spam/rug token can still show real ERG volume from a handful of
+  // large trades.
+  tradeCount: number
 }
 
 export interface MarketListEntry {

@@ -9,6 +9,7 @@ import { getNodeStats, type NodeStats } from '../prices/nodeStats.js'
 import { getPeriodChanges, get24hVolume, type PeriodChanges } from '../prices/history.js'
 import { getTokenMeta, type TokenMeta } from '../prices/tokenMeta.js'
 import { ensureRosenAssetsLoaded, getRosenAssetTokenIds } from '../prices/rosenAssets.js'
+import { getTradeCounts } from '../db/trades.js'
 
 // Building this payload touches a SQL query plus a base58 address decode
 // per holder row for every tracked token (getTokenStats), a full trade-
@@ -98,8 +99,15 @@ async function buildPricesPayload(log: FastifyBaseLogger) {
       periods: PeriodChanges | null
       description: string | null
       totalSupply: number | null
+      // Real lifetime trade count from the ledger — powers the
+      // frontend's "50+ Trades" filter tab. Deliberately a count of real
+      // trades, not a volume threshold: a spam/rug token can still show
+      // real ERG volume from a handful of large trades, so this is a
+      // different, complementary signal.
+      tradeCount: number
     }
   > = {}
+  const tradeCounts = getTradeCounts()
 
   for (const [symbol, tokenId] of Object.entries(trackedTokenIds)) {
     const market = marketsByTokenId.get(tokenId)
@@ -156,6 +164,7 @@ async function buildPricesPayload(log: FastifyBaseLogger) {
         periods: getPeriodChanges(tokenId),
         description: tokenMeta?.description ?? null,
         totalSupply: tokenMeta?.emissionAmount ?? null,
+        tradeCount: tradeCounts[tokenId] ?? 0,
       }
     } catch (err) {
       log.error(err, `failed to build prices entry for ${symbol} — leaving it out of this response`)
