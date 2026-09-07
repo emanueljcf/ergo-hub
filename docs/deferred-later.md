@@ -67,6 +67,76 @@ min-output, recipient re-read from the actual built transaction, not the
 pre-build preview) as an extra UI confirmation step. Mentioned in the
 original security review as worthwhile-but-not-load-bearing.
 
+## 4. Real-money Texas Hold'em poker — investigated, not recommended yet
+
+**Trigger:** none yet — this needs a "yes" on the legal/regulatory
+question below before it makes sense to spend more engineering time on
+it at all. Revisit only if that changes.
+
+**Status:** researched (Opus agent, 2026-09-07), not started, actively
+NOT recommended as described. The user's original idea — deposit ERG,
+escrow it in a smart contract, release to the winner — solves the easy
+part (where the money sits) but not the hard part (who deals the cards
+without being able to cheat or collude). None of the three architectures
+investigated solve card-dealing cleanly:
+- **Custodial escrow** (our backend deals/judges, contract is just a
+  vault): the only version buildable by one person (3-6 weeks with a
+  2-of-3 escrow + timeout refund), but it's honestly just a centralized
+  casino with an on-chain veneer — the contract can't stop the backend
+  from cheating or stealing.
+- **State-channel-style** (players co-sign the outcome, contract only
+  resolves disputes): makes payout trustless, not the game itself — if
+  the backend still deals cards, it can still favor an accomplice.
+  6-12 months for a small team, doesn't fix the core problem.
+- **Full "mental poker"** (players themselves shuffle via commutative
+  encryption, zero-knowledge proofs, no dealer at all): the only
+  approach that's actually trustless in dealing. Ergo has the right
+  primitive for verifiable card *reveal* (`proveDHTuple`) but no
+  practical way to prove a 52-card shuffle was done honestly without
+  building an enormous, extremely expensive hand-rolled script — and
+  even solved, no cryptography stops players from colluding by sharing
+  their own hole cards with each other out of band (a well-documented,
+  unsolved limitation of every mental-poker system, including the best-
+  funded real attempt, Virtue Poker/ConsenSys, whose co-founder stepped
+  down in Jan 2025 after 9 years looking for new leadership).
+
+No poker project exists anywhere in the Ergo ecosystem (only simple
+coinflips and one now-inactive casino were found).
+
+**Why this risk category is worse than the swap feature:** a swap bug
+produces one badly-built transaction — visible, contained, fixable next
+time. A poker/shuffle bug is silent and systematic (a player wins
+slightly more than they should, every hand, for weeks before anyone
+notices) and, since Ergo boxes carry an immutable script, not
+patchable after funds are already sitting under the buggy contract.
+
+**Separately, and first:** operating real-money poker publicly is a
+regulated gambling activity in nearly every jurisdiction, Portugal/EU
+included — independent of how good the technical solution is. Not legal
+advice, just a flag: answer this before writing a single line of
+contract, since it's the cheapest question to resolve and could end the
+whole idea on its own.
+
+**Concrete next steps, in order, IF this gets revisited:**
+1. Answer the legal/regulatory question first.
+2. Cheap learning exercise: port `headsOrTails.md` (a real, complete
+   2-player commit-reveal coinflip contract from the official
+   `ergoplatform/ergoscript-by-example` repo) to this stack with
+   Nautilus — days, not months, and immediately shows whether the
+   commit-reveal/timeout mechanics are even comfortable to work with.
+3. Check whether Nautilus supports signing individual inputs of a
+   multi-party transaction (`sign_tx_input`, EIP-12) — today
+   `frontend/src/lib/wallet.ts` only declares `sign_tx` (whole-tx), and
+   without per-input signing the state-channel/mental-poker options are
+   blocked from the start.
+4. **The pragmatic 80%-value/5%-risk alternative, if the goal is just
+   "something real-money to play on the site this year":** a
+   player-vs-house game (dice, coinflip, blackjack) instead of
+   player-vs-player poker — provably fair via player↔house commit-
+   reveal and house collateral, no multi-party shuffling, no collusion
+   possible, small contract. This is what the gambling projects that
+   actually exist on Ergo do.
+
 ---
 
 *(New entries go above this line. Same shape: Trigger, Status,
