@@ -19,6 +19,7 @@ import {
   formatCompactErg,
   formatFiat,
   formatCompactFiat,
+  convertCandlesToUsd,
   type CandleResolution,
 } from '../lib/tokens.ts'
 import { TokenIcon } from '../components/TokenIcon.tsx'
@@ -29,6 +30,7 @@ import { useWallet } from '../hooks/useWallet.tsx'
 import { useFavorites } from '../hooks/useFavorites.tsx'
 import { usePrices } from '../hooks/usePrices.ts'
 import { useTokenHistory } from '../hooks/useTokenHistory.ts'
+import { useErgUsdHistory } from '../hooks/useErgUsdHistory.ts'
 import { useCurrency } from '../hooks/useCurrency.tsx'
 import { truncateAddress } from '../lib/wallet.ts'
 import ergoLogo from '../assets/ergo-logo.svg'
@@ -109,6 +111,13 @@ export function TokenDetail() {
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null)
   const volumeSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null)
   const [selectedRange, setSelectedRange] = useState<RangeOption>(RANGE_OPTIONS[3]) // 90D default
+  // Chart-only currency toggle — separate from the header's global
+  // currency selector (that one picks ERG/USD/EUR/BTC for every headline
+  // stat on the site; this one is specifically "which currency is the
+  // chart itself plotted in," and only ever ERG or USD since that's what
+  // we have real historical daily rates for, see useErgUsdHistory.
+  const [chartCurrency, setChartCurrency] = useState<'ERG' | 'USD'>('ERG')
+  const dailyRates = useErgUsdHistory()
   const [crosshairInfo, setCrosshairInfo] = useState<{
     time: number
     open: number
@@ -145,23 +154,39 @@ export function TokenDetail() {
   const history = useTokenHistory(data?.tokenId, selectedRange.resolution)
   const candles = history?.candles ?? []
 
+  // Converted using the REAL historical rate for each candle's own day
+  // (see convertCandlesToUsd) — not today's rate stretched across the
+  // whole chart. A candle older than the ~365-day window we have real
+  // rates for is dropped rather than shown with a guessed conversion;
+  // switching to USD on a token with history older than that will
+  // legitimately show less chart than ERG mode does, which is correct,
+  // not a bug.
+  const displayCandles = useMemo(
+    () => (chartCurrency === 'USD' ? convertCandlesToUsd(candles, dailyRates) : candles),
+    [candles, chartCurrency, dailyRates],
+  )
+  const formatChartPrice = (v: number) => (chartCurrency === 'USD' ? formatFiat(v, 'USD', null) : formatErgPrice(v))
+
   // % change over exactly the selected range (1D/7D/30D/90D/1Y/All) —
   // computed straight from the already-loaded candles, no separate
   // backend call: the open of the first candle at or after
   // "now - visibleDays" versus the latest close. "All" compares the very
   // first candle ever to the latest. Real trade-derived prices only — null
   // (not a guess) until there's at least one candle to compare against.
+  // Uses displayCandles so the % shown always matches whichever currency
+  // the chart itself is showing (ERG and USD can genuinely disagree over
+  // a range, since ERG/USD itself moves too).
   const rangeChangePct = useMemo(() => {
-    if (candles.length === 0) return null
-    const latest = candles[candles.length - 1]
-    let baseline = candles[0]
+    if (displayCandles.length === 0) return null
+    const latest = displayCandles[displayCandles.length - 1]
+    let baseline = displayCandles[0]
     if (selectedRange.visibleDays > 0) {
       const cutoff = latest.time - selectedRange.visibleDays * 24 * 60 * 60
-      baseline = candles.find((c) => c.time >= cutoff) ?? candles[0]
+      baseline = displayCandles.find((c) => c.time >= cutoff) ?? displayCandles[0]
     }
     if (baseline.open <= 0) return null
     return ((latest.close - baseline.open) / baseline.open) * 100
-  }, [candles, selectedRange])
+  }, [displayCandles, selectedRange])
 
   const priceUsd = isErg ? (prices?.ergUsd ?? null) : (real?.priceUsd ?? listEntry?.priceUsd ?? null)
   const priceErg = isErg ? 1 : (real?.priceErg ?? listEntry?.priceErg ?? null)
@@ -183,7 +208,7 @@ export function TokenDetail() {
   const marketCapErg = isErg ? null : (real?.marketCapErg ?? null)
 
   useEffect(() => {
-    if (!chartContainerRef.current || candles.length === 0) return
+    if (!chartContainerRef.current || displayCandles.length === 0) return
     const container = chartContainerRef.current
 
     const chart = createChart(container, {
@@ -208,7 +233,7 @@ export function TokenDetail() {
       wickUpColor: '#3FB950',
       wickDownColor: '#F85149',
     })
-    candleSeries.setData(candles.map((c) => ({ ...c, time: c.time as Time })))
+    candleSeries.setData(displayCandles.map((c) => ({ ...c, time: c.time as Time })))
     candleSeriesRef.current = candleSeries
 
     // Volume pane, TradingView-style — a second pane below price, same
@@ -220,7 +245,7 @@ export function TokenDetail() {
       1, // pane index 1 — below the price pane (0)
     )
     volumeSeries.setData(
-      candles.map((c) => ({
+      displayCandles.map((c) => ({
         time: c.time as Time,
         value: c.volumeErg,
         color: c.close >= c.open ? 'rgba(63, 185, 80, 0.5)' : 'rgba(248, 81, 73, 0.5)',
@@ -270,7 +295,7 @@ export function TokenDetail() {
       volumeSeriesRef.current = null
       setCrosshairInfo(null)
     }
-  }, [candles])
+  }, [displayCandles])
 
   // Sets the chart's initial viewport for the selected range's
   // visibleDays — not what data exists, so scrolling/zooming out always
@@ -284,15 +309,15 @@ export function TokenDetail() {
   // one IS a full rebuild, correctly, since the underlying data changed.
   useEffect(() => {
     const chart = chartRef.current
-    if (!chart || candles.length === 0) return
+    if (!chart || displayCandles.length === 0) return
     if (selectedRange.visibleDays === 0) {
       chart.timeScale().fitContent()
       return
     }
-    const to = candles[candles.length - 1].time // Unix seconds
+    const to = displayCandles[displayCandles.length - 1].time // Unix seconds
     const from = to - selectedRange.visibleDays * 24 * 60 * 60
     chart.timeScale().setVisibleRange({ from: from as Time, to: to as Time })
-  }, [selectedRange, candles])
+  }, [selectedRange, displayCandles])
 
   if (!data) {
     return (
@@ -397,16 +422,16 @@ export function TokenDetail() {
                     <span className="flex items-center gap-3 flex-wrap">
                       <span>{formatCandleTime(crosshairInfo.time, selectedRange.resolution)}</span>
                       <span>
-                        O <span className="text-ergo-text">{formatErgPrice(crosshairInfo.open)}</span>
+                        O <span className="text-ergo-text">{formatChartPrice(crosshairInfo.open)}</span>
                       </span>
                       <span>
-                        H <span className="text-ergo-up">{formatErgPrice(crosshairInfo.high)}</span>
+                        H <span className="text-ergo-up">{formatChartPrice(crosshairInfo.high)}</span>
                       </span>
                       <span>
-                        L <span className="text-ergo-down">{formatErgPrice(crosshairInfo.low)}</span>
+                        L <span className="text-ergo-down">{formatChartPrice(crosshairInfo.low)}</span>
                       </span>
                       <span>
-                        C <span className="text-ergo-text">{formatErgPrice(crosshairInfo.close)}</span>
+                        C <span className="text-ergo-text">{formatChartPrice(crosshairInfo.close)}</span>
                       </span>
                       <span>
                         Vol <span className="text-ergo-text">{formatCompactErg(crosshairInfo.volumeErg)}</span>
@@ -416,6 +441,23 @@ export function TokenDetail() {
                 </div>
                 <div className="flex items-center gap-2 flex-none">
                   {rangeChangePct != null && <ChangeChip value={rangeChangePct} />}
+                  {/* Chart-only currency toggle — see chartCurrency's own
+                  comment for why this is separate from the header's
+                  global currency selector. */}
+                  <div className="flex rounded-md border border-ergo-chrome/20 overflow-hidden text-xs font-semibold">
+                    {(['ERG', 'USD'] as const).map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setChartCurrency(c)}
+                        className={`px-2 py-1 transition-colors ${
+                          chartCurrency === c ? 'bg-ergo-orange text-white' : 'text-ergo-muted hover:text-ergo-text bg-ergo-raised'
+                        }`}
+                      >
+                        {c}
+                      </button>
+                    ))}
+                  </div>
                   {RANGE_OPTIONS.map((opt) => (
                     <button
                       key={opt.label}
@@ -431,10 +473,28 @@ export function TokenDetail() {
                   ))}
                 </div>
               </div>
-              <div ref={chartContainerRef} className="w-full h-[792px]" />
-              <p className="text-ergo-muted text-[0.65rem] text-center pt-1">
-                Priced in ERG — built from real trades, still filling in as more history accumulates.
-              </p>
+              {displayCandles.length > 0 ? (
+                <>
+                  <div ref={chartContainerRef} className="w-full h-[792px]" />
+                  <p className="text-ergo-muted text-[0.65rem] text-center pt-1">
+                    {chartCurrency === 'USD'
+                      ? 'Priced in USD — each candle converted using the real ERG/USD rate from its own day, not a single current rate.'
+                      : 'Priced in ERG — built from real trades, still filling in as more history accumulates.'}
+                  </p>
+                </>
+              ) : (
+                // Only reachable in USD mode: real ERG history exists
+                // (the outer candles.length > 0 gate passed) but none of
+                // it falls within the last 365 days we have a real
+                // ERG/USD rate for — see useErgUsdHistory's own comment.
+                <div className="h-[792px] flex flex-col items-center justify-center gap-2 text-center px-6">
+                  <p className="text-ergo-muted text-sm">No USD price data for this range yet.</p>
+                  <p className="text-ergo-muted text-xs max-w-sm">
+                    Real historical ERG/USD rates only go back about a year — this token's trade history is older
+                    than that. Try ERG instead, or a shorter range.
+                  </p>
+                </div>
+              )}
             </>
           ) : (
             <div className="h-[840px] flex items-center justify-center">

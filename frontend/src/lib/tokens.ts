@@ -220,3 +220,27 @@ export interface Candle {
 // Mirrors backend history.ts's CandleResolution — kept in sync manually
 // since the frontend has no shared-types package with the backend.
 export type CandleResolution = '5m' | '1h' | '1d' | '1w' | '1mo' | '1y'
+
+// Converts real ERG-denominated candles to USD using the REAL exchange
+// rate from each candle's own UTC calendar day (dailyRates, from
+// useErgUsdHistory) — not today's rate applied to the whole chart, which
+// would badly distort the shape (ERG/USD moved from ~$0.82 to ~$0.26 over
+// the last year alone). Intraday resolutions (5m/1h) share their day's
+// single daily rate — CoinGecko's free tier only gives daily granularity,
+// so every candle within one day uses that day's rate.
+//
+// A candle whose day has no known real rate (older than the ~365-day
+// window ergHistory.ts can fetch) is dropped entirely rather than shown
+// with a guessed conversion — matches this project's "real data or
+// nothing" rule elsewhere. volumeErg is left as-is (ERG amount) — volume
+// is a token-native quantity, not a price, so there's nothing to convert.
+export function convertCandlesToUsd(candles: Candle[], dailyRates: Record<string, number>): Candle[] {
+  const result: Candle[] = []
+  for (const c of candles) {
+    const dayKey = new Date(c.time * 1000).toISOString().slice(0, 10)
+    const rate = dailyRates[dayKey]
+    if (rate == null) continue
+    result.push({ time: c.time, open: c.open * rate, high: c.high * rate, low: c.low * rate, close: c.close * rate, volumeErg: c.volumeErg })
+  }
+  return result
+}
