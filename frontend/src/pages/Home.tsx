@@ -70,8 +70,22 @@ const spotlightProjects: SpotlightProject[] = [
 // Rosen Bridge assets only — RSN itself plus every token actually
 // wrapped into Ergo by the bridge (see the backend's rosenAssets.ts for
 // how that's verified, not just "starts with rs").
-const tabs = ['All', 'Spam off', 'Rosen'] as const
+const tabs = ['Spam off', 'Rosen', 'All'] as const
 const MIN_TRADES_FOR_FILTER = 50
+
+// Hand-picked additions to 'Spam off', on top of the trade-count
+// threshold — a real gap the threshold alone can't close: NETA (25k+
+// trades) and eTOSI (1.7k+ trades) both clear MIN_TRADES_FOR_FILTER by a
+// wide margin, and the plain "ADA" ticker here (tokenId below) isn't the
+// real Rosen-bridged asset — that's rsADA, a completely different
+// tokenId already covered by the Rosen tab — so a real trade count is no
+// guarantee something belongs, the same lesson the Rosen registry check
+// already taught for names. User-identified 2026-09-07.
+const MANUALLY_EXCLUDED_TOKEN_IDS = new Set([
+  '472c3d4ecaa08fb7392ff041ee2e6af75f4a558810a74b28600549d5392810e8', // NETA
+  '94180232cc0d91447178a0a995e2c14c57fbf03b06d5d87d5f79226094f52ffc', // eTOSI
+  '944f72c571f7e894fe75fe5b351cdc67ea2fa6daa538321d72f759d551b1d147', // "ADA" (not rsADA — an unrelated/impostor token)
+])
 
 // Shared so the ERG spotlight bar's columns line up with the table below it.
 // Percentages (not px) so both stretch to fill the panel instead of hugging
@@ -241,7 +255,7 @@ export function Home() {
   // CurrencySelector — previously ERG-vs-fiat was a second, separate
   // toggle local to this page (CurrencyToggle, since removed).
   const { currency } = useCurrency()
-  const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>('All')
+  const [activeTab, setActiveTab] = useState<(typeof tabs)[number]>('Spam off')
   // Set by clicking a badge on any row — filters the table down to that
   // category, independent of (ANDed with) whichever tab above is active.
   // Click the same badge again (or the ✕ chip near the tabs) to clear it.
@@ -353,7 +367,14 @@ export function Home() {
       // Verified Rosen assets are exempt from the threshold — see the
       // `tabs` comment above for why a real bridge asset with real
       // volume shouldn't disappear just because it's traded less often.
-      filtered = filtered.filter((r) => r.tradeCount >= MIN_TRADES_FOR_FILTER || rosenAssetTokenIds.has(r.tokenId))
+      // MANUALLY_EXCLUDED_TOKEN_IDS applies regardless of trade count or
+      // Rosen status — a high trade count doesn't guarantee legitimacy
+      // any more than a name does.
+      filtered = filtered.filter(
+        (r) =>
+          !MANUALLY_EXCLUDED_TOKEN_IDS.has(r.tokenId) &&
+          (r.tradeCount >= MIN_TRADES_FOR_FILTER || rosenAssetTokenIds.has(r.tokenId)),
+      )
     }
     if (categoryFilter) filtered = filtered.filter((r) => r.badge === categoryFilter)
     const sign = sortDir === 'asc' ? 1 : -1
@@ -543,7 +564,7 @@ export function Home() {
                                 setCategoryFilter((c) => (c === t.badge ? null : (t.badge ?? null)))
                               }}
                               title={`Show ${t.badge} tokens`}
-                              className={`font-mono text-[0.6rem] font-bold px-1.5 py-[1px] rounded-full uppercase tracking-wide flex-none border transition-all ${
+                              className={`inline-flex items-center justify-center h-[13px] px-1.5 font-mono text-[0.6rem] leading-none font-bold rounded-full uppercase tracking-wide flex-none border transition-all ${
                                 categoryFilter === t.badge
                                   ? 'text-ergo-orange bg-ergo-orange/15 border-ergo-orange/40'
                                   : 'text-ergo-muted bg-ergo-raised border-ergo-chrome/20 hover:text-ergo-orange hover:border-ergo-orange/40 hover:shadow-[0_0_6px_1px_rgba(255,87,34,0.45)]'

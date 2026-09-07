@@ -29,14 +29,22 @@ export function EcosystemSpotlight({ projects }: { projects: SpotlightProject[] 
   const project = projects[index]
 
   return (
-    <section className="relative rounded-lg overflow-hidden border border-ergo-chrome/20 mb-6">
+    // overflow-anchor: none — a real, reported bug: scrolled to where this
+    // banner sits partially above the viewport's top edge, each auto-
+    // rotate swap (the image<->gradient-div branch below mounts/unmounts
+    // a different element every slide, not just an src change) was enough
+    // DOM churn for the browser's scroll-anchoring heuristic to nudge the
+    // scroll position, felt as a small vertical "jump" the user didn't
+    // cause. This section's own height never actually changes (h-[218px]
+    // fixed below), so anchoring here was never doing anything useful to
+    // begin with — safe to opt out of entirely.
+    <section className="relative rounded-lg overflow-hidden border border-ergo-chrome/20 mb-6" style={{ overflowAnchor: 'none' }}>
       <div
         className="relative h-[218px] overflow-hidden cursor-pointer group"
         onClick={() => window.open(project.url, '_blank', 'noopener,noreferrer')}
       >
         {project.image ? (
           <img
-            key={project.image}
             src={project.image}
             alt={project.name}
             className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
