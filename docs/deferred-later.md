@@ -184,6 +184,100 @@ token pool like CRUX/USE needs it generalized to track both sides'
 real token deltas and convert through the base token's own historical
 ERG price. Not started, not scoped in detail.
 
+## 6. Portfolio value-over-time chart, for every wallet ever active on Ergo
+
+**Trigger:** none — this is "someday, if we decide it's worth the
+infrastructure," not gated on an external event. Revisit if the
+lighter, per-visitor version (see Status) ships first and the appetite
+for the much bigger version is still there afterward.
+
+**Status:** not started, deliberately not the scoped-down version.
+Discussed 2026-09-08. Ergo is UTXO-based — the node itself has no
+concept of "an address's balance history," only boxes; the only reason
+we can list a token's holders today is that we built that index
+ourselves, scoped to ~180 tracked tokens. Doing this for literally every
+address that has ever existed on Ergo (not just wallets that visit our
+own Portfolio page) is a different order of magnitude: a new per-
+address-per-day table (100K addresses × 365 days = 36M+ rows/year,
+growing forever) and a daily batch job that fetches every one of those
+addresses' full multi-token holdings and re-prices them. Sourced from
+the public Explorer API, that volume would almost certainly get rate-
+limited and would be inconsiderate load on a shared community
+resource. Sourced from the local node (our usual faster path), it's a
+genuinely heavy sustained daily workload competing with the node's own
+job of staying synced with the network — real impact, not
+hypothetical.
+
+**How to apply:** the sane, scoped default is snapshotting only wallets
+that actually get viewed on our own Portfolio/AddressView pages —
+workload scales with our own real traffic, not the entire chain's
+address space, and starts small. Build that first if this gets
+revisited, not the all-wallets version.
+
+## 7. Historical "wallets holding ≥ threshold ERG" chart (whale-count over time)
+
+**Trigger:** none — buildable now if wanted; the *forward-only* version
+below has no real blocker. Revisit the *full historical backfill* half
+specifically if there's ever a reason to justify that scope.
+
+**Status:** researched 2026-09-08, not started. Real technical link to
+item 6 above and to the still-blank "Holders" figure on the homepage's
+ERG summary row (see item 8 below) — all three need the same core
+computation: walk the chain's *entire* current UTXO set (every
+unspent box can hold ERG, unlike a single token's boxes) and group by
+owner address. This is a materially bigger job than our existing
+per-token holder counts, which only ever scan boxes holding that one
+token.
+
+Two genuinely different halves:
+- **Forward-only (tractable):** run that same walk periodically (e.g.
+  daily) via the local node, and store only the resulting *aggregate*
+  bucket counts (e.g. one row per day: `{date, gte_1000, gte_10000,
+  gte_100000}`) — a tiny table, nothing like item 6's per-address
+  rows. The chart starts as a single point and becomes a real trend
+  line over weeks, same shape as any other "we started tracking this
+  today" metric on this project.
+- **Full historical backfill (the hard half, matching charts already
+  seen elsewhere with years of history):** requires reconstructing
+  that same bucketed count at *every past point in time*, which means
+  replaying the complete ERG balance history of every address across
+  the whole chain from genesis — a real "build our own balance ledger"
+  project. Meaningfully smaller than item 6 (ERG only, aggregate
+  counts only, no per-token multi-asset portfolios) but still a
+  substantial, not-quick undertaking.
+
+**How to apply:** if this gets picked up, do the forward-only daily
+snapshot first — it's the same computation the ERG Holders count
+(item 8) needs anyway, so building one gets most of the other for
+free. Treat the full historical backfill as a separate, later decision,
+not a blocking prerequisite.
+
+## 8. Populate ERG's own "Holders" figure on the homepage
+
+**Trigger:** none — tractable now, with a small accepted margin of
+error (user explicitly said this is fine).
+
+**Status:** researched 2026-09-08, not started. Currently hardcoded to
+"—" in Home.tsx's ERG summary row. The reason it's harder than every
+other token's Holders count: those only need to scan boxes holding
+that *specific* token (a bounded subset); ERG is the native currency,
+so literally every unspent box on the chain qualifies — this is the
+exact same "walk the whole current UTXO set, group by P2PK address"
+computation items 6 and 7 both need. Not attempted yet mainly because
+nothing had previously needed that whole-chain scan; the per-token
+holder-count code (tokenStats.ts) has no equivalent for "every box,
+regardless of what it holds."
+
+**How to apply:** implement the whole-UTXO-set-by-address walk via the
+local node (same node-first/Explorer-fallback pattern already used
+everywhere else), reusing the project's already-established P2PK-only
+counting rule (decodeErgoAddressType) so contract-held ERG doesn't
+inflate the count the same way it was excluded from token holder
+counts and circulating supply. Small, acceptable margin of error is
+fine per the user — don't block on perfect precision. Doing this also
+directly unlocks item 7's forward-only snapshot, since it's the same
+underlying scan.
+
 ---
 
 *(New entries go above this line. Same shape: Trigger, Status,
