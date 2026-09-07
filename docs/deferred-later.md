@@ -137,6 +137,53 @@ whole idea on its own.
    possible, small contract. This is what the gambling projects that
    actually exist on Ergo do.
 
+## 5. Tracking USE (DexyUSD) via CRUX triangulation — price discrepancy unresolved
+
+**Trigger:** whenever someone (the user, or a future session) wants to
+actually resolve the discrepancy below — no external dependency, just
+needs more on-chain digging than one turn had room for.
+
+**Status:** investigated, not shipped, `spectrum.ts` left unchanged.
+USE (DexyUSD, Alex Chepurnoy's stablecoin — see CLB USE's own
+description for the connection, and docs.ergoplatform.com/eco/dexy)
+has no active ERG-quoted Spectrum pool, so it's invisible to
+`getAllErgMarkets()`'s direct-only logic. It does have a real market
+quoted in CRUX (a token we already track directly in ERG), so a one-
+hop triangulation (USE/CRUX × CRUX/ERG) is mathematically sound and
+was implemented — but the resulting price (~$0.53) didn't match
+CruxFinance's own live figure for the same token (~$1.01, from a
+screenshot the user provided). Checked USE's largest current on-chain
+holders directly (Explorer API) looking for the real CRUX/USE pool
+box — found none shaped like a genuine 2-asset AMM pool (NFT + LP
+token alongside the traded asset, the same shape this project's own
+swap-detection already relies on elsewhere). Left genuinely unresolved:
+either Spectrum's ticker API's `lastPrice` is stale for this thin,
+rarely-traded pair, or CruxFinance sources this specific chart from
+something we don't have visibility into (possibly an older, now-closed
+direct ERG pool, since the CRUX/USE pool's cumulative volume history
+doesn't reconcile with its own reported "last price" either).
+
+**How to apply / where to pick this up:** find the actual CRUX/USE
+pool box on-chain (search boxes holding BOTH tokenIds together, not
+just USE's top holders by ERG value — the real pool likely holds
+little-to-no ERG, so sorting by ERG value misses it) and read its live
+reserve ratio directly, bypassing the Spectrum ticker API entirely.
+That's the one piece that would actually settle which number (ours or
+CruxFinance's) is real. The triangulation *formula* in this write-up
+is verified correct against the existing direct-ERG-market convention
+— it's specifically this one thin pool's price data that doesn't
+reconcile, not the general approach. Don't re-derive the formula from
+scratch; the gap is data, not math.
+
+Separately, even once USE's live price is resolved: getting a real
+*historical chart* for it (not just a live price) needs a bigger,
+separate change — `prices/swapDetection.ts`'s on-chain trade detector
+(`sumTokenAt`, `priceErg = amountErg / amountToken`) is built assuming
+a pool's other side is always native ERG (`box.value`); a token-vs-
+token pool like CRUX/USE needs it generalized to track both sides'
+real token deltas and convert through the base token's own historical
+ERG price. Not started, not scoped in detail.
+
 ---
 
 *(New entries go above this line. Same shape: Trigger, Status,
