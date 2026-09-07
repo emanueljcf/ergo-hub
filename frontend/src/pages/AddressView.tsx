@@ -2,6 +2,8 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
 import { useAddressPortfolio } from '../hooks/useAddressPortfolio.ts'
 import { useAddressTransactions } from '../hooks/useAddressTransactions.ts'
+import { usePrices } from '../hooks/usePrices.ts'
+import { useCurrency } from '../hooks/useCurrency.tsx'
 import { PortfolioPanels } from '../components/PortfolioPanels.tsx'
 import { truncateAddress } from '../lib/wallet.ts'
 
@@ -24,6 +26,8 @@ export function AddressView() {
   const navigate = useNavigate()
   const { data, loading, error } = useAddressPortfolio(address ? [address] : undefined)
   const transactions = useAddressTransactions(address)
+  const { data: prices } = usePrices()
+  const { currency } = useCurrency()
 
   return (
     <div className="px-6 py-6">
@@ -63,7 +67,7 @@ export function AddressView() {
       {loading && !data ? (
         <p className="text-ergo-muted text-sm">Loading wallet…</p>
       ) : data ? (
-        <PortfolioPanels data={data} />
+        <PortfolioPanels data={data} prices={prices} currency={currency} fx={prices?.fxPerUsd ?? null} />
       ) : null}
 
       <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg mt-6">

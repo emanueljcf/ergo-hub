@@ -1,11 +1,15 @@
 import { useWallet } from '../hooks/useWallet.tsx'
 import { useAddressPortfolio } from '../hooks/useAddressPortfolio.ts'
+import { usePrices } from '../hooks/usePrices.ts'
+import { useCurrency } from '../hooks/useCurrency.tsx'
 import { truncateAddress } from '../lib/wallet.ts'
 import { PortfolioPanels } from '../components/PortfolioPanels.tsx'
 
 export function Portfolio() {
   const wallet = useWallet()
   const { data, loading, error } = useAddressPortfolio(wallet.status === 'connected' ? wallet.addresses : undefined)
+  const { data: prices } = usePrices()
+  const { currency } = useCurrency()
 
   if (wallet.status !== 'connected' || !wallet.address) {
     return (
@@ -59,7 +63,7 @@ export function Portfolio() {
       {loading && !data ? (
         <p className="text-ergo-muted text-sm">Loading portfolio…</p>
       ) : data ? (
-        <PortfolioPanels data={data} />
+        <PortfolioPanels data={data} prices={prices} currency={currency} fx={prices?.fxPerUsd ?? null} />
       ) : null}
     </div>
   )
