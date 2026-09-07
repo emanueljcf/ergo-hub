@@ -14,7 +14,11 @@ const CurrencyContext = createContext<CurrencyContextValue | null>(null)
 
 function readStored(): DisplayCurrency {
   const stored = localStorage.getItem(STORAGE_KEY)
-  return stored === 'EUR' || stored === 'BTC' || stored === 'ERG' ? stored : 'USD'
+  // Default to ERG for a first-time visitor — everything on this site is
+  // fundamentally an Ergo-ecosystem number, USD/EUR/BTC are the opt-in,
+  // not the other way round. Only actually used before anything's ever
+  // been saved; a returning visitor's explicit past choice always wins.
+  return stored === 'USD' || stored === 'EUR' || stored === 'BTC' || stored === 'ERG' ? stored : 'ERG'
 }
 
 export function CurrencyProvider({ children }: PropsWithChildren) {

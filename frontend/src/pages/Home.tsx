@@ -408,9 +408,13 @@ export function Home() {
           </div>
           <div className="flex flex-col items-center gap-0.5" style={{ width: COL.marketCap }}>
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">Market Cap</span>
+            {/* Same reasoning as the Price cell above: "ERG's market cap
+            priced in ERG" just restates circulating supply, not a useful
+            figure — falls back to USD specifically for this one stat when
+            that's the globally-selected currency. */}
             <span className="font-mono font-semibold">
               {prices?.ergMarketData != null
-                ? formatCompactFiat(prices.ergMarketData.marketCapUsd, currency, fx)
+                ? formatCompactFiat(prices.ergMarketData.marketCapUsd, currency === 'ERG' ? 'USD' : currency, fx)
                 : '—'}
             </span>
           </div>
