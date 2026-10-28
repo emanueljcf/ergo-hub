@@ -108,7 +108,7 @@ const COL = {
 // scroll: 5 x 7.2% covers the same total space 4 x 9% used to.
 const ERG_PERIOD_WIDTH = '7.2%'
 
-function FavoriteStar({ tokenId, tokenName }: { tokenId: string; tokenName: string }) {
+function FavoriteStar({ tokenId }: { tokenId: string }) {
   const wallet = useWallet()
   const { isFavorite, toggleFavorite } = useFavorites()
   const active = isFavorite(tokenId)
@@ -119,7 +119,7 @@ function FavoriteStar({ tokenId, tokenName }: { tokenId: string; tokenName: stri
       onClick={(e) => {
         e.stopPropagation()
         if (wallet.status === 'connected') {
-          toggleFavorite(tokenId, tokenName)
+          toggleFavorite(tokenId)
         } else {
           wallet.connect()
         }
@@ -586,7 +586,7 @@ export function Home() {
                   onClick={() => navigate(`/tokens/${encodeURIComponent(t.tokenId)}`)}
                 >
                   <td className="py-2.5 border-b border-ergo-border">
-                    <FavoriteStar tokenId={t.tokenId} tokenName={t.name} />
+                    <FavoriteStar tokenId={t.tokenId} />
                   </td>
                   <td className="text-ergo-muted font-mono px-2 py-2.5 border-b border-ergo-border">{i + 1}</td>
                   <td className="pl-2.5 pr-4 py-2.5 border-b border-ergo-border">

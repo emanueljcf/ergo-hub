@@ -1,6 +1,6 @@
 import type { TokenBoxHistoryItem, ExplorerTx, ExplorerTxBox } from './explorerClient.js'
 
-const BASE_URL = process.env.ERGO_NODE_URL ?? 'http://localhost:9053'
+export const NODE_URL = process.env.ERGO_NODE_URL ?? 'http://localhost:9053'
 const REQUEST_TIMEOUT_MS = 10_000 // our own machine — should never need anywhere near this
 
 // Reads directly from our own Ergo node's /blockchain/* routes, enabled by
@@ -28,7 +28,7 @@ export class NodeClient {
   private async getDecimals(tokenId: string): Promise<number> {
     const cached = this.decimalsCache.get(tokenId)
     if (cached != null) return cached
-    const res = await fetchWithTimeout(`${BASE_URL}/blockchain/token/byId/${tokenId}`)
+    const res = await fetchWithTimeout(`${NODE_URL}/blockchain/token/byId/${tokenId}`)
     if (!res.ok) throw new Error(`Ergo node ${res.status}`)
     const info = (await res.json()) as { decimals: number }
     this.decimalsCache.set(tokenId, info.decimals)
@@ -58,7 +58,7 @@ export class NodeClient {
 
     const fetchPage = async (offset: number) => {
       const res = await fetchWithTimeout(
-        `${BASE_URL}/blockchain/box/unspent/byTokenId/${tokenId}?offset=${offset}&limit=${limit}`,
+        `${NODE_URL}/blockchain/box/unspent/byTokenId/${tokenId}?offset=${offset}&limit=${limit}`,
       )
       if (!res.ok) throw new Error(`Ergo node ${res.status}`)
       return (await res.json()) as { boxId: string; address: string; assets: { tokenId: string; amount: number }[] }[]
@@ -107,7 +107,7 @@ export class NodeClient {
   ): Promise<{ items: TokenBoxHistoryItem[]; total: number }> {
     limit = Math.min(limit, 100)
     const decimals = await this.getDecimals(tokenId)
-    const res = await fetchWithTimeout(`${BASE_URL}/blockchain/box/byTokenId/${tokenId}?offset=${offset}&limit=${limit}`)
+    const res = await fetchWithTimeout(`${NODE_URL}/blockchain/box/byTokenId/${tokenId}?offset=${offset}&limit=${limit}`)
     if (!res.ok) throw new Error(`Ergo node ${res.status}`)
     const page = (await res.json()) as {
       items: {
@@ -156,7 +156,7 @@ export class NodeClient {
   // contract as ExplorerClient.getTransaction, used by swaps.ts to inspect
   // a candidate transaction's box deltas for real swap detection.
   async getTransaction(txId: string): Promise<ExplorerTx> {
-    const res = await fetchWithTimeout(`${BASE_URL}/blockchain/transaction/byId/${txId}`)
+    const res = await fetchWithTimeout(`${NODE_URL}/blockchain/transaction/byId/${txId}`)
     if (!res.ok) throw new Error(`Ergo node ${res.status}`)
     const tx = (await res.json()) as { id: string; timestamp: number; inputs: ExplorerTxBox[]; outputs: ExplorerTxBox[] }
     return { id: tx.id, timestamp: tx.timestamp, inputs: tx.inputs, outputs: tx.outputs }

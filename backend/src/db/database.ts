@@ -17,16 +17,6 @@ if (dbPath !== ':memory:') mkdirSync(dataDir, { recursive: true })
 export const db = new Database(dbPath)
 db.pragma('journal_mode = WAL')
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS favorites (
-    address TEXT NOT NULL,
-    token_id TEXT NOT NULL,
-    token_name TEXT,
-    created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-    PRIMARY KEY (address, token_id)
-  )
-`)
-
 // Append-only ledger of real, on-chain-detected swaps (see swaps.ts) — the
 // foundation for real period % change and real OHLC candles, instead of
 // the fabricated numbers this replaced. Never updated, only inserted

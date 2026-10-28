@@ -397,7 +397,7 @@ export function TokenDetail() {
         <div className="flex items-center gap-3">
           <button
             onClick={() => {
-              if (wallet.status === 'connected') toggleFavorite(favoriteKey, data.name)
+              if (wallet.status === 'connected') toggleFavorite(favoriteKey)
               else wallet.connect()
             }}
             className="flex items-center gap-1.5 text-sm font-semibold px-3 py-2 rounded-md border border-ergo-chrome/20 hover:border-ergo-orange/40 transition-colors"

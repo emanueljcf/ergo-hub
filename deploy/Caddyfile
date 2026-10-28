@@ -31,7 +31,7 @@ ergohub.example.com {
 	# browser's point of view, so no CORS configuration is needed either
 	# here or in the backend.
 	handle /api/* {
-		reverse_proxy localhost:3002
+		reverse_proxy 127.0.0.1:3002
 	}
 
 	# Everything else is the built frontend's static files. try_files

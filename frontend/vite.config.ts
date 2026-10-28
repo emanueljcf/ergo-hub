@@ -2,7 +2,12 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
 import wasm from 'vite-plugin-wasm'
-import topLevelAwait from 'vite-plugin-top-level-await'
+
+// wasm-bindgen's init awaits at the top level. ES2022 supports that
+// natively (Chrome/Edge 89+, Firefox 89+, Safari 15+ — every browser
+// Nautilus runs in), so no transform plugin is needed; the one previously
+// used here (vite-plugin-top-level-await) crashed every production build.
+const TARGET = 'es2022'
 
 export default defineConfig({
   plugins: [
@@ -21,17 +26,18 @@ export default defineConfig({
     // ergo-lib-wasm-browser (the WASM engine behind the same SDK) ships
     // its .wasm import using the "ESM integration for Wasm" proposal,
     // which Vite doesn't support out of the box (confirmed live: Vite's
-    // own error page named vite-plugin-wasm as the fix) — needs its own
-    // pair of plugins, and topLevelAwait since wasm-bindgen's init code
-    // awaits the module at the top level.
+    // own error page named vite-plugin-wasm as the fix).
     wasm(),
-    topLevelAwait(),
   ],
+  build: { target: TARGET },
+  optimizeDeps: { esbuildOptions: { target: TARGET } },
   server: {
     port: 5180,
     strictPort: true,
     proxy: {
-      '/api': 'http://localhost:3002',
+      // 127.0.0.1, not "localhost": the backend binds IPv4 loopback only, and
+      // Node may resolve "localhost" to ::1 first.
+      '/api': 'http://127.0.0.1:3002',
     },
   },
 })

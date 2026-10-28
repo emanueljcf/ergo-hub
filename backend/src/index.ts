@@ -1,8 +1,6 @@
 import Fastify from 'fastify'
-import cors from '@fastify/cors'
 import { tokenRoutes } from './routes/tokens.js'
 import { portfolioRoutes } from './routes/portfolio.js'
-import { favoritesRoutes } from './routes/favorites.js'
 import { pricesRoutes } from './routes/prices.js'
 import { labelsRoutes } from './routes/labels.js'
 import { ergHistoryRoutes } from './routes/ergHistory.js'
@@ -10,22 +8,46 @@ import { chainMetricsRoutes } from './routes/chainMetrics.js'
 import { ergHoldersSyncLoop } from './prices/ergHolders.js'
 import { startZmqFeed } from './prices/zmqFeed.js'
 
-// Default find-my-way maxParamLength is 100 — too short for a comma-joined
-// list of Ergo addresses (~51 chars each) in the portfolio route.
-const app = Fastify({ logger: true, maxParamLength: 4000 })
+// Wallet addresses in a URL are personal data — keep them (and visitor IPs)
+// out of request logs, on any route. Matches base58 runs containing an
+// uppercase letter, which every Ergo address has and a (lowercase-hex)
+// tokenId never does, so tokenIds stay readable for debugging.
+const ADDRESS_IN_URL = /[1-9A-HJ-NP-Za-km-z]*[A-HJ-NP-Z][1-9A-HJ-NP-Za-km-z]*/g
+function redactUrl(url: string): string {
+  return url.replace(ADDRESS_IN_URL, (m) => (m.length >= 40 ? ':address' : m))
+}
 
-await app.register(cors)
+const app = Fastify({
+  logger: {
+    serializers: {
+      req: (req) => ({ method: req.method, url: redactUrl(req.url) }),
+    },
+  },
+  // Default is 100 — too short for a P2S contract address (hundreds of
+  // chars) or a comma-joined wallet: routes/portfolio.ts allows up to 100
+  // P2PK addresses (~52 chars each, ~5.2K).
+  maxParamLength: 8192,
+})
+
+// Fastify's default 404 logs "Route GET:<full url> not found", bypassing
+// the req serializer above.
+app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: 'not found' }))
+
+// No CORS: the frontend is always same-origin (Vite's dev proxy, Caddy's
+// /api reverse proxy in production), so no cross-origin caller needs access.
 await app.register(tokenRoutes, { prefix: '/api/tokens' })
 await app.register(portfolioRoutes, { prefix: '/api/portfolio' })
-await app.register(favoritesRoutes, { prefix: '/api/favorites' })
 await app.register(pricesRoutes, { prefix: '/api/prices' })
 await app.register(labelsRoutes, { prefix: '/api/labels' })
 await app.register(ergHistoryRoutes, { prefix: '/api/erg-history' })
 await app.register(chainMetricsRoutes, { prefix: '/api/chain-metrics' })
 
 const port = Number(process.env.PORT ?? 3002)
+// Loopback by default: both the dev proxy and Caddy reach it locally, so
+// there's no reason to expose it to the whole LAN.
+const host = process.env.HOST ?? '127.0.0.1'
 
-app.listen({ port, host: '0.0.0.0' }).catch((err) => {
+app.listen({ port, host }).catch((err) => {
   app.log.error(err)
   process.exit(1)
 })

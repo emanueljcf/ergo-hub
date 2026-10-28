@@ -12,8 +12,13 @@ import { ChainMetrics } from './pages/ChainMetrics.tsx'
 // file's comment): pulls in the same heavy WASM-backed dependency, and
 // this project's routes aren't code-split, so an eager import here would
 // put it back in the app's single initial bundle regardless of the fix
-// already made inside TokenDetail.tsx.
-const SwapTest = lazy(() => import('./pages/SwapTest.tsx').then((m) => ({ default: m.SwapTest })))
+// already made inside TokenDetail.tsx. Dev-only: it prints full error
+// stacks and raw unsigned transactions, which has no place in a production
+// build — import.meta.env.DEV is statically false there, so the chunk isn't
+// even emitted.
+const SwapTest = import.meta.env.DEV
+  ? lazy(() => import('./pages/SwapTest.tsx').then((m) => ({ default: m.SwapTest })))
+  : null
 
 export default function App() {
   return (
@@ -36,16 +41,18 @@ export default function App() {
         any nav or button, so it can be iterated on without needing it to
         look finished, and so a failure here (however it's wrapped) is
         never one click away from a real visitor. */}
-        <Route
-          path="/swap-test"
-          element={
-            <ErrorBoundary fallback={<div className="p-6 text-ergo-down text-sm">Swap test page crashed — check the console.</div>}>
-              <Suspense fallback={<div className="p-6 text-ergo-muted text-sm">Loading…</div>}>
-                <SwapTest />
-              </Suspense>
-            </ErrorBoundary>
-          }
-        />
+        {SwapTest && (
+          <Route
+            path="/swap-test"
+            element={
+              <ErrorBoundary fallback={<div className="p-6 text-ergo-down text-sm">Swap test page crashed — check the console.</div>}>
+                <Suspense fallback={<div className="p-6 text-ergo-muted text-sm">Loading…</div>}>
+                  <SwapTest />
+                </Suspense>
+              </ErrorBoundary>
+            }
+          />
+        )}
       </Routes>
     </Layout>
   )

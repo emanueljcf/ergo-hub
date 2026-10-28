@@ -3,52 +3,55 @@ import { useWallet } from './useWallet.tsx'
 
 interface FavoritesContextValue {
   isFavorite: (tokenId: string) => boolean
-  toggleFavorite: (tokenId: string, tokenName?: string) => void
+  toggleFavorite: (tokenId: string) => void
 }
 
 const FavoritesContext = createContext<FavoritesContextValue | null>(null)
 
+// Kept in the browser, per wallet address: a server-side list would mean
+// storing wallet-linked preferences for anyone to read, and accepting
+// unauthenticated writes for any address.
+const storageKey = (address: string) => `ergo-hub:favorites:${address}`
+
+function loadFavorites(address: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(storageKey(address))
+    const parsed: unknown = raw ? JSON.parse(raw) : []
+    return new Set(Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [])
+  } catch {
+    return new Set()
+  }
+}
+
+function saveFavorites(address: string, favorites: Set<string>): void {
+  try {
+    localStorage.setItem(storageKey(address), JSON.stringify([...favorites]))
+  } catch {
+    // storage unavailable (private mode, quota) — favorites just won't persist
+  }
+}
+
 export function FavoritesProvider({ children }: PropsWithChildren) {
   const wallet = useWallet()
+  const address = wallet.status === 'connected' ? wallet.address : undefined
   const [favorites, setFavorites] = useState<Set<string>>(new Set())
 
   useEffect(() => {
-    if (wallet.status !== 'connected' || !wallet.address) {
-      setFavorites(new Set())
-      return
-    }
-    fetch(`/api/favorites/${wallet.address}`)
-      .then((res) => res.json())
-      .then((data: { favorites: { tokenId: string }[] }) => {
-        setFavorites(new Set(data.favorites.map((f) => f.tokenId)))
-      })
-      .catch(() => {})
-  }, [wallet.status, wallet.address])
+    setFavorites(address ? loadFavorites(address) : new Set())
+  }, [address])
 
   const toggleFavorite = useCallback(
-    (tokenId: string, tokenName?: string) => {
-      const address = wallet.address
-      if (wallet.status !== 'connected' || !address) return
-
-      const alreadyFavorite = favorites.has(tokenId)
+    (tokenId: string) => {
+      if (!address) return
       setFavorites((prev) => {
         const next = new Set(prev)
-        if (alreadyFavorite) next.delete(tokenId)
+        if (next.has(tokenId)) next.delete(tokenId)
         else next.add(tokenId)
+        saveFavorites(address, next)
         return next
       })
-
-      if (alreadyFavorite) {
-        fetch(`/api/favorites/${address}/${tokenId}`, { method: 'DELETE' }).catch(() => {})
-      } else {
-        fetch(`/api/favorites/${address}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ tokenId, tokenName }),
-        }).catch(() => {})
-      }
     },
-    [wallet.status, wallet.address, favorites],
+    [address],
   )
 
   const isFavorite = useCallback((tokenId: string) => favorites.has(tokenId), [favorites])

@@ -13,11 +13,27 @@ interface AggregatedToken {
   decimals: number
 }
 
+// Base58 alphabet only — also keeps the value from smuggling path segments
+// into the Explorer URLs it's interpolated into. Upper bound covers long
+// P2S contract addresses.
+const ADDRESS_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{30,3500}$/
+// Each address costs upstream Explorer requests, so an unbounded list is an
+// amplification vector against a shared public API. High enough for a
+// heavily-used wallet (the frontend sends every used address).
+const MAX_ADDRESSES = 100
+
+function parseAddresses(raw: string): string[] | null {
+  const list = [...new Set(raw.split(',').map((a) => a.trim()).filter(Boolean))]
+  if (list.length === 0 || list.length > MAX_ADDRESSES) return null
+  return list.every((a) => ADDRESS_PATTERN.test(a)) ? list : null
+}
+
 export async function portfolioRoutes(app: FastifyInstance) {
   // :addresses accepts one address or several, comma-separated, so a whole
   // wallet (primary + secondary addresses) can be aggregated in one call.
-  app.get<{ Params: { addresses: string } }>('/:addresses', async (req) => {
-    const addressList = [...new Set(req.params.addresses.split(',').map((a) => a.trim()).filter(Boolean))]
+  app.get<{ Params: { addresses: string } }>('/:addresses', async (req, reply) => {
+    const addressList = parseAddresses(req.params.addresses)
+    if (!addressList) return reply.code(400).send({ error: 'invalid address list' })
 
     const [balances, ergPriceUsd] = await Promise.all([
       Promise.all(addressList.map((addr) => explorer.getAddressBalance(addr))),
@@ -72,8 +88,9 @@ export async function portfolioRoutes(app: FastifyInstance) {
     }
   })
 
-  app.get<{ Params: { addresses: string } }>('/:addresses/transactions', async (req) => {
-    const addressList = [...new Set(req.params.addresses.split(',').map((a) => a.trim()).filter(Boolean))]
+  app.get<{ Params: { addresses: string } }>('/:addresses/transactions', async (req, reply) => {
+    const addressList = parseAddresses(req.params.addresses)
+    if (!addressList) return reply.code(400).send({ error: 'invalid address list' })
 
     const perAddress = await Promise.all(
       addressList.map((addr) => explorer.getAddressTransactions(addr, 15).catch(() => [] as AddressTxSummary[])),

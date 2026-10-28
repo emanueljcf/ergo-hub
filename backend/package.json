@@ -9,11 +9,9 @@
     "test": "ERGO_HUB_DB_PATH=:memory: node --import tsx --test 'src/**/*.test.ts'"
   },
   "dependencies": {
-    "@fastify/cors": "^9.0.1",
     "better-sqlite3": "^12.11.1",
     "blakejs": "^1.2.1",
-    "fastify": "^4.28.0",
-    "node-fetch": "^3.3.2",
+    "fastify": "^5.12.7",
     "zeromq": "^6.5.0"
   },
   "devDependencies": {

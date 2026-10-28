@@ -1,6 +1,8 @@
 import { memoizeWithTtl } from '../util/memoize.js'
+import { NODE_URL } from '../ergo/nodeClient.js'
 
-const BASE_URL = process.env.ERGO_NODE_URL ?? 'http://localhost:9053'
+// A hung node would otherwise stall the /api/prices refresh loop indefinitely.
+const REQUEST_TIMEOUT_MS = 10_000
 const TTL_MS = 30_000
 const TARGET_BLOCK_TIME_SECONDS = 120 // Ergo protocol parameter
 
@@ -18,7 +20,7 @@ export interface NodeStats {
 // at that moment (~11% at the time of checking), which is expected
 // variance between two legitimate methodologies, not an error.
 async function fetchNodeStats(): Promise<NodeStats> {
-  const res = await fetch(`${BASE_URL}/info`)
+  const res = await fetch(`${NODE_URL}/info`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
   if (!res.ok) throw new Error(`Ergo node ${res.status}`)
   const data = (await res.json()) as { unconfirmedCount?: number; difficulty?: number }
   if (typeof data.unconfirmedCount !== 'number' || typeof data.difficulty !== 'number') {

@@ -25,8 +25,8 @@
 // this site that a contract's balance isn't a "holder."
 import { applyBlockBoxEvents, getBackfillProgress, setBackfillProgress, getCurrentHolderCounts, recordHolderSnapshot, type BoxEvent } from '../db/ergBalances.js'
 import { ergoTreeToAddress } from '../ergo/address.js'
+import { NODE_URL } from '../ergo/nodeClient.js'
 
-const NODE_URL = process.env.ERGO_NODE_URL ?? 'http://localhost:9053'
 const REQUEST_TIMEOUT_MS = 15_000
 // Measured directly against this exact node before picking a number:
 // 24 concurrent requests made it start timing out outright; 12 held up
