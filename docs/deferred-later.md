@@ -139,6 +139,15 @@ whole idea on its own.
 
 ## 5. Tracking USE (DexyUSD) via CRUX triangulation — price discrepancy unresolved
 
+> **Resolved 2026-10-28 — no real market exists.** CruxFinance's own backend
+> API (`api.cruxfinance.io/spectrum/token_list`) shows USE's pool at 0.004 ERG
+> liquidity and zero trades ever; the old ~$1.01 was from a different point
+> in time. USE is now hidden site-wide (`MANUALLY_HIDDEN_TOKEN_IDS` in
+> routes/prices.ts, excluded in tokenSelection.ts) — no data deleted. Unhide
+> if a real pool appears. Separately: `kushti/dexy-stable` issue #16 (opened
+> 2026-10-07, still open) is a disclosed, not-yet-exploitable storage-rent
+> vulnerability in the Dexy contracts — no hack found anywhere.
+
 **Trigger:** whenever someone (the user, or a future session) wants to
 actually resolve the discrepancy below — no external dependency, just
 needs more on-chain digging than one turn had room for.
@@ -216,6 +225,10 @@ revisited, not the all-wallets version.
 
 ## 7. Historical "wallets holding ≥ threshold ERG" chart (whale-count over time)
 
+> **Done** — shipped as Chain Metrics (2026-09-08, commit `f90bdc0`): the
+> genesis replay records ≥100/≥1K/≥10K/≥100K tiers per completed day, full
+> history included. Left below for background only.
+
 **Trigger:** none — buildable now if wanted; the *forward-only* version
 below has no real blocker. Revisit the *full historical backfill* half
 specifically if there's ever a reason to justify that scope.
@@ -254,6 +267,9 @@ not a blocking prerequisite.
 
 ## 8. Populate ERG's own "Holders" figure on the homepage
 
+> **Done** (2026-10-28, commit `d3e8818`) — wired to Chain Metrics, gated on
+> the replay reaching the chain tip, with a staleness warning.
+
 **Trigger:** none — tractable now, with a small accepted margin of
 error (user explicitly said this is fine).
 
@@ -277,6 +293,44 @@ counts and circulating supply. Small, acceptable margin of error is
 fine per the user — don't block on perfect precision. Doing this also
 directly unlocks item 7's forward-only snapshot, since it's the same
 underlying scan.
+
+---
+
+## 9. Rate limiting on the public API
+
+**Trigger:** going live (same as #1).
+
+**Status:** not started. Nothing limits request rate today — fine on
+loopback, not on the internet. `/api/portfolio` is the one that matters
+most: each call fans out to the public Explorer (capped at 100 addresses
+per call, but not per client). Options: `@fastify/rate-limit` in the
+backend, or Caddy's rate-limit module at the edge.
+
+## 10. Known dependency advisories left in place deliberately
+
+**Trigger:** before the swap feature sees real public use, or the next
+time the swap SDK is touched anyway.
+
+**Status:** reviewed 2026-10-28, not fixed.
+- `axios@0.21.4` (high) — pulled in by the exactly-pinned
+  `@ergolabs/ergo-dex-sdk`/`ergo-sdk`. In a browser its SSRF/credential
+  advisories don't apply in practice (fixed URLs, no credentials), and
+  forcing a newer axios under real-money code without a real swap test is
+  the bigger risk. Revisit with an `overrides` entry + a real small swap.
+- Vite 5 / esbuild (moderate, dev server only — Vite binds loopback).
+  Needs a Vite major upgrade; check `vite-plugin-wasm` and
+  `vite-plugin-node-polyfills` compatibility first, then rebuild and run
+  `/swap-test`.
+
+## 11. Database backups
+
+**Trigger:** none — should happen soon, the only blocker is choosing where.
+
+**Status:** not started. `backend/data/ergo-hub.db` (~700MB) has no backup
+at all, and rebuilding it means multi-day genesis replays (trades, ERG
+holders). better-sqlite3's `db.backup()` gives a consistent online copy
+while the backend runs; needs a destination off this disk (the 50-day
+outage in Sept/Oct 2026 shows this machine isn't a safe single copy).
 
 ---
 

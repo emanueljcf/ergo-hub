@@ -18,17 +18,24 @@ ergo-hub/
 │   │   ├── fallbackClient.ts  # Shared node-first/Explorer-fallback wrapper used by prices/*
 │   │   ├── address.ts         # Ergo P2PK/P2S address derivation + decoding (no ErgoTree parsing needed)
 │   │   └── labels.ts          # Known-contract address labels (cruxfinance/ergo-address-labels)
-│   ├── db/                    # better-sqlite3 — trades, token_boxes (local balance index), tracked_tokens, favorites
+│   ├── db/                    # better-sqlite3 — trades, token_boxes (local balance index), tracked_tokens, erg_balances
 │   ├── prices/                # Real swap detection, token selection/sync, CoinGecko + Spectrum clients, ZMQ feed
 │   │   └── swapDetection.ts   # Pure AMM swap-parsing logic — no side effects, safe to unit test directly
-│   ├── routes/                # tokens.ts, prices.ts, portfolio.ts, favorites.ts
+│   ├── routes/                # tokens, prices, portfolio, labels, ergHistory, chainMetrics
 │   └── util/memoize.ts        # Shared "cache an async fetch behind a TTL" helper
 ├── frontend/src/
-│   ├── App.tsx                 # Routes: / (Ecosystem), /tokens/:id, /portfolio, /address/:address (hidden)
+│   ├── App.tsx                 # Routes: / (Ecosystem), /tokens/:id, /portfolio, /chain-metrics, /address/:address (hidden), /swap-test (dev builds only)
 │   ├── components/, hooks/, lib/, pages/
-├── .env                        # ERGO_EXPLORER_URL, ERGO_NODE_URL, COINGECKO_API_KEY, PORT (gitignored)
+├── .env                        # see .env.example (gitignored)
 └── package.json
 ```
+
+Security/privacy baseline (audit, 2026-10-28):
+- Backend binds `127.0.0.1` (`HOST`), no CORS — the frontend is always same-origin (Vite proxy in dev, Caddy in prod).
+- No server-side per-wallet data: favorites live in the browser's localStorage. Don't reintroduce a write endpoint keyed by address without wallet-signature auth.
+- Request logs redact Ergo addresses and omit visitor IPs (`index.ts`'s req serializer + custom 404 handler).
+- Validate every route param at the boundary (see `TOKEN_ID_PATTERN` in routes/tokens.ts, `parseAddresses` in routes/portfolio.ts).
+- `npm run build` must pass — it was silently broken until this audit, because only the dev server was ever run.
 
 Every tracked token gets identical, full treatment — real swap detection, local balance index, on-chain metadata — no "curated" or "top N" subset. `prices/tokenSelection.ts` tracks every Ergo token with a real, currently-active ERG-quoted market on Spectrum, re-synced every 30 minutes.
 
@@ -71,7 +78,7 @@ scope — don't import the side-effecting module directly from a test.
 - **Explorer API** (`api.ergoplatform.com`) — addresses, token balances, box history, DEX. Public, no API key. Fallback source when the local node is unreachable.
 - **Local node** (`~/ergo-node/`, via `ERGO_NODE_URL`) — same box-index data as Explorer, but local and fast (`extraIndex` routes). Preferred source — see the isolation note above.
 - **Spectrum Finance API** (`api.spectrum.fi`) — token prices/markets in ERG. `baseVolume` is cumulative, not a real 24h figure (confirmed by testing) — real 24h volume/period-change/candles come from our own trade ledger instead (`prices/history.ts`), built by detecting real AMM swaps on-chain (`prices/swapDetection.ts`).
-- **CoinGecko API** — ERG/USD/EUR/BTC rates and ERG market data. Free tier, no key. Wired in (`prices/coingecko.ts`).
+- **CoinGecko API** — ERG/USD/EUR/BTC rates and ERG market data. Free tier, no key (none is read by the code). Wired in (`prices/coingecko.ts`).
 - **Wallet connect** — EIP-12 (dApp Connector), compatible with Nautilus Wallet. Entirely client-side via `window.ergoConnector` / `window.ergo`; the backend never sees private keys or signs anything. See `frontend/src/hooks/useWallet.tsx`.
 
 ## Design system
