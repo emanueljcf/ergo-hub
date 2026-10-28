@@ -28,9 +28,12 @@ export function isIndexCaughtUp(h: { indexedHeight: number; fullHeight: number }
 }
 
 let indexHealth: { ok: boolean; checkedAt: number } | null = null
+// Shared by every concurrent caller: hundreds of node reads can be in
+// flight at once, and without this each one ran its own check the moment
+// the cached result expired.
+let healthCheck: Promise<boolean> | null = null
 
-async function nodeIndexHealthy(): Promise<boolean> {
-  if (indexHealth && Date.now() - indexHealth.checkedAt < INDEX_HEALTH_TTL_MS) return indexHealth.ok
+async function checkIndexHealth(): Promise<boolean> {
   let ok = false
   try {
     const res = await fetch(`${NODE_URL}/blockchain/indexedHeight`, { signal: AbortSignal.timeout(5_000) })
@@ -45,10 +48,40 @@ async function nodeIndexHealthy(): Promise<boolean> {
   return ok
 }
 
+function nodeIndexHealthy(): Promise<boolean> {
+  if (indexHealth && Date.now() - indexHealth.checkedAt < INDEX_HEALTH_TTL_MS) return Promise.resolve(indexHealth.ok)
+  healthCheck ??= checkIndexHealth().finally(() => (healthCheck = null))
+  return healthCheck
+}
+
+// Global cap on concurrent node reads. Each caller bounds itself locally
+// (swaps.ts fetches 20 txs at a time per token, zmqFeed refreshes 10 tokens
+// at a time, the /api/prices loop can start every token's recompute at
+// once), but nothing bounded the sum: measured 2026-10-28 at >1,000 open
+// connections to the node, its accept queue overflowing and /info taking up
+// to 30s — which made the node dashboard report the node as offline. The
+// node serves a few ms per request when it isn't flooded, so a small cap
+// costs little throughput.
+const MAX_NODE_IN_FLIGHT = 16
+let nodeInFlight = 0
+const nodeQueue: (() => void)[] = []
+
+async function withNodeSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (nodeInFlight < MAX_NODE_IN_FLIGHT) nodeInFlight++
+  else await new Promise<void>((resolve) => nodeQueue.push(resolve)) // slot handed over by a finishing call
+  try {
+    return await fn()
+  } finally {
+    const next = nodeQueue.shift()
+    if (next) next()
+    else nodeInFlight--
+  }
+}
+
 async function nodeFirst<T>(fromNode: () => Promise<T>, fromExplorer: () => Promise<T>): Promise<T> {
   if (await nodeIndexHealthy()) {
     try {
-      return await fromNode()
+      return await withNodeSlot(fromNode)
     } catch {
       // fall through
     }

@@ -71,6 +71,8 @@ export async function startZmqFeed(): Promise<void> {
       if (height == null) continue // index not advancing (e.g. reindexing) — polling still covers it
       lastHeight = height
       const tokenIds = Object.values(getTrackedTokenIds())
+      // One line per block: this feed was silently dead for months once.
+      console.log(`[zmq] block ${height} indexed — refreshing ${tokenIds.length} tokens`)
       // refreshSwaps alone is enough — its own completion chain (see
       // swaps.ts's startComputing) already calls syncTokenBoxes for every
       // tracked token once the swap computation finishes. Calling it here

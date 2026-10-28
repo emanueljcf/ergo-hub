@@ -87,6 +87,10 @@ export async function resyncTokenBoxes(tokenId: string): Promise<void> {
   const fresh = await fallbackErgoClient.getUnspentHoldersByTokenId(tokenId)
   const freshIds = new Set(fresh.map((b) => b.boxId))
   const localUnspentIds = getUnspentBoxIds(tokenId)
+  // An empty answer for a token we hold unspent boxes for is far more likely
+  // a bad upstream response than every holder spending at once — applying it
+  // would mark the whole token spent.
+  if (fresh.length === 0 && localUnspentIds.size > 0) return
 
   // Anything we currently believe is unspent but isn't in the fresh
   // ground-truth list has actually been spent — exactly the drift the
@@ -112,11 +116,19 @@ export async function resyncTokenBoxes(tokenId: string): Promise<void> {
 // catch slow drift, not to replace the incremental sync's near-real-time
 // behavior.
 const RESYNC_INTERVAL_MS = 6 * 60 * 60 * 1000
+// The first pass used to wait the full 6h, so any restart reset the clock —
+// with frequent restarts (and a 50-day outage) it effectively never ran.
+// Found 2026-10-28: the local index had drifted up to ~9x the real unspent
+// box count on some tokens (hodlERG3: 1,253 vs 134, confirmed against both
+// the node and the public Explorer), inflating holders/supply/market cap.
+const FIRST_RESYNC_DELAY_MS = 15 * 60 * 1000
 
 async function resyncAllTrackedTokensLoop(): Promise<void> {
   await ensureTrackedTokensSelected()
+  let delay = FIRST_RESYNC_DELAY_MS
   for (;;) {
-    await new Promise((resolve) => setTimeout(resolve, RESYNC_INTERVAL_MS))
+    await new Promise((resolve) => setTimeout(resolve, delay))
+    delay = RESYNC_INTERVAL_MS
     for (const tokenId of Object.values(getTrackedTokenIds())) {
       try {
         await resyncTokenBoxes(tokenId)

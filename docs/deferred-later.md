@@ -338,6 +338,28 @@ holders). better-sqlite3's `db.backup()` gives a consistent online copy
 while the backend runs; needs a destination off this disk (the 50-day
 outage in Sept/Oct 2026 shows this machine isn't a safe single copy).
 
+## 12. Trade backfill must not switch data source mid-walk
+
+**Trigger:** a newly-listed token starts its genesis backfill while the
+node's extraIndex is lagging (e.g. right after a node upgrade).
+
+**Status:** not started; not active today (all 191 tokens are at genesis,
+2026-10-28). `backfillTrades` persists progress as a box-history offset,
+and the node (newest-first) and Explorer (oldest-first) order history
+oppositely — if `fallbackErgoClient` serves one page from each, the saved
+offset means different things and ranges get skipped. Fix: make the
+backfill path pause (throw) while the index lags instead of falling back.
+
+## 13. Report the zmqpub `newHeight` bug upstream
+
+**Trigger:** none — whenever convenient.
+
+**Status:** worked around (ergo-hub uses `newBlock`). cruxfinance/
+ergo-node-zmqpub's ModifierResponse handler deserializes headers with an
+ergoref 5.0.x library and `catch { case _ => }` swallows the failure on
+v4 headers (mainnet since height 1,628,160, 2025-10-06), so `newHeight`
+never fires. Verified with an A/B of the original bridge-network config.
+
 ---
 
 *(New entries go above this line. Same shape: Trigger, Status,
