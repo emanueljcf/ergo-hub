@@ -12,7 +12,13 @@
 // means these ship as normal build assets (see lib/tokens.ts's
 // getTokenLogo, which globs this directory) instead of one fetch per
 // icon per page view.
-import { writeFile, mkdir } from 'node:fs/promises'
+//
+// Some upstream SVGs just wrap a multi-MB embedded raster. Those were
+// pre-rendered to 128px .webp (2026-10-28, headless Chromium) — a tokenId
+// that already has a .webp is skipped so a re-run doesn't bring the heavy
+// SVG back, and any newly-downloaded SVG over LARGE_SVG_BYTES is flagged
+// for the same treatment.
+import { writeFile, mkdir, access } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -23,6 +29,9 @@ const API_URL = 'https://api.github.com/repos/spectrum-finance/token-logos/conte
 // `token-ada*.svg` files not tied to one specific tokenId).
 const TOKEN_ID_FILE_RE = /^([0-9a-f]{64})\.svg$/i
 const ALL_ZERO_TOKEN_ID = '0'.repeat(64)
+const LARGE_SVG_BYTES = 30 * 1024
+
+const exists = (p) => access(p).then(() => true, () => false)
 
 async function main() {
   const res = await fetch(API_URL, { headers: { Accept: 'application/vnd.github+json' } })
@@ -35,13 +44,18 @@ async function main() {
   for (const entry of entries) {
     const match = TOKEN_ID_FILE_RE.exec(entry.name)
     if (!match || match[1] === ALL_ZERO_TOKEN_ID || !entry.download_url) continue
+    if (await exists(path.join(OUT_DIR, `${match[1]}.webp`))) continue
 
     const svgRes = await fetch(entry.download_url)
     if (!svgRes.ok) {
       console.warn(`skip ${entry.name}: ${svgRes.status}`)
       continue
     }
-    await writeFile(path.join(OUT_DIR, entry.name), await svgRes.text())
+    const svg = await svgRes.text()
+    await writeFile(path.join(OUT_DIR, entry.name), svg)
+    if (Buffer.byteLength(svg) > LARGE_SVG_BYTES) {
+      console.warn(`large: ${entry.name} (${Math.round(Buffer.byteLength(svg) / 1024)}KB) — rasterize to a 128px .webp`)
+    }
     downloaded++
   }
 

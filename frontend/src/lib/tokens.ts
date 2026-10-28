@@ -99,12 +99,14 @@ export function getTokenBadge(tokenId: string | undefined): string | undefined {
 // ones above — previously only those 5 (hand-downloaded one at a time)
 // ever got a real logo; everything else fell back to the plain initials
 // circle regardless of whether a real logo existed upstream.
-const logoModules = import.meta.glob('../assets/token-logos/*.svg', { eager: true, import: 'default' }) as Record<
-  string,
-  string
->
+// .webp entries are upstream SVGs that embedded multi-MB rasters (up to
+// 3MB for a 44px icon), pre-rendered to 128px — see the fetch script.
+const logoModules = import.meta.glob('../assets/token-logos/*.{svg,webp}', {
+  eager: true,
+  import: 'default',
+}) as Record<string, string>
 const logosByTokenId = new Map<string, string>(
-  Object.entries(logoModules).map(([path, url]) => [path.slice(path.lastIndexOf('/') + 1, -'.svg'.length), url]),
+  Object.entries(logoModules).map(([path, url]) => [path.slice(path.lastIndexOf('/') + 1, path.lastIndexOf('.')), url]),
 )
 
 export function getTokenLogo(tokenId: string | undefined): string | undefined {
