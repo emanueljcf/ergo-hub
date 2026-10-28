@@ -19,8 +19,23 @@ import { getTradeCounts } from '../db/trades.js'
 // ~2min average block time — so data still feels live.
 const PRICES_TTL_MS = 15_000
 
+// Hidden, not deleted: these tokenIds are excluded from every response
+// this route builds (list, tokens, TVL) — no underlying trade/balance
+// data is touched. Investigated 2026-10-28: USE's only "pool" Spectrum
+// (and CruxFinance, independently confirmed against their own backend
+// API) lists is a dust box — 0.004 ERG liquidity, zero trades ever since
+// it was created — not a real market. Nothing stops Spectrum's listing
+// from flickering this back into getAllErgMarkets() at any point, and
+// there's no minimum-liquidity gate before a market's priceErg/priceUsd
+// gets surfaced, so without this, a real relisting (or another dust
+// flicker) would start showing a meaningless price again. Revisit if a
+// token here ever gets a real pool with real liquidity.
+const MANUALLY_HIDDEN_TOKEN_IDS = new Set([
+  'a55b8735ed1a99e46c2c89f8994aacdf4b1109bdcf682f1e5b34479c6e392669', // USE (DexyUSD) — see comment above
+])
+
 async function buildPricesPayload(log: FastifyBaseLogger) {
-  const [rates, allMarkets, ergMarketData, nodeStats] = await Promise.all([
+  const [rates, allMarketsRaw, ergMarketData, nodeStats] = await Promise.all([
     getErgRates().catch(() => null as ErgRates | null),
     getAllErgMarkets().catch(() => [] as ErgMarket[]),
     getErgMarketData().catch(() => null as ErgMarketData | null),
@@ -31,6 +46,9 @@ async function buildPricesPayload(log: FastifyBaseLogger) {
     // than serving an empty set for however long that first fetch takes.
     ensureRosenAssetsLoaded().catch(() => undefined),
   ])
+  // Filtered once, here, so every downstream use (marketsByTokenId, list,
+  // TVL) is automatically clean — see MANUALLY_HIDDEN_TOKEN_IDS above.
+  const allMarkets = allMarketsRaw.filter((m) => !MANUALLY_HIDDEN_TOKEN_IDS.has(m.tokenId))
   // Synchronous now — a local SQL query, not a live public-API fetch (see
   // tokenStats.ts) — but still wrapped in try/catch: this used to be an
   // async call inside the Promise.all above with its own .catch(), and

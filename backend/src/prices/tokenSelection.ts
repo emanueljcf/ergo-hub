@@ -20,6 +20,18 @@ import { insertTrackedTokens, type TrackedToken } from '../db/trackedTokens.js'
 // chosen, that reason is gone. (The P2PK-only real-circulating-supply
 // fix that logic needed — see tokenStats.ts's decodeErgoAddressType
 // filter — still applies wherever market cap is actually computed.)
+// Kept in sync with routes/prices.ts's MANUALLY_HIDDEN_TOKEN_IDS (same
+// reasoning: USE's only "pool" is a 0.004 ERG dust box, zero real trades
+// ever, confirmed 2026-10-28 independently against CruxFinance's own
+// backend too). Filtering it out here as well stops every future sync
+// from re-affirming it as tracked, so the backend stops spending
+// resources (box-index bootstrap, swap-detection polling, trade backfill)
+// on a token with nothing real to track — the already-inserted row is
+// left alone (not deleted), it just stops being reinforced.
+const MANUALLY_EXCLUDED_TOKEN_IDS = new Set([
+  'a55b8735ed1a99e46c2c89f8994aacdf4b1109bdcf682f1e5b34479c6e392669', // USE (DexyUSD)
+])
+
 let firstSyncPromise: Promise<void> | null = null
 
 // Memoized so every module that needs the tracked-token set to exist
@@ -37,7 +49,9 @@ async function syncTrackedTokens(): Promise<void> {
   const markets = await getAllErgMarkets().catch(() => [])
   if (markets.length === 0) return // try again next cycle — nothing persisted yet, harmless no-op
 
-  const ranked = markets.filter((m) => m.symbol.trim().length > 0).sort((a, b) => b.volumeErg - a.volumeErg)
+  const ranked = markets
+    .filter((m) => m.symbol.trim().length > 0 && !MANUALLY_EXCLUDED_TOKEN_IDS.has(m.tokenId))
+    .sort((a, b) => b.volumeErg - a.volumeErg)
   const rows: TrackedToken[] = ranked.map((m, i) => ({ symbol: m.symbol.trim(), tokenId: m.tokenId, rank: i + 1 }))
   insertTrackedTokens(rows)
 }
