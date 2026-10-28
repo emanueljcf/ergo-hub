@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createChart, LineSeries, ColorType, type IChartApi, type ISeriesApi, type Time } from 'lightweight-charts'
-import { useErgHolders, type HolderCounts } from '../hooks/useErgHolders.ts'
+import { useErgHolders, ergHoldersCaughtUp, ergHoldersIsStale, type HolderCounts } from '../hooks/useErgHolders.ts'
 
 // The first metric in what's meant to be a growing "Chain Metrics"
 // category — real, chain-wide stats that don't belong to any one token.
@@ -15,10 +15,6 @@ const SERIES = [
   { key: 'gte100000', label: '≥ 100,000 ERG', color: '#F85149' },
 ] as const satisfies readonly { key: keyof HolderCounts; label: string; color: string }[]
 
-function todayUtc(): string {
-  return new Date().toISOString().slice(0, 10)
-}
-
 export function ChainMetrics() {
   const { data, loading } = useErgHolders()
   const [activeSeries, setActiveSeries] = useState<(typeof SERIES)[number]>(SERIES[0])
@@ -31,8 +27,12 @@ export function ChainMetrics() {
   // Backfill is a one-time, genesis-to-now replay (see the backend
   // module's own comment on why this can take real days) — this is
   // real, honest progress, not a spinner: it tells you exactly how far
-  // back the history already reaches.
-  const caughtUp = lastCompleteDate === todayUtc()
+  // back the history already reaches. Compared by block height against
+  // the live tip (not by date — "last complete day" can never equal
+  // "today" by definition, which made the previous version of this flag
+  // never clear even once fully caught up).
+  const caughtUp = data != null && ergHoldersCaughtUp(data.backfill)
+  const stale = data != null && ergHoldersIsStale(data.backfill)
 
   useEffect(() => {
     if (!chartContainerRef.current || history.length === 0) return
@@ -91,7 +91,15 @@ export function ChainMetrics() {
         </p>
       </div>
 
-      {!caughtUp && (
+      {stale && (
+        <div className="bg-ergo-down/10 border border-ergo-down/30 text-ergo-down text-xs rounded-lg p-3 my-4 max-w-2xl">
+          The backend hasn't checked in with the node recently — these numbers may be stale rather than just "still
+          catching up." (This is exactly what happened, silently, for ~50 days during a real server outage — now
+          surfaced here instead of going unnoticed.)
+        </div>
+      )}
+
+      {!caughtUp && !stale && (
         <div className="bg-ergo-orange/10 border border-ergo-orange/30 text-ergo-orange text-xs rounded-lg p-3 my-4 max-w-2xl">
           Reconstructing ERG's real holder history from genesis — a real, one-time replay of the entire chain, not a
           live query (nothing else retains this). Real history currently reaches{' '}

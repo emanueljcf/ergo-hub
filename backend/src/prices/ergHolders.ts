@@ -96,9 +96,20 @@ function applyBlock(block: BlockData): void {
   applyBlockBoxEvents(created, spent)
 }
 
-async function getChainTipHeight(): Promise<number | null> {
+export async function getChainTipHeight(): Promise<number | null> {
   const info = await fetchJson<{ fullHeight: number }>(`${NODE_URL}/info`)
   return info?.fullHeight ?? null
+}
+
+// When this last succeeded in reaching the node, independent of whether
+// there was any new height to process — lets the frontend tell "the sync
+// loop is alive but nothing's changed yet" apart from "the whole backend
+// has been down a while" (the latter is exactly what happened for ~50
+// days, 2026-09-08 to 2026-10-28, undetected until the user checked).
+let lastCheckedAt: number | null = null
+
+export function getErgHoldersLastCheckedAt(): number | null {
+  return lastCheckedAt
 }
 
 // Walks from wherever the last run left off up to (and then just past)
@@ -144,6 +155,7 @@ export async function runErgHoldersSync(): Promise<void> {
     const progress = getBackfillProgress()
     const tip = await getChainTipHeight()
     if (tip == null) return
+    lastCheckedAt = Date.now()
     if (progress.lastProcessedHeight >= tip) return // already caught up
     await processFrom(progress.lastProcessedHeight + 1, tip, progress.lastSnapshotDate)
   } finally {

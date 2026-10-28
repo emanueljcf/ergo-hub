@@ -7,6 +7,7 @@ import { EcosystemSpotlight, type SpotlightProject } from '../components/Ecosyst
 import { useWallet } from '../hooks/useWallet.tsx'
 import { useFavorites } from '../hooks/useFavorites.tsx'
 import { usePrices, type PeriodChanges, type TokenPrice } from '../hooks/usePrices.ts'
+import { useErgHolders, ergHoldersCaughtUp, ergHoldersIsStale } from '../hooks/useErgHolders.ts'
 import { useCurrency } from '../hooks/useCurrency.tsx'
 import {
   tokens,
@@ -251,6 +252,7 @@ function SortHeader({
 export function Home() {
   const navigate = useNavigate()
   const { data: prices, loading: pricesLoading } = usePrices()
+  const { data: ergHolders } = useErgHolders()
   // Single global choice (USD/EUR/BTC/ERG), picked in the header's
   // CurrencySelector — previously ERG-vs-fiat was a second, separate
   // toggle local to this page (CurrencyToggle, since removed).
@@ -474,7 +476,46 @@ export function Home() {
           </div>
           <div className="flex flex-col items-center gap-0.5 pr-4.5" style={{ width: COL.holders }}>
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">Holders</span>
-            <span className="font-mono font-semibold">—</span>
+            {(() => {
+              // Real figure, but the genesis-to-tip replay must have
+              // actually caught up before it reflects "now" rather than
+              // understating the true total (see useErgHolders.ts) — and
+              // even once caught up, a dead sync loop (e.g. the ~50-day
+              // server outage from 2026-09) would keep serving a frozen
+              // number forever with nothing to say so, hence the
+              // separate staleness check.
+              if (ergHolders == null) return <span className="font-mono font-semibold">—</span>
+              const stale = ergHoldersIsStale(ergHolders.backfill)
+              const caughtUp = ergHoldersCaughtUp(ergHolders.backfill)
+              if (stale) {
+                return (
+                  <span
+                    className="font-mono font-semibold text-ergo-down"
+                    title="Backend hasn't checked in with the node recently — this figure may be stale, not just still catching up."
+                  >
+                    {ergHolders.current.totalHolders.toLocaleString('en-US')}⚠
+                  </span>
+                )
+              }
+              if (!caughtUp) {
+                return (
+                  <span
+                    className="font-mono font-semibold text-ergo-muted"
+                    title="Still reconstructing ERG's holder history from genesis — this understates the real current total until the replay reaches the chain tip. See Chain Metrics for progress."
+                  >
+                    syncing…
+                  </span>
+                )
+              }
+              return (
+                <span
+                  className="font-mono font-semibold"
+                  title="Distinct P2PK addresses with a positive ERG balance, as of the current chain tip. Not a unique-user count — one exchange can be one address holding many users' funds."
+                >
+                  {ergHolders.current.totalHolders.toLocaleString('en-US')}
+                </span>
+              )
+            })()}
           </div>
         </div>
       </section>
