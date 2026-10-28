@@ -1,5 +1,5 @@
 import { ExplorerClient, type TokenBoxHistoryItem, type ExplorerTx } from './explorerClient.js'
-import { NodeClient } from './nodeClient.js'
+import { NodeClient, NODE_URL } from './nodeClient.js'
 
 // Shared node-first, public-Explorer-API-fallback client — found via code
 // review: swaps.ts and balanceSync.ts each independently defined their own
@@ -14,46 +14,80 @@ import { NodeClient } from './nodeClient.js'
 // separate NodeClient instances (one per file, as it used to be) each
 // paid for that lookup independently instead of genuinely sharing the
 // cache.
+
+// The node's /blockchain/* routes answer from its extraIndex, which can lag
+// far behind the chain — found 2026-10-28: after a node upgrade it was
+// reindexing ~240K blocks behind, and every "unspent"/"newest" answer was
+// a year-old state served as current, with no error. A lagging index is
+// treated exactly like the node being down.
+export const MAX_INDEX_LAG_BLOCKS = 5
+const INDEX_HEALTH_TTL_MS = 30_000
+
+export function isIndexCaughtUp(h: { indexedHeight: number; fullHeight: number }): boolean {
+  return h.fullHeight > 0 && h.fullHeight - h.indexedHeight <= MAX_INDEX_LAG_BLOCKS
+}
+
+let indexHealth: { ok: boolean; checkedAt: number } | null = null
+
+async function nodeIndexHealthy(): Promise<boolean> {
+  if (indexHealth && Date.now() - indexHealth.checkedAt < INDEX_HEALTH_TTL_MS) return indexHealth.ok
+  let ok = false
+  try {
+    const res = await fetch(`${NODE_URL}/blockchain/indexedHeight`, { signal: AbortSignal.timeout(5_000) })
+    if (res.ok) ok = isIndexCaughtUp((await res.json()) as { indexedHeight: number; fullHeight: number })
+  } catch {
+    // unreachable node — same outcome as a lagging one
+  }
+  if (indexHealth && indexHealth.ok !== ok) {
+    console.warn(`[node] extraIndex ${ok ? 'caught up — back to node-first' : 'lagging — using public Explorer'}`)
+  }
+  indexHealth = { ok, checkedAt: Date.now() }
+  return ok
+}
+
+async function nodeFirst<T>(fromNode: () => Promise<T>, fromExplorer: () => Promise<T>): Promise<T> {
+  if (await nodeIndexHealthy()) {
+    try {
+      return await fromNode()
+    } catch {
+      // fall through
+    }
+  }
+  return fromExplorer()
+}
+
 class FallbackErgoClient {
   private explorer = new ExplorerClient()
   private node = new NodeClient()
 
-  async getUnspentHoldersByTokenId(
+  getUnspentHoldersByTokenId(
     tokenId: string,
   ): Promise<{ boxId: string; address: string; amount: number; decimals: number }[]> {
-    try {
-      return await this.node.getUnspentHoldersByTokenId(tokenId)
-    } catch {
-      return this.explorer.getUnspentHoldersByTokenId(tokenId)
-    }
+    return nodeFirst(
+      () => this.node.getUnspentHoldersByTokenId(tokenId),
+      () => this.explorer.getUnspentHoldersByTokenId(tokenId),
+    )
   }
 
-  async getTokenBoxHistory(tokenId: string, limit: number): Promise<TokenBoxHistoryItem[]> {
-    try {
-      return await this.node.getTokenBoxHistory(tokenId, limit)
-    } catch {
-      return this.explorer.getTokenBoxHistory(tokenId, limit)
-    }
+  getTokenBoxHistory(tokenId: string, limit: number): Promise<TokenBoxHistoryItem[]> {
+    return nodeFirst(
+      () => this.node.getTokenBoxHistory(tokenId, limit),
+      () => this.explorer.getTokenBoxHistory(tokenId, limit),
+    )
   }
 
-  async getTokenBoxHistoryPage(
-    tokenId: string,
-    offset: number,
-    limit: number,
-  ): Promise<{ items: TokenBoxHistoryItem[]; total: number }> {
-    try {
-      return await this.node.getTokenBoxHistoryPage(tokenId, offset, limit)
-    } catch {
-      return this.explorer.getTokenBoxHistoryPage(tokenId, offset, limit)
-    }
+  getTokenBoxHistoryPage(tokenId: string, offset: number, limit: number): Promise<{ items: TokenBoxHistoryItem[]; total: number }> {
+    return nodeFirst(
+      () => this.node.getTokenBoxHistoryPage(tokenId, offset, limit),
+      () => this.explorer.getTokenBoxHistoryPage(tokenId, offset, limit),
+    )
   }
 
-  async getTransaction(txId: string): Promise<ExplorerTx | null> {
-    try {
-      return await this.node.getTransaction(txId)
-    } catch {
-      return this.explorer.getTransaction(txId).catch(() => null)
-    }
+  getTransaction(txId: string): Promise<ExplorerTx | null> {
+    return nodeFirst(
+      () => this.node.getTransaction(txId),
+      () => this.explorer.getTransaction(txId).catch(() => null),
+    )
   }
 }
 
