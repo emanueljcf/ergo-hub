@@ -7,6 +7,7 @@ import { ergHistoryRoutes } from './routes/ergHistory.js'
 import { chainMetricsRoutes } from './routes/chainMetrics.js'
 import { ergHoldersSyncLoop } from './prices/ergHolders.js'
 import { startZmqFeed } from './prices/zmqFeed.js'
+import { backupLoop } from './db/backup.js'
 
 // Wallet addresses in a URL are personal data — keep them (and visitor IPs)
 // out of request logs, on any route. Matches base58 runs containing an
@@ -54,3 +55,4 @@ app.listen({ port, host }).catch((err) => {
 
 void startZmqFeed()
 void ergHoldersSyncLoop()
+void backupLoop(app.log)

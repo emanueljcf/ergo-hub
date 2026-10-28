@@ -11,7 +11,7 @@ const dataDir = join(__dirname, '../../data')
 // test run. Anything importing db/trackedTokens.ts (or any other module
 // built on this file) is safe to test directly against a real (in-memory)
 // SQLite instance instead of needing to mock the DB layer.
-const dbPath = process.env.ERGO_HUB_DB_PATH ?? join(dataDir, 'ergo-hub.db')
+export const dbPath = process.env.ERGO_HUB_DB_PATH ?? join(dataDir, 'ergo-hub.db')
 if (dbPath !== ':memory:') mkdirSync(dataDir, { recursive: true })
 
 export const db = new Database(dbPath)

@@ -324,9 +324,15 @@ time the swap SDK is touched anyway.
 
 ## 11. Database backups
 
-**Trigger:** none — should happen soon, the only blocker is choosing where.
+> **Implemented 2026-10-28** (`db/backup.ts`): daily `db.backup()` snapshot,
+> `quick_check`ed, gzipped (1.4GB -> ~750MB, ~50s, no visible impact on the
+> site), newest 7 kept, refuses to write to the database's own device.
+> Target: sdc ("HDD 2.5'' 1", UUID 0284243c-…, 13.5K power-on hours, 0 bad
+> sectors) at `/mnt/backup-hdd/ergo-hub`, set via `ERGO_HUB_BACKUP_DIR`.
+> Still open: an off-site copy (e.g. rclone to B2) — this only covers the
+> NVMe failing, not the whole machine.
 
-**Status:** not started. `backend/data/ergo-hub.db` (~700MB) has no backup
+**Original status:** not started. `backend/data/ergo-hub.db` (~700MB) has no backup
 at all, and rebuilding it means multi-day genesis replays (trades, ERG
 holders). better-sqlite3's `db.backup()` gives a consistent online copy
 while the backend runs; needs a destination off this disk (the 50-day
