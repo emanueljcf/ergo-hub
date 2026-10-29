@@ -43,14 +43,26 @@ All UI copy is in English (the product is meant to be public-facing); code comme
 
 ## Running the project
 
+The backend runs permanently as a systemd user service, `ergo-hub-backend`
+(versioned at `deploy/ergo-hub-backend.service`, copy to
+`~/.config/systemd/user/` after editing it, then `systemctl --user daemon-reload`).
+It starts at boot, ordered after `ergo-node`, and runs the TypeScript source
+directly (no build step), without watch mode. **After changing backend code,
+restart it.** `npm run dev`/`dev:backend` would collide with it on :3002, so
+only run the frontend in dev:
+
 ```bash
 npm run install:all
-npm run dev              # backend :3002 + frontend :5180
-
-# Or separately
-npm run dev:backend
-npm run dev:frontend
+npm run dev:frontend     # frontend :5180, proxies /api to the service on :3002
+npm run hub:restart      # after backend changes
+npm run hub:logs         # journalctl -f
+npm run hub:status
 ```
+
+The ergo-node-chat dashboard (`~/ergo-node-chat`, "Ergo Hub" tab) shows this
+service's state/logs and has a stop/start switch. Its stop runs
+`systemctl --user disable --now`, so a stopped backend stays stopped across
+reboots until it's started again from there (`enable --now`).
 
 ## Tests
 

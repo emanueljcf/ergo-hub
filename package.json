@@ -7,7 +7,10 @@
     "dev:backend": "npm run dev --prefix backend",
     "dev:frontend": "npm run dev --prefix frontend",
     "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
-    "build": "npm run build --prefix backend && npm run build --prefix frontend"
+    "build": "npm run build --prefix backend && npm run build --prefix frontend",
+    "hub:restart": "systemctl --user restart ergo-hub-backend",
+    "hub:logs": "journalctl --user -u ergo-hub-backend -f",
+    "hub:status": "systemctl --user status ergo-hub-backend"
   },
   "devDependencies": {
     "concurrently": "^8.2.2"

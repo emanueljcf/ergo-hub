@@ -1,0 +1,18 @@
+[Unit]
+Description=Ergo Hub backend
+# Ordering only, no Wants=: the backend falls back to the public Explorer
+# when the node is down, and a stopped/disabled node must stay stopped.
+After=network-online.target ergo-node.service
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/home/submarine/ergo-hub/backend
+# Runs the TypeScript source directly (no build step to drift out of date).
+# Absolute nvm path: systemd doesn't load the shell profile.
+ExecStart=/home/submarine/.nvm/versions/node/v22.23.0/bin/node --env-file=../.env --import tsx src/index.ts
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target
