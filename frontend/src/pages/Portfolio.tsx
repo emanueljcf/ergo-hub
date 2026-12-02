@@ -3,6 +3,7 @@ import { useAddressPortfolio } from '../hooks/useAddressPortfolio.ts'
 import { usePrices } from '../hooks/usePrices.ts'
 import { useCurrency } from '../hooks/useCurrency.tsx'
 import { truncateAddress } from '../lib/wallet.ts'
+import { getWalletTier } from '../lib/walletTiers.ts'
 import { PortfolioPanels } from '../components/PortfolioPanels.tsx'
 
 export function Portfolio() {
@@ -44,7 +45,14 @@ export function Portfolio() {
 
   return (
     <div className="px-6 py-6">
-      <h1 className="text-xl font-bold tracking-tight">Portfolio</h1>
+      <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
+        Portfolio
+        {wallet.balanceErgNum != null && (
+          <span title={`${getWalletTier(wallet.balanceErgNum).name} tier`} className="text-base">
+            {getWalletTier(wallet.balanceErgNum).emoji}
+          </span>
+        )}
+      </h1>
       <p className="text-ergo-muted text-sm mt-1 mb-6 font-mono">
         {truncateAddress(wallet.address)}
         {wallet.addresses && wallet.addresses.length > 1 && (

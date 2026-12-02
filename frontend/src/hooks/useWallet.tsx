@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type PropsWithChildren } from 'react'
-import { formatErg } from '../lib/wallet.ts'
+import { ergFromNano, formatErg } from '../lib/wallet.ts'
 
 type WalletStatus = 'unavailable' | 'disconnected' | 'connecting' | 'connected' | 'error'
 
@@ -8,6 +8,7 @@ interface WalletState {
   address?: string
   addresses?: string[]
   balanceErg?: string
+  balanceErgNum?: number
   error?: string
 }
 
@@ -30,7 +31,7 @@ export function WalletProvider({ children }: PropsWithChildren) {
     const address = used[0] ?? (await ctx.get_change_address())
     const addresses = used.length > 0 ? used : [address]
     const balance = await ctx.get_balance()
-    setState({ status: 'connected', address, addresses, balanceErg: formatErg(balance) })
+    setState({ status: 'connected', address, addresses, balanceErg: formatErg(balance), balanceErgNum: ergFromNano(balance) })
   }, [])
 
   useEffect(() => {

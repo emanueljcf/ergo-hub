@@ -29,8 +29,12 @@ declare global {
 
 const NANOERG_PER_ERG = 1_000_000_000
 
+export function ergFromNano(nanoErg: string): number {
+  return Number(nanoErg) / NANOERG_PER_ERG
+}
+
 export function formatErg(nanoErg: string): string {
-  return (Number(nanoErg) / NANOERG_PER_ERG).toLocaleString('en-US', {
+  return ergFromNano(nanoErg).toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })

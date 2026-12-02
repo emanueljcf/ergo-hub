@@ -5,6 +5,7 @@ import { useWallet } from '../hooks/useWallet.tsx'
 import { useCurrency } from '../hooks/useCurrency.tsx'
 import { usePrices } from '../hooks/usePrices.ts'
 import { truncateAddress } from '../lib/wallet.ts'
+import { getWalletTier } from '../lib/walletTiers.ts'
 import { formatFiat, formatCompactFiat, formatHashrate } from '../lib/tokens.ts'
 import { CurrencySelector } from './CurrencySelector.tsx'
 import { SearchBar } from './SearchBar.tsx'
@@ -165,6 +166,11 @@ export function Layout({ children }: Props) {
                 <Wallet size={14} />
                 {truncateAddress(wallet.address)}
                 {wallet.balanceErg && <span className="text-white/70">· {wallet.balanceErg} ERG</span>}
+                {wallet.balanceErgNum != null && (
+                  <span title={`${getWalletTier(wallet.balanceErgNum).name} tier`}>
+                    {getWalletTier(wallet.balanceErgNum).emoji}
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={(e) => {
