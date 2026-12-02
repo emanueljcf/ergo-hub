@@ -251,9 +251,13 @@ export function PortfolioPanels({
       </div>
 
       <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-5 mb-6">
-        <h2 className="font-semibold text-sm mb-4 text-center">Wallet Summary</h2>
-        <div className="flex flex-col items-center">
-          <div className="relative flex-none mb-5" onMouseMove={handleDonutMouseMove} onMouseLeave={() => setHovered(null)}>
+        <h2 className="font-semibold text-sm mb-4">Wallet Summary</h2>
+        <div className="flex flex-col sm:flex-row gap-6" style={{ minHeight: 400 }}>
+          <div
+            className="relative flex-none flex items-center justify-center sm:w-[220px]"
+            onMouseMove={handleDonutMouseMove}
+            onMouseLeave={() => setHovered(null)}
+          >
             <PortfolioDonut slices={donutSlices} size={220} strokeWidth={26} hoveredKey={hovered?.key ?? null} onHover={setHovered} />
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6 pointer-events-none">
               <span className="font-mono font-bold text-lg leading-tight">{moneyCompact(totalValueUsd, totalValueErg)}</span>
@@ -264,7 +268,10 @@ export function PortfolioPanels({
             {tooltip}
           </div>
 
-          <div className="w-full max-w-xl max-h-[380px] overflow-y-auto border-t border-ergo-border/60">
+          <div className="sm:hidden h-px w-full bg-ergo-border/60" />
+          <div className="hidden sm:block w-px self-stretch bg-ergo-border/60" />
+
+          <div className="flex-1 min-w-0 overflow-y-auto" style={{ maxHeight: 400 }}>
             <div className="flex items-center justify-between text-sm py-2.5 border-b border-ergo-border/60">
               <div className="flex items-center gap-2.5 min-w-0">
                 <span className="w-2.5 h-2.5 rounded-full flex-none" style={{ background: '#FF5722' }} />
