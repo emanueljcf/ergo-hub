@@ -1,5 +1,5 @@
 import { useNavigate, Link } from 'react-router-dom'
-import { ArrowLeft, ExternalLink } from 'lucide-react'
+import { ArrowLeft, ExternalLink, History } from 'lucide-react'
 import { useAddressPortfolio } from '../hooks/useAddressPortfolio.ts'
 import { useAddressTransactions } from '../hooks/useAddressTransactions.ts'
 import { usePrices } from '../hooks/usePrices.ts'
@@ -16,6 +16,10 @@ function formatTime(ts: number): string {
     hour: '2-digit',
     minute: '2-digit',
   })
+}
+
+function formatMonthYear(ts: number): string {
+  return new Date(ts).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
 }
 
 interface Props {
@@ -62,11 +66,19 @@ export function WalletOverview({ addresses, fallbackTitle, showBackButton }: Pro
             )}
           </h1>
           {data?.addressLabel && <p className="text-ergo-muted text-xs mt-0.5">{data.addressLabel.description}</p>}
-          <p className="text-ergo-muted text-sm mt-1 font-mono">
+          <p className="text-ergo-muted text-sm mt-1 font-mono flex items-center gap-2 flex-wrap">
             {truncateAddress(primaryAddress)}
             {addresses.length > 1 && (
-              <span className="ml-2 text-ergo-orange">
+              <span className="text-ergo-orange">
                 + {addresses.length - 1} other address{addresses.length > 2 ? 'es' : ''} (aggregated)
+              </span>
+            )}
+            {data?.walletSince != null && (
+              <span
+                title="Earliest on-chain transaction found for this wallet — resets if its oldest UTXOs ever get consolidated"
+                className="inline-flex items-center gap-1 text-xs text-ergo-muted border border-ergo-chrome/20 rounded-full px-2 py-0.5"
+              >
+                <History size={11} /> Held since {formatMonthYear(data.walletSince)}
               </span>
             )}
           </p>

@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { ExplorerClient, type AddressTxSummary } from '../ergo/explorerClient.js'
+import { fallbackErgoClient } from '../ergo/fallbackClient.js'
 import { getErgPriceUsd } from '../prices/coingecko.js'
 import { getAddressLabel } from '../ergo/labels.js'
 import { getTradesByWallet, type WalletTrade } from '../db/trades.js'
@@ -36,10 +37,21 @@ export async function portfolioRoutes(app: FastifyInstance) {
     const addressList = parseAddresses(req.params.addresses)
     if (!addressList) return reply.code(400).send({ error: 'invalid address list' })
 
-    const [balances, ergPriceUsd] = await Promise.all([
+    const [balances, ergPriceUsd, oldestTxPerAddress] = await Promise.all([
       Promise.all(addressList.map((addr) => explorer.getAddressBalance(addr))),
       getErgPriceUsd().catch(() => null),
+      // "Wallet age" — the earliest of all these addresses' own oldest
+      // transaction. Best-effort per address: one address's history
+      // failing to load (see fallbackClient.ts's getOldestAddressTx
+      // comment on why that's not rare for a busy address) shouldn't
+      // blank out the whole field if another address answers fine.
+      Promise.all(addressList.map((addr) => fallbackErgoClient.getOldestAddressTx(addr).catch(() => null))),
     ])
+
+    const walletSince = oldestTxPerAddress.reduce<number | null>((earliest, tx) => {
+      if (!tx) return earliest
+      return earliest == null || tx.timestamp < earliest ? tx.timestamp : earliest
+    }, null)
 
     const nanoErgs = balances.reduce((sum, b) => sum + b.nanoErgs, 0)
     const ergAmount = nanoErgs / NANOERG_PER_ERG
@@ -84,6 +96,7 @@ export async function portfolioRoutes(app: FastifyInstance) {
       ergPriceUsd,
       ergValueUsd,
       totalValueUsd: ergValueUsd,
+      walletSince,
       tokens: tokens.filter((t) => !t.isNft),
       nfts: tokens.filter((t) => t.isNft),
     }

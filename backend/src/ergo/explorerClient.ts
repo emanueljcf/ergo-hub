@@ -125,6 +125,28 @@ export class ExplorerClient {
     return data.items.map((item) => ({ id: item.id, timestamp: item.timestamp, numConfirmations: item.numConfirmations }))
   }
 
+  // This address's very first on-chain transaction — "wallet age", not
+  // affected by later UTXO consolidation the way "oldest unspent box"
+  // would be (a consolidation just spends old boxes into a new one dated
+  // today; it can't erase that this address transacted back on day one).
+  // Same trick as getTokenBoxHistory below: this endpoint returns newest-
+  // first with no way to ask for the opposite order directly, so page 1
+  // (limit=1) is fetched only to learn `total`, then the real answer is
+  // the single item at the far end, offset = total - 1.
+  async getOldestAddressTx(address: string): Promise<{ id: string; timestamp: number } | null> {
+    const first = await fetchWithTimeout(`${BASE_URL}/api/v1/addresses/${address}/transactions?limit=1&offset=0`)
+    if (!first.ok) throw new Error(`Explorer API ${first.status}`)
+    const { total } = (await first.json()) as { total: number }
+    if (total === 0) return null
+
+    const last = await fetchWithTimeout(
+      `${BASE_URL}/api/v1/addresses/${address}/transactions?limit=1&offset=${total - 1}`,
+    )
+    if (!last.ok) throw new Error(`Explorer API ${last.status}`)
+    const { items } = (await last.json()) as { items: { id: string; timestamp: number }[] }
+    return items[0] ?? null
+  }
+
   async getTokenInfo(tokenId: string): Promise<TokenRegistrationInfo> {
     const res = await fetchWithTimeout(`${BASE_URL}/api/v1/tokens/${tokenId}`)
     if (!res.ok) throw new Error(`Explorer API ${res.status}`)

@@ -206,4 +206,27 @@ export class NodeClient {
     const tx = (await res.json()) as { id: string; timestamp: number; inputs: ExplorerTxBox[]; outputs: ExplorerTxBox[] }
     return { id: tx.id, timestamp: tx.timestamp, inputs: tx.inputs, outputs: tx.outputs }
   }
+
+  // This address's very first on-chain transaction — same contract as
+  // ExplorerClient.getOldestAddressTx, and confirmed live the same way
+  // getTokenBoxHistoryPage's own comment above describes: the node's
+  // /blockchain/transaction/byAddress is newest-first at offset=0 (just
+  // like the token box endpoint), with a `total` alongside, so the oldest
+  // tx is the one item at offset = total - 1. Checked directly against a
+  // real heavily-used address: offset=0 landed within a day of "now",
+  // offset=total-1 landed at height 279706 (mid-2020, plausible early
+  // mainnet activity).
+  async getOldestAddressTx(address: string): Promise<{ id: string; timestamp: number } | null> {
+    const first = await fetchWithTimeout(`${NODE_URL}/blockchain/transaction/byAddress/${address}?offset=0&limit=1`)
+    if (!first.ok) throw new Error(`Ergo node ${first.status}`)
+    const { total } = (await first.json()) as { total: number }
+    if (total === 0) return null
+
+    const last = await fetchWithTimeout(
+      `${NODE_URL}/blockchain/transaction/byAddress/${address}?offset=${total - 1}&limit=1`,
+    )
+    if (!last.ok) throw new Error(`Ergo node ${last.status}`)
+    const { items } = (await last.json()) as { items: { id: string; timestamp: number }[] }
+    return items[0] ?? null
+  }
 }

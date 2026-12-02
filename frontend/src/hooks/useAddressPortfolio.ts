@@ -21,6 +21,12 @@ export interface PortfolioData {
   ergPriceUsd: number | null
   ergValueUsd: number | null
   totalValueUsd: number | null
+  // Timestamp (ms) of the earliest transaction across every one of this
+  // wallet's addresses — "wallet age", not "oldest held ERG": a UTXO
+  // consolidation resets which box is oldest, but can't erase that the
+  // address itself transacted back on day one. Null if it couldn't be
+  // determined (e.g. every address lookup failed).
+  walletSince: number | null
   tokens: PortfolioToken[]
   nfts: PortfolioToken[]
 }

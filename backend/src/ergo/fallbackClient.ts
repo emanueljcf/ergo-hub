@@ -135,6 +135,19 @@ class FallbackErgoClient {
       () => this.explorer.getTokenInfo(tokenId).then((info) => info.decimals),
     )
   }
+
+  // Node-first matters more here than almost anywhere else in this file:
+  // a heavily-used address's transaction history is exactly the case
+  // where the public Explorer API has been observed to time out (503,
+  // "Response timed out") — confirmed live against a busy address while
+  // building this — while our own node answers the same two-request
+  // lookup instantly.
+  getOldestAddressTx(address: string): Promise<{ id: string; timestamp: number } | null> {
+    return nodeFirst(
+      () => this.node.getOldestAddressTx(address),
+      () => this.explorer.getOldestAddressTx(address),
+    )
+  }
 }
 
 export const fallbackErgoClient = new FallbackErgoClient()
