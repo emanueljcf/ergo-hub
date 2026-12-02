@@ -475,6 +475,68 @@ guard against during implementation is building the "fog" first and the
 real backend gate second — build the gate first, or don't ship the fog
 at all until it exists.
 
+## 16. ERG-only NFT marketplace (list/buy/sell) — investigated, harder than the swap feature in a different way
+
+**Trigger:** a decision to actually build it — nothing blocks starting,
+this is scoping/feasibility only.
+
+**Status:** investigated 2026-12-02, not started.
+
+**The contract itself is simpler than an AMM, which isn't the hard part
+here.** A fixed-price sale needs no curve math, no reserves, no
+slippage — just a box holding 1 NFT whose script requires the spending
+transaction to also pay at least the asking price to the seller's
+address, with the buyer's output receiving the NFT. Structurally easier
+than what `lib/lithosSwap.ts` already does today.
+
+**What IS the hard part: no real, audited, already-live Ergo contract
+for exactly this was found — unlike the swap feature.** Confirmed by
+reading Ergo's own `EIP-0022` ("Auction contract") directly: it's
+auction-shaped (seller sets an end time, buyers bid, settlement happens
+after the timer), not a pure fixed-price listing — its own "Buy it now"
+feature (R8 in the auction box) isn't even a single-transaction buy, it's
+a bid that still goes through the same timed-settlement path. The EIP
+itself is marked "Proposed" (2021), has no reference implementation,
+no linked repo, and a placeholder config-token-id — not something to
+build against directly. (A promising-looking lead, a Gero Wallet PR
+titled "in-wallet NFT market on the Gero listing contract," turned out
+on closer reading to be **Cardano** (Plutus/CIP-27/ADA), not Ergo at
+all — useful only as a generic reference for the shape of a fixed-price-
+plus-royalty listing, not an Ergo contract.)
+
+This matters because of the lesson the swap feature's own history
+already taught twice over (Spectrum's pools being real/tested but the
+project behind them discontinued; then choosing LithosDex specifically
+because a real, independently-written, Apache-2.0 reference
+implementation of its contract rules already existed to port from
+instead of inventing our own): **writing a brand-new, unaudited escrow
+contract ourselves, for something that holds real NFTs and real ERG, is
+real financial-smart-contract risk with no safety net** — unlike porting
+Lithos's swap logic, there's no already-proven-in-production
+implementation found yet to build against for this feature.
+
+**Real alternative worth checking before writing any new contract:**
+Ergo already has live NFT marketplaces — SkyHarbor and Trade House
+(formerly "Ergo Auction House," which per its own docs has "handled over
+10k on-chain operations" on its current version) are both real,
+operating platforms, not abandoned like Spectrum. The same instinct that
+led to merging Lithos/Crux into token discovery rather than only trusting
+Spectrum (the multi-DEX discovery work, 2026-12-02) applies here: check
+whether either platform's listing contract is public/
+reusable, or whether their listings are even readable on-chain by
+template hash (the same discovery mechanism this project already uses
+for AMM pools), before deciding to build an entirely separate, initially-
+empty marketplace that starts with zero real listings.
+
+**Recommendation:** worth a focused follow-up investigation specifically
+into SkyHarbor's and Trade House's actual on-chain contracts (readable
+listings = free liquidity to show; a genuinely open-source, audited
+listing contract = safe to build a buy/sell flow against) before
+designing anything new. If neither turns out to be viable to interoperate
+with, a from-scratch fixed-price contract is still buildable, but should
+get real external review before holding a single real NFT — this is not
+a "ship it and iterate" category of feature.
+
 ---
 
 *(New entries go above this line. Same shape: Trigger, Status,
