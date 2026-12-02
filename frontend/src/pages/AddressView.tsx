@@ -81,11 +81,14 @@ export function AddressView() {
           <div className="divide-y divide-ergo-border">
             {transactions.map((tx) =>
               tx.trade ? (
-                <a
+                // A plain div, not an <a> — the token symbol below is a
+                // real <Link>, and nesting an anchor inside another anchor
+                // is invalid HTML with unpredictable click behavior (found
+                // live: React's own validateDOMNesting warning). The
+                // Explorer link instead gets its own small icon, a
+                // sibling, not a parent, of the token link.
+                <div
                   key={tx.id}
-                  href={`https://explorer.ergoplatform.com/en/transactions/${tx.id}`}
-                  target="_blank"
-                  rel="noreferrer"
                   className="flex items-center justify-between px-4.5 py-2.5 text-sm hover:bg-white/[0.025] transition-colors gap-3"
                 >
                   <span
@@ -97,11 +100,7 @@ export function AddressView() {
                   </span>
                   <span className="flex-1 min-w-0 truncate">
                     {tx.trade.amountToken.toLocaleString('en-US', { maximumFractionDigits: 2 })}{' '}
-                    <Link
-                      to={`/tokens/${tx.trade.tokenId}`}
-                      onClick={(e) => e.stopPropagation()}
-                      className="text-ergo-orange hover:underline"
-                    >
+                    <Link to={`/tokens/${tx.trade.tokenId}`} className="text-ergo-orange hover:underline">
                       {tx.trade.symbol}
                     </Link>{' '}
                     {tx.trade.type === 'buy' ? 'bought with' : 'sold for'} {tx.trade.amountErg.toLocaleString('en-US', { maximumFractionDigits: 3 })} ERG
@@ -112,7 +111,16 @@ export function AddressView() {
                     </span>
                   </span>
                   <span className="text-ergo-muted text-xs flex-none">{formatTime(tx.timestamp)}</span>
-                </a>
+                  <a
+                    href={`https://explorer.ergoplatform.com/en/transactions/${tx.id}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="View on Explorer"
+                    className="text-ergo-muted hover:text-ergo-orange transition-colors flex-none"
+                  >
+                    <ExternalLink size={13} />
+                  </a>
+                </div>
               ) : (
                 <a
                   key={tx.id}
