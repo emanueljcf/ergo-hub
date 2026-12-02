@@ -281,9 +281,17 @@ export function PortfolioPanels({
   const centerLabel = hovered ? (
     <>
       <span className="font-mono font-bold text-sm leading-tight truncate max-w-full px-3">{hovered.label}</span>
-      <span className="text-ergo-muted text-[0.65rem] mt-0.5">
-        {hovered.noValue ? `${hovered.count} token${hovered.count === 1 ? '' : 's'}` : `${((hovered.value / pricedDonutTotal) * 100).toFixed(1)}%`}
-      </span>
+      {hovered.noValue ? (
+        <span className="text-ergo-muted text-[0.65rem] mt-0.5">
+          {hovered.count} token{hovered.count === 1 ? '' : 's'}
+        </span>
+      ) : (
+        <>
+          {hovered.count > 1 && <span className="text-ergo-muted text-[0.6rem] mt-0.5">{hovered.count} tokens</span>}
+          <span className="font-mono text-xs mt-0.5">{money(hovered.value, hovered.valueErg)}</span>
+          <span className="text-ergo-muted text-[0.6rem]">{((hovered.value / pricedDonutTotal) * 100).toFixed(1)}%</span>
+        </>
+      )}
     </>
   ) : (
     <>

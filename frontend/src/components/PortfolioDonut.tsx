@@ -37,24 +37,39 @@ function describeArc(cx: number, cy: number, r: number, startDeg: number, endDeg
 // the tooltip/center label is never touched by this — only how wide its
 // arc is *drawn* gets a floor, same honest tradeoff a bar chart makes
 // giving a near-zero value a sliver of visible height instead of nothing.
-const MIN_SLICE_FRACTION = 0.025
+//
+// The floor itself shrinks as there are more segments to fit — otherwise
+// a ring with many small-but-still-individually-shown holdings would have
+// floored slices alone eating an unreasonable chunk of the circle (30
+// segments at a flat 2.5% floor would need 75% just for that, barely
+// leaving room for whatever's actually large). In practice the ring caps
+// at MAX_DONUT_SLICES individual slices plus "Other"/"No value" (8 max as
+// of this writing), so the 10/20-segment tiers below are headroom for if
+// that cap ever grows, not something reachable today.
+function minSliceFraction(segmentCount: number): number {
+  if (segmentCount >= 20) return 0.005
+  if (segmentCount >= 10) return 0.01
+  if (segmentCount >= 5) return 0.02
+  return 0.025
+}
 
-// Every segment below MIN_SLICE_FRACTION gets exactly that share; what's
-// left over (1 - floored segments' total) is divided back among the rest
+// Every segment below the floor gets exactly that share; what's left over
+// (1 - floored segments' total) is divided back among the rest
 // proportionally to their real weight, so they still sum to a full circle.
 function floorFractions(values: number[]): number[] {
   const total = values.reduce((s, v) => s + v, 0)
   if (total <= 0) return values.map(() => 0)
+  const floor = minSliceFraction(values.length)
   const raw = values.map((v) => v / total)
-  const small = raw.map((f) => f < MIN_SLICE_FRACTION)
+  const small = raw.map((f) => f < floor)
   const smallCount = small.filter(Boolean).length
   const bigSum = raw.reduce((s, f, i) => (small[i] ? s : s + f), 0)
-  const leftover = 1 - smallCount * MIN_SLICE_FRACTION
+  const leftover = 1 - smallCount * floor
   // Every segment undersized at once (e.g. a wallet with many near-equal
   // dust-ish holdings) — no "big" slices left to hand the leftover to, so
   // just split the circle evenly instead.
   if (bigSum <= 0) return raw.map(() => 1 / raw.length)
-  return raw.map((f, i) => (small[i] ? MIN_SLICE_FRACTION : (f / bigSum) * leftover))
+  return raw.map((f, i) => (small[i] ? floor : (f / bigSum) * leftover))
 }
 
 // Built from arc <path>s, not the stroke-dasharray-on-a-circle trick this
