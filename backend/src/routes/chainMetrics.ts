@@ -2,7 +2,20 @@ import type { FastifyInstance } from 'fastify'
 import { getAllHolderSnapshots, getCurrentHolderCounts, getBackfillProgress } from '../db/ergBalances.js'
 import { getChainTipHeight, getErgHoldersLastCheckedAt } from '../prices/ergHolders.js'
 import { getPoolRanking, getPoolHashrateLastCheckedAt, WINDOW_BLOCKS } from '../prices/poolHashrate.js'
+import { getPoolApiStats } from '../prices/poolApiStats.js'
 import { getNodeStats } from '../prices/nodeStats.js'
+
+export interface PoolHashrateRow {
+  name: string | null
+  address: string | null
+  hashrateHs: number | null
+  // "api": the pool's own self-reported figure (real, current — same way
+  // miningpoolstats.stream gets its numbers). "onchain": our own estimate
+  // from recent block attribution (prices/poolHashrate.ts), used only for
+  // a pool with no known public API, or an address we can't identify at
+  // all yet ("Unknown").
+  source: 'api' | 'onchain'
+}
 
 // "Chain Metrics" — real chain-wide statistics that don't belong to any
 // one token, the first being ERG holder counts/history (see
@@ -50,9 +63,25 @@ export async function chainMetricsRoutes(app: FastifyInstance) {
 
   app.get('/pool-hashrate', async () => {
     const stats = await getNodeStats()
+    const networkHashrateHs = stats?.networkHashrateHs ?? null
+
+    const apiStats = await getPoolApiStats()
+    const onChain = getPoolRanking(networkHashrateHs, 50)
+
+    // API-reported numbers win whenever a pool has one — only fall back to
+    // the on-chain estimate for a named pool with no known API, or an
+    // address that isn't identified at all ("Unknown").
+    const apiNames = new Set(apiStats.map((s) => s.name))
+    const pools: PoolHashrateRow[] = [
+      ...apiStats.map((s): PoolHashrateRow => ({ name: s.name, address: null, hashrateHs: s.hashrateHs, source: 'api' })),
+      ...onChain
+        .filter((p) => p.name == null || !apiNames.has(p.name))
+        .map((p): PoolHashrateRow => ({ name: p.name, address: p.address, hashrateHs: p.hashrateHs, source: 'onchain' })),
+    ].sort((a, b) => (b.hashrateHs ?? 0) - (a.hashrateHs ?? 0))
+
     return {
-      pools: getPoolRanking(stats?.networkHashrateHs ?? null, 10),
-      networkHashrateHs: stats?.networkHashrateHs ?? null,
+      pools: pools.slice(0, 10),
+      networkHashrateHs,
       windowBlocks: WINDOW_BLOCKS,
       lastCheckedAt: getPoolHashrateLastCheckedAt(),
     }

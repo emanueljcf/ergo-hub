@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react'
 
-export interface PoolRanking {
+export interface PoolHashrateRow {
   name: string | null
-  address: string
-  blocks: number
-  blockShare: number
+  address: string | null
   hashrateHs: number | null
+  // "api": the pool's own self-reported figure (real, current). "onchain":
+  // our own estimate from recent block attribution, used only when a pool
+  // has no known public API, or an address isn't identified at all yet.
+  source: 'api' | 'onchain'
 }
 
 export interface PoolHashrateData {
-  pools: PoolRanking[]
+  pools: PoolHashrateRow[]
   networkHashrateHs: number | null
   windowBlocks: number
   lastCheckedAt: number | null
