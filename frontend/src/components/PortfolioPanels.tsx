@@ -278,7 +278,7 @@ export function PortfolioPanels({
           <div className="sm:hidden h-px w-full bg-ergo-border/60" />
           <div className="hidden sm:block w-px self-stretch bg-ergo-border/60" />
 
-          <div className="flex-1 min-w-0 overflow-y-auto" style={{ maxHeight: 400 }}>
+          <div className="flex-1 min-w-0 overflow-y-auto pr-3" style={{ maxHeight: 400 }}>
             <div className="flex items-center justify-between text-sm py-2.5 border-b border-ergo-border/60">
               <div className="flex items-center gap-2.5 min-w-0">
                 <span className="w-2.5 h-2.5 rounded-full flex-none" style={{ background: '#FF5722' }} />

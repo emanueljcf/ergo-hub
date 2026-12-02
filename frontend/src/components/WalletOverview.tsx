@@ -78,7 +78,7 @@ export function WalletOverview({ addresses, fallbackTitle, showBackButton }: Pro
                 title="Earliest on-chain transaction found for this wallet — resets if its oldest UTXOs ever get consolidated"
                 className="inline-flex items-center gap-1 text-xs text-ergo-muted border border-ergo-chrome/20 rounded-full px-2 py-0.5"
               >
-                <History size={11} /> Held since {formatMonthYear(data.walletSince)}
+                <History size={11} /> Started {formatMonthYear(data.walletSince)}
               </span>
             )}
           </p>
