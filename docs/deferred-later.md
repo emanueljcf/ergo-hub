@@ -475,12 +475,20 @@ guard against during implementation is building the "fog" first and the
 real backend gate second — build the gate first, or don't ship the fog
 at all until it exists.
 
-## 16. ERG-only NFT marketplace (list/buy/sell) — investigated, harder than the swap feature in a different way
+## 16. ERG-only NFT marketplace (list/buy/sell) — investigated, real candidate found: Mew Mart
 
 **Trigger:** a decision to actually build it — nothing blocks starting,
 this is scoping/feasibility only.
 
-**Status:** investigated 2026-12-02, not started.
+**Status:** investigated 2026-12-02, not started. Revised the same day:
+the user confirmed SkyHarbor and Ergo Auction House/Trade House — this
+entry's first-pass "real alternative" candidates — have both shut down;
+neither showed up as clearly dead in a web search (SkyHarbor's docs page
+still describes it as live, undated), so treat the user's on-the-ground
+knowledge as current over a stale doc page. The user pointed to **Mew
+Mart** (`mart.mewfinance.com`, part of Mew Finance — the same project
+behind the MEOW token this site already tracks) as where Ergo NFT trading
+actually happens now. Investigated that lead directly on-chain; it's real.
 
 **The contract itself is simpler than an AMM, which isn't the hard part
 here.** A fixed-price sale needs no curve math, no reserves, no
@@ -489,53 +497,76 @@ transaction to also pay at least the asking price to the seller's
 address, with the buyer's output receiving the NFT. Structurally easier
 than what `lib/lithosSwap.ts` already does today.
 
-**What IS the hard part: no real, audited, already-live Ergo contract
-for exactly this was found — unlike the swap feature.** Confirmed by
-reading Ergo's own `EIP-0022` ("Auction contract") directly: it's
-auction-shaped (seller sets an end time, buyers bid, settlement happens
-after the timer), not a pure fixed-price listing — its own "Buy it now"
-feature (R8 in the auction box) isn't even a single-transaction buy, it's
-a bid that still goes through the same timed-settlement path. The EIP
-itself is marked "Proposed" (2021), has no reference implementation,
-no linked repo, and a placeholder config-token-id — not something to
-build against directly. (A promising-looking lead, a Gero Wallet PR
-titled "in-wallet NFT market on the Gero listing contract," turned out
-on closer reading to be **Cardano** (Plutus/CIP-27/ADA), not Ergo at
-all — useful only as a generic reference for the shape of a fixed-price-
-plus-royalty listing, not an Ergo contract.)
+**Mew Mart's "Sell v2" contract is real, public, and live right now —
+confirmed directly, not taken on faith:**
+- Source: `github.com/AcoSmrkas/mew-smart-contracts` (a personal GitHub
+  account, not an official Mew Finance org — worth noting, but the repo
+  is public, has a `verify`/`verify:chain` script that recompiles each
+  `.es` source and checks the byte output against the address actually
+  deployed on mainnet, and lists deployed addresses in `deployed.json`).
+  Mart alone has 5 live contracts: `Sell v2`, `Escrow sell v2`,
+  `Offer v2`, `Escrow offer v2`, `Partial fill V3`.
+- **ErgoTree v1** — confirmed from `deployed.json`'s own
+  `treeVersion` field. This matters a lot given this project's own
+  recent history: LithosDex's pools are ErgoTree v3, which Nautilus
+  still can't sign for a Ledger-connected wallet as of today (see item
+  #14) — Mew Mart's contracts don't have that problem for anyone.
+- **Confirmed genuinely live, not dead code**: queried the real deployed
+  `Sell v2` address (`H3AA3MD4...`) directly against the public Explorer
+  API — one real, current, unspent listing right now (an NFT named
+  "Cybercitizen #2100", register data tagged literally `MewMart,
+  Cyberverse,Sell`). `Partial fill V3` also has one live listing;
+  `Escrow sell v2` and `Offer v2` have none right now. So: real, but
+  quiet — on the order of a couple of live listings total at the moment
+  checked, not a thriving market. Worth rechecking before investing
+  engineering time, in case this was an unusually quiet moment.
+- The deployed `Sell v2` ergoTree itself (read directly from the live
+  box) is a multi-branch script keyed on a context-variable byte,
+  clearly supporting more than one spending path (at minimum: a cancel
+  path back to the seller, and a buy/settle path paying out to the
+  seller's `R5` pubkey and a separate fee recipient) — consistent with
+  the repo's own one-line description, "the seller can cancel at any
+  time," fee "of at least 2%." The exact register layout (R4 = price as
+  `CBigInt`, R5 = seller `SigmaProp`, R6/R7/R8/R9 = fee/royalty/metadata
+  fields) would need the actual `contracts/mart/sell.es` source read
+  line-by-line before building a buy transaction against it — not done
+  yet, this was box-level inspection only.
 
-This matters because of the lesson the swap feature's own history
-already taught twice over (Spectrum's pools being real/tested but the
-project behind them discontinued; then choosing LithosDex specifically
-because a real, independently-written, Apache-2.0 reference
-implementation of its contract rules already existed to port from
-instead of inventing our own): **writing a brand-new, unaudited escrow
-contract ourselves, for something that holds real NFTs and real ERG, is
-real financial-smart-contract risk with no safety net** — unlike porting
-Lithos's swap logic, there's no already-proven-in-production
-implementation found yet to build against for this feature.
+**Security history — real, but a different category of risk than a
+contract bug:** both the docs and the contracts repo's own README
+confirm a **June 2026 backend/server compromise** ("seed-breach
+response" per the docs; the repo says "our backend server was
+compromised"). Response: every contract with a compiled-in fee address
+was redeployed as a new version with only that key rotated (`Sell v2`
+etc. are the *post-incident* versions; the `v1 (June 2026)` entries in
+`deployed.json` are the compromised-era ones, now `"status": "previous"`
+and presumably still holding whatever wasn't moved out). The MEOW
+re-mint this project already knows about (`prices/markets.ts` /
+`tracked_tokens`' own MEOW description) was part of the same incident.
+The repo's own claim — **"No contract was exploited in the incident"**
+— is the operator's own characterization, not an independent finding;
+no third-party audit was found for Mart specifically, and the project's
+own docs are explicit that byte-matching a recompiled contract to its
+deployed address "does not establish an independent security audit or
+guarantee returns." Net: this looks like an infrastructure/key-custody
+incident, not a smart-contract logic flaw — a materially different risk
+than "the escrow math itself can be tricked" — but it's still a real,
+fairly recent breach at the project operating the contracts in question,
+not a clean record.
 
-**Real alternative worth checking before writing any new contract:**
-Ergo already has live NFT marketplaces — SkyHarbor and Trade House
-(formerly "Ergo Auction House," which per its own docs has "handled over
-10k on-chain operations" on its current version) are both real,
-operating platforms, not abandoned like Spectrum. The same instinct that
-led to merging Lithos/Crux into token discovery rather than only trusting
-Spectrum (the multi-DEX discovery work, 2026-12-02) applies here: check
-whether either platform's listing contract is public/
-reusable, or whether their listings are even readable on-chain by
-template hash (the same discovery mechanism this project already uses
-for AMM pools), before deciding to build an entirely separate, initially-
-empty marketplace that starts with zero real listings.
-
-**Recommendation:** worth a focused follow-up investigation specifically
-into SkyHarbor's and Trade House's actual on-chain contracts (readable
-listings = free liquidity to show; a genuinely open-source, audited
-listing contract = safe to build a buy/sell flow against) before
-designing anything new. If neither turns out to be viable to interoperate
-with, a from-scratch fixed-price contract is still buildable, but should
-get real external review before holding a single real NFT — this is not
-a "ship it and iterate" category of feature.
+**Revised recommendation:** this is a real, inspectable, currently-live,
+Ledger-compatible (v1) contract to build against — a much better
+starting point than anything in the original version of this entry.
+Next concrete step, if this gets picked up: read `contracts/mart/sell.es`
+and the repo's `test/` suite in full (not just the deployed box, which
+only showed the compiled script) to nail down the exact buy-transaction
+shape, then decide whether to (a) just *display* real Mew Mart listings
+(low risk, same model as reading Spectrum/Lithos pools for price data —
+discover live listing boxes by this template hash the same way pool
+discovery already works) before ever attempting (b) building our own
+sign-and-submit buy/sell flow against it, given the backend-compromise
+history above is a real reason to want more eyes on the exact mechanics
+first, not a reason to avoid it outright.
 
 ---
 
