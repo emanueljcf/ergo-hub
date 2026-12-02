@@ -192,7 +192,14 @@ export function PortfolioPanels({
     return slices
   }, [pricedTokens, data.ergAmount, data.ergValueUsd])
 
-  const donutTotal = useMemo(() => donutSlices.reduce((s, x) => s + x.value, 0), [donutSlices])
+  // The "no value" slice's weight is a made-up sliver, not a real $
+  // amount (see donutSlices above) — it's excluded from this total so a
+  // priced slice's hover percentage is its real share of the priced
+  // portfolio, not diluted by a number that doesn't mean anything.
+  const pricedDonutTotal = useMemo(
+    () => donutSlices.filter((s) => !s.noValue).reduce((s, x) => s + x.value, 0),
+    [donutSlices],
+  )
 
   const showFiat = currency !== 'ERG'
   const money = (usd: number | null, erg: number | null) => {
@@ -229,7 +236,7 @@ export function PortfolioPanels({
         <>
           {hovered.count > 1 && <div className="text-ergo-muted">{hovered.count} tokens</div>}
           <div className="text-ergo-muted">{money(hovered.value, hovered.valueErg)}</div>
-          <div className="text-ergo-muted">{((hovered.value / donutTotal) * 100).toFixed(1)}% of ring</div>
+          <div className="text-ergo-muted">{((hovered.value / pricedDonutTotal) * 100).toFixed(1)}% of priced holdings</div>
         </>
       )}
     </div>

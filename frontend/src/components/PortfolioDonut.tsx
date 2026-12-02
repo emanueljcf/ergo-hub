@@ -52,7 +52,7 @@ export function PortfolioDonut({ slices, size = 132, strokeWidth = 16, hoveredKe
     const startDeg = angle
     const endDeg = angle + sweep
     angle = endDeg
-    return { slice: s, startDeg, endDeg, pct: (s.value / total) * 100 }
+    return { slice: s, startDeg, endDeg }
   })
 
   // The hovered arc is re-drawn last so its thicker stroke isn't
@@ -62,42 +62,21 @@ export function PortfolioDonut({ slices, size = 132, strokeWidth = 16, hoveredKe
   return (
     <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="flex-none">
       <circle cx={cx} cy={cy} r={radius} fill="none" stroke="#242A33" strokeWidth={strokeWidth} />
-      {ordered.map(({ slice, startDeg, endDeg, pct }) => {
+      {ordered.map(({ slice, startDeg, endDeg }) => {
         const hovered = hoveredKey === slice.key
         const dimmed = hoveredKey != null && !hovered
-        const mid = polarPoint(cx, cy, radius, (startDeg + endDeg) / 2)
         return (
-          <g key={slice.key}>
-            <path
-              d={describeArc(cx, cy, radius, startDeg, endDeg)}
-              fill="none"
-              stroke={slice.color}
-              strokeWidth={hovered ? strokeWidth + 5 : strokeWidth}
-              opacity={dimmed ? 0.35 : 1}
-              className="cursor-pointer transition-[opacity,stroke-width] duration-150"
-              onMouseEnter={() => onHover?.(slice)}
-              onMouseLeave={() => onHover?.(null)}
-            />
-            {pct >= 6 && (
-              <text
-                x={mid.x}
-                y={mid.y}
-                textAnchor="middle"
-                dominantBaseline="middle"
-                className="pointer-events-none select-none"
-                style={{
-                  fill: '#fff',
-                  stroke: '#0D1117',
-                  strokeWidth: 3,
-                  paintOrder: 'stroke',
-                  fontSize: 10,
-                  fontWeight: 700,
-                }}
-              >
-                {Math.round(pct)}%
-              </text>
-            )}
-          </g>
+          <path
+            key={slice.key}
+            d={describeArc(cx, cy, radius, startDeg, endDeg)}
+            fill="none"
+            stroke={slice.color}
+            strokeWidth={hovered ? strokeWidth + 5 : strokeWidth}
+            opacity={dimmed ? 0.35 : 1}
+            className="cursor-pointer transition-[opacity,stroke-width] duration-150"
+            onMouseEnter={() => onHover?.(slice)}
+            onMouseLeave={() => onHover?.(null)}
+          />
         )
       })}
     </svg>
