@@ -149,11 +149,11 @@ export function Layout({ children }: Props) {
             <CurrencySelector />
             <SearchBar markets={prices?.list ?? []} />
             {wallet.status === 'connected' && wallet.address ? (
-              // A square <button> can't nest inside this one (invalid
-              // HTML, the same "<a> inside <a>" problem fixed elsewhere in
-              // this app) — this is a div acting as the click target for
-              // "go to portfolio", with the real logout button positioned
-              // on top of its own corner instead of inside it.
+              // A <button> can't nest inside this one (invalid HTML, the
+              // same "<a> inside <a>" problem fixed elsewhere in this
+              // app) — this is a div acting as the click target for "go
+              // to portfolio", with the real logout button layered on top
+              // of its right edge instead of inside it.
               <div
                 role="button"
                 tabIndex={0}
@@ -172,9 +172,9 @@ export function Layout({ children }: Props) {
                     wallet.disconnect()
                   }}
                   title="Disconnect wallet"
-                  className="absolute bottom-0 right-0 w-3.5 h-3.5 flex items-center justify-center rounded-tl rounded-br-md bg-black/30 hover:bg-black/50 transition-colors"
+                  className="absolute top-0 bottom-0 right-0 w-4 flex items-center justify-center rounded-r-md bg-black/30 hover:bg-black/50 transition-colors"
                 >
-                  <LogOut size={9} />
+                  <LogOut size={10} />
                 </button>
               </div>
             ) : (
