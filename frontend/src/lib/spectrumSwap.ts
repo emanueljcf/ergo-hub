@@ -119,8 +119,9 @@ let rustModuleReady: Promise<unknown> | null = null
 // The SDK's address/transaction helpers are backed by ergo-lib-wasm-
 // browser and need this loaded once before use — memoized so every
 // caller can just await it without re-triggering the (slow, one-time)
-// WASM fetch.
-function ensureRustModule(): Promise<unknown> {
+// WASM fetch. Exported so lithosSwap.ts (same SDK, same WASM module) can
+// share this one load rather than racing a second one of its own.
+export function ensureRustModule(): Promise<unknown> {
   if (!rustModuleReady) rustModuleReady = RustModule.load()
   return rustModuleReady
 }

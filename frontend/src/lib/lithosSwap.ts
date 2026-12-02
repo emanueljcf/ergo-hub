@@ -38,7 +38,7 @@ import {
   type UnsignedErgoTx,
 } from '@ergolabs/ergo-sdk'
 import { blake2bHex } from 'blakejs'
-import { NautilusWallet, type SwapConfirmation } from './spectrumSwap.ts'
+import { ensureRustModule, NautilusWallet, type SwapConfirmation } from './spectrumSwap.ts'
 
 const EXPLORER_URI = 'https://api.ergoplatform.com'
 const explorer = new Explorer(EXPLORER_URI, 30_000)
@@ -657,6 +657,12 @@ export interface BuildLithosSwapOptions {
 export async function buildLithosSwapTx(
   opts: BuildLithosSwapOptions,
 ): Promise<{ tx: UnsignedErgoTx; wallet: NautilusWallet; confirmation: SwapConfirmation }> {
+  // ergoTreeFromAddress and the ErgoBox/tx-assembly helpers below are
+  // backed by ergo-lib-wasm-browser (RustModule.SigmaRust) — found the
+  // hard way (a real "Cannot read properties of undefined (reading
+  // 'Address')" from a live 1 ERG -> LIT attempt) that this file, unlike
+  // spectrumSwap.ts, never loaded it before using them.
+  await ensureRustModule()
   const { pool, inputSide, inputAmountRaw, maxSlippagePercent } = opts
   const preview = previewLithosSwap(pool, inputSide, inputAmountRaw, maxSlippagePercent)
   if (!preview) throw new Error('Invalid input amount')
