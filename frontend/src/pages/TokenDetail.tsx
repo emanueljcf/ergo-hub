@@ -654,7 +654,12 @@ export function TokenDetail() {
                       <span className="font-mono text-xs">
                         {h.amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </span>
-                      <span className="text-ergo-muted text-xs w-10 text-right">{pct != null ? `${pct.toFixed(1)}%` : ''}</span>
+                      <span
+                        className="text-ergo-muted text-xs w-10 text-right"
+                        title={pct == null ? 'Contract-held — excluded from circulating supply, so not shown as a %' : undefined}
+                      >
+                        {pct != null ? `${pct.toFixed(1)}%` : '—'}
+                      </span>
                     </div>
                   </div>
                 )
