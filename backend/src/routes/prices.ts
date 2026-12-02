@@ -33,6 +33,15 @@ const PRICES_TTL_MS = 15_000
 // Revisit if a token here ever gets a real pool with real liquidity.
 const MANUALLY_HIDDEN_TOKEN_IDS = new Set([
   'a55b8735ed1a99e46c2c89f8994aacdf4b1109bdcf682f1e5b34479c6e392669', // USE (DexyUSD) — see comment above
+  // BBC — investigated 2026-12-02 (also independently flagged in the
+  // sibling ergo-arb-agent project): no real ERG market anywhere. Its
+  // Spectrum "markets" are BBC priced against other meme tokens (GIF,
+  // DOBER) at absurd/zero rates, never ERG directly; its only Lithos pool
+  // holds ~0.01 ERG. Not caught by computeAutoHiddenTokenIds below
+  // because it has 163 real lifetime trades spread across ~2.5 years
+  // (2024-04-28 to present) — real activity by that rule's definition,
+  // just never with any real value behind it (priceErg ~1.3e-15).
+  'fffe6122886e3b0ab9b72b401b39bf8d3f13580c1335a41d91d19deb8038ccd4', // BBC
 ])
 
 // Automatic counterpart to the manual list above — for tokens discovered
