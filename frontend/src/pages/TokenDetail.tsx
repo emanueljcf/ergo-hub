@@ -651,7 +651,9 @@ export function TokenDetail() {
                       </a>
                     </div>
                     <div className="flex items-center gap-2 flex-none">
-                      <span className="font-mono text-xs">{h.amount.toLocaleString('en-US', { maximumFractionDigits: 2 })}</span>
+                      <span className="font-mono text-xs">
+                        {h.amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </span>
                       <span className="text-ergo-muted text-xs w-10 text-right">{pct != null ? `${pct.toFixed(1)}%` : ''}</span>
                     </div>
                   </div>
