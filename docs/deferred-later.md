@@ -55,17 +55,34 @@ pipeline gets built, not left as a manual habit to remember.
 
 ## 3. Human-readable "review before signing" step in SwapCard
 
-**Trigger:** none specific — a "nice to have more," not gated on going
-live. Worth revisiting if the swap feature sees more real usage, or a
-future audit wants an extra layer.
+**Status:** done (commit `ba2bd9c`, 2026-12-02). `SwapCard` now builds
+the transaction first and shows a review panel (exact amount, minimum
+received, and the recipient/refund address re-read from the built
+transaction itself, not the pre-build preview) before "Confirm & sign"
+ever asks the wallet for a signature.
 
-**Status:** not started. The core protection (`assertSafeSwapTx()`,
-commit `4d09c16`) already guarantees the order box's recipient, pool, and
-amounts are correct before a signature is ever requested — this item
-would just make that guarantee visible to the human in plain text (pool,
-min-output, recipient re-read from the actual built transaction, not the
-pre-build preview) as an extra UI confirmation step. Mentioned in the
-original security review as worthwhile-but-not-load-bearing.
+**Also done in that same commit, bigger than this item originally was:**
+the whole swap venue moved off Spectrum Finance to LithosDex. Spectrum
+announced winding down in Aug 2025 (`spectrum.fi/sunset-notice`) and is
+no longer a supported project — its pools still traded as of 2026-12-02
+(contracts are public/permissionless, someone's bot still fills orders),
+but with no team behind it that could stop at any time with no recourse.
+LithosDex (`frontend/src/lib/lithosSwap.ts`, ported from the LithosDex
+connector of `github.com/YOLO-Sigmachain/gateway`, Apache-2.0) is both
+actively maintained and structurally safer: a one-step atomic swap (the
+trader's own transaction spends the pool box and creates its successor,
+no separate order box, no off-chain executor bot to depend on). The old
+Spectrum path (`spectrumSwap.ts`) is left in the repo, unused, in case a
+future decision wants it back as a second venue.
+
+**Not yet done — real risk, flag before relying on this for real funds:**
+the actual sign/submit path (`buildLithosSwapTx` → wallet signature →
+broadcast) has only been verified against real on-chain data for
+discovery/pricing/preview (confirmed live: finds the real LIT pool,
+passes its deployment check, implied price matches the known real price).
+It has never been exercised with a real connected wallet end to end.
+Test a small real swap (e.g. 1 ERG) manually before trusting this for
+anything larger.
 
 ## 4. Real-money Texas Hold'em poker — investigated, not recommended yet
 
