@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { NavLink } from 'react-router-dom'
-import { Wallet, Loader2, LayoutGrid, Briefcase, Activity, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
+import { NavLink, useNavigate } from 'react-router-dom'
+import { Wallet, Loader2, LayoutGrid, Briefcase, Activity, PanelLeftClose, PanelLeftOpen, LogOut } from 'lucide-react'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { useCurrency } from '../hooks/useCurrency.tsx'
 import { usePrices } from '../hooks/usePrices.ts'
@@ -27,6 +27,7 @@ const nav = [
 ]
 
 export function Layout({ children }: Props) {
+  const navigate = useNavigate()
   const wallet = useWallet()
   const { currency } = useCurrency()
   const { data: prices } = usePrices()
@@ -81,14 +82,6 @@ export function Layout({ children }: Props) {
       localStorage.setItem('ergo-hub:sidebar-collapsed', c ? '0' : '1')
       return !c
     })
-  }
-
-  const handleWalletClick = () => {
-    if (wallet.status === 'connected') {
-      wallet.disconnect()
-    } else {
-      wallet.connect()
-    }
   }
 
   return (
@@ -155,30 +148,55 @@ export function Layout({ children }: Props) {
           <div className="flex items-center gap-3 flex-none">
             <CurrencySelector />
             <SearchBar markets={prices?.list ?? []} />
-            <button
-              onClick={handleWalletClick}
-              disabled={wallet.status === 'connecting'}
-              title={wallet.status === 'error' ? wallet.error : undefined}
-              className="flex items-center gap-1.5 bg-ergo-orange hover:bg-ergo-orange/90 disabled:opacity-70 text-white text-sm font-semibold px-3.5 py-2 rounded-md transition-colors font-mono"
-            >
-              {wallet.status === 'connecting' ? (
-                <>
-                  <Loader2 size={14} className="animate-spin" />
-                  Connecting…
-                </>
-              ) : wallet.status === 'connected' && wallet.address ? (
-                <>
-                  <Wallet size={14} />
-                  {truncateAddress(wallet.address)}
-                  {wallet.balanceErg && <span className="text-white/70">· {wallet.balanceErg} ERG</span>}
-                </>
-              ) : (
-                <>
-                  <Wallet size={14} />
-                  Connect Wallet
-                </>
-              )}
-            </button>
+            {wallet.status === 'connected' && wallet.address ? (
+              // A square <button> can't nest inside this one (invalid
+              // HTML, the same "<a> inside <a>" problem fixed elsewhere in
+              // this app) — this is a div acting as the click target for
+              // "go to portfolio", with the real logout button positioned
+              // on top of its own corner instead of inside it.
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => navigate('/portfolio')}
+                onKeyDown={(e) => e.key === 'Enter' && navigate('/portfolio')}
+                title="View portfolio"
+                className="relative flex items-center gap-1.5 bg-ergo-orange hover:bg-ergo-orange/90 text-white text-sm font-semibold pl-3.5 pr-5 py-2 rounded-md transition-colors font-mono cursor-pointer"
+              >
+                <Wallet size={14} />
+                {truncateAddress(wallet.address)}
+                {wallet.balanceErg && <span className="text-white/70">· {wallet.balanceErg} ERG</span>}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    wallet.disconnect()
+                  }}
+                  title="Disconnect wallet"
+                  className="absolute bottom-0 right-0 w-3.5 h-3.5 flex items-center justify-center rounded-tl rounded-br-md bg-black/30 hover:bg-black/50 transition-colors"
+                >
+                  <LogOut size={9} />
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={() => wallet.connect()}
+                disabled={wallet.status === 'connecting'}
+                title={wallet.status === 'error' ? wallet.error : undefined}
+                className="flex items-center gap-1.5 bg-ergo-orange hover:bg-ergo-orange/90 disabled:opacity-70 text-white text-sm font-semibold px-3.5 py-2 rounded-md transition-colors font-mono"
+              >
+                {wallet.status === 'connecting' ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" />
+                    Connecting…
+                  </>
+                ) : (
+                  <>
+                    <Wallet size={14} />
+                    Connect Wallet
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </header>
 
