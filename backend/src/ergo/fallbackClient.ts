@@ -122,6 +122,19 @@ class FallbackErgoClient {
       () => this.explorer.getTransaction(txId).catch(() => null),
     )
   }
+
+  // Needed for a token/token swap's counterparty (quote) side, which
+  // TokenBoxHistoryItem's own `assets[].decimals` can't supply — see that
+  // field's own comment in nodeClient.ts: it's tagged with the *scanned*
+  // token's decimals on every asset in the box, not each asset's real
+  // own, so it's meaningless for any token other than the one a given
+  // scan is already for.
+  getDecimals(tokenId: string): Promise<number> {
+    return nodeFirst(
+      () => this.node.getTokenInfo(tokenId).then((info) => info.decimals),
+      () => this.explorer.getTokenInfo(tokenId).then((info) => info.decimals),
+    )
+  }
 }
 
 export const fallbackErgoClient = new FallbackErgoClient()

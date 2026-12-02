@@ -1,13 +1,20 @@
 import { fallbackErgoClient } from '../ergo/fallbackClient.js'
+import type { ExplorerTx } from '../ergo/explorerClient.js'
 import { getTrackedTokenIds } from '../db/trackedTokens.js'
 import { ensureTrackedTokensSelected } from './tokenSelection.js'
-import { recordTrades, getBackfillOffset, setBackfillOffset, getRecentTrades } from '../db/trades.js'
+import { recordTrades, getBackfillOffset, setBackfillOffset, getRecentTrades, getPriceErgAtOrBefore } from '../db/trades.js'
 import { syncTokenBoxes } from './balanceSync.js'
 // Pure detection logic lives in swapDetection.ts, deliberately separate —
 // see that file's header comment for why (side-effect-free, safe to
 // import from tests; this file's own module-level `void ...Loop()` calls
 // below are the opposite: they start real background work on import).
-import { parseSwap, type SwapTrade, type ParsedSwap } from './swapDetection.js'
+import {
+  parseSwap,
+  findPoolLegCandidates,
+  findTokenTokenSwapCandidate,
+  type SwapTrade,
+  type ParsedSwap,
+} from './swapDetection.js'
 
 export type { SwapTrade } from './swapDetection.js'
 
@@ -51,11 +58,55 @@ async function findSwapsInItems(
     const txs = await Promise.all(batch.map((txId) => fallbackErgoClient.getTransaction(txId)))
     for (const tx of txs) {
       if (!tx) continue
-      const swap = parseSwap(tx, tokenId, decimals)
+      const swap = parseSwap(tx, tokenId, decimals) ?? (await tryParseTokenTokenSwap(tx, tokenId, decimals))
       if (swap) parsed.push(swap)
     }
   }
   return parsed
+}
+
+// Token/token counterpart to parseSwap (swapDetection.ts) — tried only
+// when the ERG-only path finds nothing, since every existing ERG trade
+// must keep parsing exactly as before (see findPoolLegCandidates' widened
+// bound only applying to this path's own call). Resolves the two pieces
+// findTokenTokenSwapCandidate couldn't (it stays synchronous/pure, DB-
+// and network-free): the quote token's own decimals, and its real ERG
+// price as of (at or before) this trade's timestamp — triangulating
+// amountErg = quoteAmount * quotePriceErg. Either missing means this
+// quote token has no usable price history yet (not tracked, or not
+// traded before this moment) — returns null rather than falling back to
+// a current/live price for what may be an old, backfilled trade.
+async function tryParseTokenTokenSwap(tx: ExplorerTx, tokenId: string, decimals: number): Promise<ParsedSwap | null> {
+  const candidates = findPoolLegCandidates(tx, tokenId, 2, 3)
+  for (const poolAddress of candidates) {
+    const candidate = findTokenTokenSwapCandidate(tx, tokenId, poolAddress, candidates)
+    if (!candidate) continue
+
+    const quoteDecimals = await fallbackErgoClient.getDecimals(candidate.quoteTokenId).catch(() => null)
+    if (quoteDecimals == null) continue
+    const quotePriceErg = getPriceErgAtOrBefore(candidate.quoteTokenId, tx.timestamp)
+    if (quotePriceErg == null) continue
+
+    const amountToken = candidate.rawAmountToken / 10 ** decimals
+    const amountErg = (candidate.rawAmountQuote / 10 ** quoteDecimals) * quotePriceErg
+    if (!(amountToken > 0) || !(amountErg > 0)) continue
+
+    return {
+      trade: {
+        txId: tx.id,
+        timestamp: tx.timestamp,
+        type: candidate.type,
+        priceErg: amountErg / amountToken,
+        amountToken,
+        amountErg,
+        wallet: candidate.wallet,
+        quoteTokenId: candidate.quoteTokenId,
+      },
+      // Deliberately omitted — see ParsedSwap's own comment: this pool's
+      // box.value isn't ERG liquidity for a token/token pair.
+    }
+  }
+  return null
 }
 
 interface SwapsResult {
@@ -72,13 +123,19 @@ async function computeRecentSwaps(tokenId: string): Promise<SwapsResult> {
 
   // The pool's current reserves are a byproduct of whichever swap we found
   // most recently — its post-trade box state is the pool's state right now
-  // (until the next swap). No extra request needed.
-  const newest = parsed[0]
-  const reserves: PoolReserves | null = newest
+  // (until the next swap). No extra request needed. Specifically the
+  // newest trade that actually HAS real ERG reserves attached, not just
+  // parsed[0] — a token/token trade (tryParseTokenTokenSwap) never sets
+  // poolErgAfter/poolTokenAfter (see ParsedSwap's own comment for why),
+  // so if the single newest trade happened to be one of those, reserves
+  // fall back to the next-newest ERG-observed trade instead of reporting
+  // a pool's non-ERG box value as if it were ERG liquidity.
+  const newestWithReserves = parsed.find((p) => p.poolErgAfter != null && p.poolTokenAfter != null)
+  const reserves: PoolReserves | null = newestWithReserves
     ? {
-        ergAmount: newest.poolErgAfter / 1_000_000_000,
-        tokenAmount: newest.poolTokenAfter,
-        asOfTimestamp: newest.trade.timestamp,
+        ergAmount: newestWithReserves.poolErgAfter! / 1_000_000_000,
+        tokenAmount: newestWithReserves.poolTokenAfter!,
+        asOfTimestamp: newestWithReserves.trade.timestamp,
       }
     : null
 

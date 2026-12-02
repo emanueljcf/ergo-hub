@@ -22,12 +22,29 @@ export interface SwapTrade {
   amountToken: number
   amountErg: number
   wallet: string
+  // Set only for a token/token trade (see findTokenTokenSwapCandidate /
+  // swaps.ts's tryParseTokenTokenSwap): the OTHER token this one actually
+  // traded against on-chain, before triangulating through its own ERG
+  // price to get amountErg/priceErg above. Undefined for a trade observed
+  // directly against ERG — lets a future reader (or debugging session)
+  // tell a single real observation apart from two chained ones without
+  // re-deriving it from the pool address.
+  quoteTokenId?: string
 }
 
 export interface ParsedSwap {
   trade: SwapTrade
-  poolErgAfter: number
-  poolTokenAfter: number
+  // Real ERG reserves straight from the pool box this trade was read
+  // from — only meaningful when the pool actually holds ERG as one of
+  // its two sides. A token/token pool's box.value is storage-fee dust,
+  // not liquidity (confirmed: Lithos's own t2t pool contracts document
+  // exactly this — "the box value is storage only"), so a token/token
+  // trade leaves these undefined rather than reporting a number that
+  // looks like a reserve but isn't one. computeRecentSwaps (swaps.ts)
+  // picks the newest trade that HAS these for its reserves/TVL figure,
+  // skipping any newer token/token trade that doesn't.
+  poolErgAfter?: number
+  poolTokenAfter?: number
 }
 
 export function sumTokenAt(boxes: ExplorerTxBox[], address: string, tokenId: string): { value: number; tokenAmt: number } {
@@ -101,7 +118,18 @@ function isP2pkAddress(address: string): boolean {
   return address.length === 51 && address.startsWith('9')
 }
 
-export function findPoolLegCandidates(tx: ExplorerTx, tokenId: string): string[] {
+// minOtherAssets/maxOtherAssets default to the original ERG-pool bound
+// (1–2: identity NFT, optionally also an LP/share token) — every existing
+// caller (parseSwap) calls this with no third/fourth argument and gets
+// byte-for-byte the same candidates as before. A token/token pool box
+// carries one more asset than its ERG-pool equivalent (the traded token's
+// own counterparty, alongside the same identity/LP pair) — confirmed
+// live against a real trade (tx 02240ecbd873e68ff7c0fb526ef681f1b69951963
+// 538e463287f4cc75866e428, a LIT-for-RSN swap on a LithosDex pool box
+// whose assets were exactly [identity NFT, LIT, RSN, LP-share token]: 3
+// "other than LIT" assets). swaps.ts's tryParseTokenTokenSwap calls this
+// with (2, 3) for that path, never touching the ERG-path's own default.
+export function findPoolLegCandidates(tx: ExplorerTx, tokenId: string, minOtherAssets = 1, maxOtherAssets = 2): string[] {
   const inBoxes = new Map<string, ExplorerTxBox[]>()
   for (const i of tx.inputs) {
     const boxes = inBoxes.get(i.address) ?? []
@@ -126,10 +154,92 @@ export function findPoolLegCandidates(tx: ExplorerTx, tokenId: string): string[]
     if (!inHasToken || !outHasToken) continue
     const inOtherAssetCount = ins[0].assets.filter((a) => a.tokenId !== tokenId).length
     const outOtherAssetCount = outs[0].assets.filter((a) => a.tokenId !== tokenId).length
-    const isPoolShaped = (n: number) => n >= 1 && n <= 2
+    const isPoolShaped = (n: number) => n >= minOtherAssets && n <= maxOtherAssets
     if (isPoolShaped(inOtherAssetCount) && isPoolShaped(outOtherAssetCount)) candidates.push(address)
   }
   return candidates
+}
+
+// Every asset's total amount at a given address across a set of boxes —
+// sumTokenAt generalized from "ERG + one named token" to "every token",
+// which the token/token path needs (it doesn't know the counterparty's
+// identity ahead of time; sumTokenAt would require already knowing it).
+function sumAssetsAt(boxes: ExplorerTxBox[], address: string): Map<string, number> {
+  const totals = new Map<string, number>()
+  for (const b of boxes) {
+    if (b.address !== address) continue
+    for (const a of b.assets) totals.set(a.tokenId, (totals.get(a.tokenId) ?? 0) + a.amount)
+  }
+  return totals
+}
+
+export interface TokenTokenSwapCandidate {
+  quoteTokenId: string
+  type: 'buy' | 'sell'
+  rawAmountToken: number
+  rawAmountQuote: number
+  wallet: string
+}
+
+// The token/token counterpart to tryParseSwapAt below: same AMM box-
+// diffing idea (a pool box spent and recreated in the same tx, moving two
+// of its assets in opposite directions), generalized for a pool with no
+// ERG leg at all — found necessary live (see findPoolLegCandidates'
+// comment above) when a real LIT trade turned out to be LIT-for-RSN
+// directly, invisible to the ERG-only path since the pool's own ERG
+// value never changed.
+//
+// Deliberately stops short of producing a finished SwapTrade: that needs
+// the quote token's own decimals and a real ERG price for it at this
+// trade's timestamp, neither of which this file has access to (kept
+// synchronous/pure, like the rest of this file, and database/network-free
+// per the module header) — swaps.ts's tryParseTokenTokenSwap resolves
+// both and does the actual triangulation. Raw amounts only, here.
+export function findTokenTokenSwapCandidate(
+  tx: ExplorerTx,
+  tokenId: string,
+  poolAddress: string,
+  otherCandidates: readonly string[],
+): TokenTokenSwapCandidate | null {
+  const assetsIn = sumAssetsAt(tx.inputs, poolAddress)
+  const assetsOut = sumAssetsAt(tx.outputs, poolAddress)
+  const deltaToken = (assetsOut.get(tokenId) ?? 0) - (assetsIn.get(tokenId) ?? 0)
+  if (deltaToken === 0) return null
+
+  // The counterparty is whichever OTHER asset this box holds moved by a
+  // nonzero amount opposite to the traded token — the pool's own identity
+  // NFT and LP/share token, also present, are constant across a swap by
+  // construction. Exactly one such asset is expected; more than one means
+  // this transaction did something this project doesn't have a real
+  // (non-guessed) interpretation for, so it's refused rather than picking
+  // one arbitrarily.
+  const otherIds = new Set([...assetsIn.keys(), ...assetsOut.keys()].filter((id) => id !== tokenId))
+  let quoteTokenId: string | null = null
+  let deltaQuote = 0
+  for (const id of otherIds) {
+    const d = (assetsOut.get(id) ?? 0) - (assetsIn.get(id) ?? 0)
+    if (d === 0) continue
+    if (Math.sign(d) === Math.sign(deltaToken)) continue
+    if (quoteTokenId !== null) return null
+    quoteTokenId = id
+    deltaQuote = d
+  }
+  if (quoteTokenId === null) return null
+
+  // Same convention as tryParseSwapAt's ERG-based type: the pool GAINING
+  // its quote asset means the trader paid that in and received the
+  // traded token out — a 'buy' of tokenId.
+  const type: 'buy' | 'sell' = deltaQuote > 0 ? 'buy' : 'sell'
+
+  const isCandidateAddress = (address: string) => address === poolAddress || otherCandidates.includes(address)
+  const wallet =
+    type === 'buy'
+      ? tx.outputs.find((o) => !isCandidateAddress(o.address) && o.assets.some((a) => a.tokenId === tokenId))?.address
+      : tx.inputs.find((i) => !isCandidateAddress(i.address) && i.assets.some((a) => a.tokenId === tokenId))?.address
+
+  if (!wallet || wallet === MINER_FEE_ADDRESS) return null
+
+  return { quoteTokenId, type, rawAmountToken: Math.abs(deltaToken), rawAmountQuote: Math.abs(deltaQuote), wallet }
 }
 
 // Tries parsing a swap against one specific candidate pool address —

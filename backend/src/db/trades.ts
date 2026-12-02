@@ -9,20 +9,21 @@ interface TradeRow {
   amount_token: number
   amount_erg: number
   wallet: string
+  quote_token_id: string | null
 }
 
 const insertStmt = db.prepare(
-  `INSERT OR IGNORE INTO trades (token_id, tx_id, timestamp, type, price_erg, amount_token, amount_erg, wallet)
-   VALUES (@tokenId, @txId, @timestamp, @type, @priceErg, @amountToken, @amountErg, @wallet)`,
+  `INSERT OR IGNORE INTO trades (token_id, tx_id, timestamp, type, price_erg, amount_token, amount_erg, wallet, quote_token_id)
+   VALUES (@tokenId, @txId, @timestamp, @type, @priceErg, @amountToken, @amountErg, @wallet, @quoteTokenId)`,
 )
 
 const sinceStmt = db.prepare<{ tokenId: string; since: number }, TradeRow>(
-  `SELECT tx_id, timestamp, type, price_erg, amount_token, amount_erg, wallet FROM trades
+  `SELECT tx_id, timestamp, type, price_erg, amount_token, amount_erg, wallet, quote_token_id FROM trades
    WHERE token_id = @tokenId AND timestamp >= @since ORDER BY timestamp ASC`,
 )
 
 const recentStmt = db.prepare<{ tokenId: string; limit: number }, TradeRow>(
-  `SELECT tx_id, timestamp, type, price_erg, amount_token, amount_erg, wallet FROM trades
+  `SELECT tx_id, timestamp, type, price_erg, amount_token, amount_erg, wallet, quote_token_id FROM trades
    WHERE token_id = @tokenId ORDER BY timestamp DESC LIMIT @limit`,
 )
 
@@ -38,6 +39,7 @@ export function recordTrades(tokenId: string, trades: SwapTrade[]): void {
         amountToken: t.amountToken,
         amountErg: t.amountErg,
         wallet: t.wallet,
+        quoteTokenId: t.quoteTokenId ?? null,
       })
     }
   })
@@ -46,6 +48,26 @@ export function recordTrades(tokenId: string, trades: SwapTrade[]): void {
 
 export function getTradesSince(tokenId: string, sinceMs: number): TradeRow[] {
   return sinceStmt.all({ tokenId, since: sinceMs })
+}
+
+const priceAtOrBeforeStmt = db.prepare<{ tokenId: string; atOrBefore: number }, { price_erg: number }>(
+  `SELECT price_erg FROM trades
+   WHERE token_id = @tokenId AND timestamp <= @atOrBefore ORDER BY timestamp DESC LIMIT 1`,
+)
+
+// A tracked token's own real ERG price at (or, failing that, just before)
+// a given moment — not its current price. Powers token/token swap
+// triangulation (see swapDetection.ts's findTokenTokenSwapCandidate and
+// swaps.ts's tryParseTokenTokenSwap): a trade's quote-side token needs
+// the price IT traded at historically, not today's, or a backfilled
+// candle for an old trade would silently use a price from the wrong
+// time. Null, never a guess, when this token has no trade at or before
+// that moment yet (not tracked, or its own history hasn't reached that
+// far back) — served by the same (token_id, timestamp) index as
+// getRecentTrades/getTradesSince.
+export function getPriceErgAtOrBefore(tokenId: string, atOrBeforeMs: number): number | null {
+  const row = priceAtOrBeforeStmt.get({ tokenId, atOrBefore: atOrBeforeMs })
+  return row ? row.price_erg : null
 }
 
 // Most recent trades straight from the ledger — the real fix for a bug
@@ -67,6 +89,7 @@ export function getRecentTrades(tokenId: string, limit: number): SwapTrade[] {
     amountToken: r.amount_token,
     amountErg: r.amount_erg,
     wallet: r.wallet,
+    quoteTokenId: r.quote_token_id ?? undefined,
   }))
 }
 
@@ -79,6 +102,7 @@ export interface WalletTrade {
   priceErg: number
   amountToken: number
   amountErg: number
+  quoteTokenId?: string
 }
 
 interface WalletTradeRow {
@@ -90,6 +114,7 @@ interface WalletTradeRow {
   price_erg: number
   amount_token: number
   amount_erg: number
+  quote_token_id: string | null
 }
 
 // Joined with tracked_tokens for the symbol, not left to the caller to
@@ -97,7 +122,7 @@ interface WalletTradeRow {
 // ERG -> LIT" with a working token link, same detail level TokenDetail's
 // own trade feed already has, instead of a bare txId.
 const byWalletStmt = db.prepare<{ wallet: string; limit: number }, WalletTradeRow>(
-  `SELECT t.tx_id, t.token_id, tt.symbol, t.timestamp, t.type, t.price_erg, t.amount_token, t.amount_erg
+  `SELECT t.tx_id, t.token_id, tt.symbol, t.timestamp, t.type, t.price_erg, t.amount_token, t.amount_erg, t.quote_token_id
    FROM trades t JOIN tracked_tokens tt ON tt.token_id = t.token_id
    WHERE t.wallet = @wallet ORDER BY t.timestamp DESC LIMIT @limit`,
 )
@@ -112,6 +137,7 @@ export function getTradesByWallet(wallet: string, limit: number): WalletTrade[] 
     priceErg: r.price_erg,
     amountToken: r.amount_token,
     amountErg: r.amount_erg,
+    quoteTokenId: r.quote_token_id ?? undefined,
   }))
 }
 

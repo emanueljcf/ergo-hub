@@ -1,7 +1,14 @@
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import type { ExplorerTx, ExplorerTxBox } from '../ergo/explorerClient.js'
-import { sumTokenAt, findPoolLegCandidates, parseSwap, isPlausiblePoolReserve, MINER_FEE_ADDRESS } from './swapDetection.js'
+import {
+  sumTokenAt,
+  findPoolLegCandidates,
+  findTokenTokenSwapCandidate,
+  parseSwap,
+  isPlausiblePoolReserve,
+  MINER_FEE_ADDRESS,
+} from './swapDetection.js'
 
 const TOKEN_ID = 'tok1234567890abcdef'
 const DECIMALS = 2 // 100 raw units == 1.00 token, used throughout these fixtures
@@ -327,5 +334,144 @@ describe('isPlausiblePoolReserve', () => {
     assert.equal(isPlausiblePoolReserve(100, 0, 1), false)
     assert.equal(isPlausiblePoolReserve(100, 10, 0), false)
     assert.equal(isPlausiblePoolReserve(100, -10, 1), false)
+  })
+})
+
+// Token/token swap detection — generalizes the ERG-only path above for a
+// pool with no ERG leg at all. Found necessary live, 2026-12-02: a real
+// LIT trade (tx 02240ecbd873e68ff7c0fb526ef681f1b69951963538e463287f4cc
+// 75866e428) turned out to be LIT sold directly for RSN on a LithosDex
+// pool, invisible to parseSwap since the pool's own ERG value never
+// changed. Fixtures below match that real transaction's shape: identity
+// NFT + the traded token + its counterparty (the "quote" token) + a
+// constant LP/share-token reserve.
+const QUOTE_TOKEN_ID = 'quoteTokenIdXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX'
+const LP_TOKEN_ID = 'lpTokenIdXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX'
+const TT_POOL_ADDR = 'ttPoolAddrXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX'
+
+function tokenBox(address: string, value: number, tokenId: string, amount: number): ExplorerTxBox {
+  return { address, value, assets: amount > 0 ? [{ tokenId, amount }] : [] }
+}
+
+// value stays constant across in/out, same as the real trade (a token/
+// token pool's box.value is storage-fee dust, not liquidity — it has no
+// reason to move on a swap that doesn't touch ERG).
+function ttPoolBox(tokenAmount: number, quoteAmount: number): ExplorerTxBox {
+  return {
+    address: TT_POOL_ADDR,
+    value: 6_300_000_000,
+    assets: [
+      { tokenId: POOL_NFT_ID, amount: 1 },
+      { tokenId: TOKEN_ID, amount: tokenAmount },
+      { tokenId: QUOTE_TOKEN_ID, amount: quoteAmount },
+      { tokenId: LP_TOKEN_ID, amount: 999_999_999_999_998 },
+    ],
+  }
+}
+
+describe('findPoolLegCandidates with a widened bound (token/token pools)', () => {
+  function sellTxTT(): ExplorerTx {
+    return {
+      id: 'tt-sell-tx',
+      timestamp: 1_700_002_000_000,
+      inputs: [ttPoolBox(1_000, 500), tokenBox('traderAddr', 900_000_000, TOKEN_ID, 100)],
+      outputs: [ttPoolBox(1_100, 400), tokenBox('traderAddr', 900_000_000, QUOTE_TOKEN_ID, 100)],
+    }
+  }
+
+  test('the default (1, 2) ERG-pool bound does not match a token/token pool box', () => {
+    // 3 "other than TOKEN_ID" assets (NFT, quote token, LP token) — one
+    // more than an ERG pool's own shape ever has, since ERG isn't one of
+    // a box's `assets` entries at all.
+    assert.deepEqual(findPoolLegCandidates(sellTxTT(), TOKEN_ID), [])
+  })
+
+  test('a (2, 3) bound finds it, untouched default behavior for the ERG path', () => {
+    assert.deepEqual(findPoolLegCandidates(sellTxTT(), TOKEN_ID, 2, 3), [TT_POOL_ADDR])
+    // The ERG-path's own fixtures still behave exactly as before with
+    // their default call — this bound change is additive, not a
+    // replacement.
+    assert.deepEqual(findPoolLegCandidates(buyTx(), TOKEN_ID), [POOL_ADDR])
+  })
+})
+
+describe('findTokenTokenSwapCandidate', () => {
+  test('identifies a sell: the traded token paid in, the quote token received out', () => {
+    const tx: ExplorerTx = {
+      id: 'tt-sell-tx',
+      timestamp: 1_700_002_000_000,
+      inputs: [ttPoolBox(1_000, 500), tokenBox('traderAddr', 900_000_000, TOKEN_ID, 100)],
+      outputs: [ttPoolBox(1_100, 400), tokenBox('traderAddr', 900_000_000, QUOTE_TOKEN_ID, 100)],
+    }
+    const candidate = findTokenTokenSwapCandidate(tx, TOKEN_ID, TT_POOL_ADDR, [TT_POOL_ADDR])
+    assert.deepEqual(candidate, {
+      quoteTokenId: QUOTE_TOKEN_ID,
+      type: 'sell',
+      rawAmountToken: 100,
+      rawAmountQuote: 100,
+      wallet: 'traderAddr',
+    })
+  })
+
+  test('identifies a buy: the quote token paid in, the traded token received out', () => {
+    const tx: ExplorerTx = {
+      id: 'tt-buy-tx',
+      timestamp: 1_700_002_100_000,
+      inputs: [ttPoolBox(1_100, 400), tokenBox('traderAddr', 900_000_000, QUOTE_TOKEN_ID, 100)],
+      outputs: [ttPoolBox(1_000, 500), tokenBox('traderAddr', 900_000_000, TOKEN_ID, 100)],
+    }
+    const candidate = findTokenTokenSwapCandidate(tx, TOKEN_ID, TT_POOL_ADDR, [TT_POOL_ADDR])
+    assert.deepEqual(candidate, {
+      quoteTokenId: QUOTE_TOKEN_ID,
+      type: 'buy',
+      rawAmountToken: 100,
+      rawAmountQuote: 100,
+      wallet: 'traderAddr',
+    })
+  })
+
+  test('refuses to guess when two other assets both move opposite the traded token', () => {
+    const SECOND_QUOTE_ID = 'secondQuoteIdXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX'
+    const ambiguousPoolBox = (tokenAmount: number, quoteAmount: number, secondAmount: number): ExplorerTxBox => ({
+      address: TT_POOL_ADDR,
+      value: 6_300_000_000,
+      assets: [
+        { tokenId: POOL_NFT_ID, amount: 1 },
+        { tokenId: TOKEN_ID, amount: tokenAmount },
+        { tokenId: QUOTE_TOKEN_ID, amount: quoteAmount },
+        { tokenId: SECOND_QUOTE_ID, amount: secondAmount },
+      ],
+    })
+    const tx: ExplorerTx = {
+      id: 'tt-ambiguous-tx',
+      timestamp: 1_700_002_200_000,
+      inputs: [ambiguousPoolBox(1_000, 500, 500), tokenBox('traderAddr', 900_000_000, TOKEN_ID, 100)],
+      outputs: [ambiguousPoolBox(1_100, 400, 400), tokenBox('traderAddr', 900_000_000, QUOTE_TOKEN_ID, 100)],
+    }
+    assert.equal(findTokenTokenSwapCandidate(tx, TOKEN_ID, TT_POOL_ADDR, [TT_POOL_ADDR]), null)
+  })
+
+  test('returns null when no other asset actually moved (no real counterparty)', () => {
+    const tx: ExplorerTx = {
+      id: 'tt-no-counterparty-tx',
+      timestamp: 1_700_002_300_000,
+      inputs: [ttPoolBox(1_000, 500)],
+      outputs: [ttPoolBox(1_100, 500)], // traded token moved, quote token didn't — not a real swap
+    }
+    assert.equal(findTokenTokenSwapCandidate(tx, TOKEN_ID, TT_POOL_ADDR, [TT_POOL_ADDR]), null)
+  })
+
+  test('rejects a trade that would attribute the wallet to the miner-fee address', () => {
+    // A buy shape (pool's traded-token side goes DOWN, quote side goes
+    // UP) — wallet lookup for 'buy' checks the OUTPUT holding the traded
+    // token, so that's the side that needs to be the miner-fee address
+    // here, same as the equivalent ERG-path test above.
+    const tx: ExplorerTx = {
+      id: 'tt-miner-fee-only-tx',
+      timestamp: 1_700_002_400_000,
+      inputs: [ttPoolBox(1_100, 400), tokenBox('someAddr', 900_000_000, QUOTE_TOKEN_ID, 100)],
+      outputs: [ttPoolBox(1_000, 500), tokenBox(MINER_FEE_ADDRESS, 900_000_000, TOKEN_ID, 100)],
+    }
+    assert.equal(findTokenTokenSwapCandidate(tx, TOKEN_ID, TT_POOL_ADDR, [TT_POOL_ADDR]), null)
   })
 })

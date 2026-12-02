@@ -38,6 +38,19 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_trades_wallet ON trades (wallet, timestamp);
 `)
 
+// Added 2026-12-02 for token/token swap support (see swapDetection.ts's
+// findTokenTokenSwapCandidate) — the first column ever added to an
+// existing table in this project, so no CREATE-TABLE-time default to rely
+// on. NULL (SQLite's default for an added column, and what every row
+// inserted before this column existed gets) means exactly what it should
+// here: that trade was observed directly against ERG, not triangulated
+// through a second token's own price. A set value names which token this
+// trade's amountErg/priceErg were triangulated through.
+const tradeColumns = db.prepare('PRAGMA table_info(trades)').all() as { name: string }[]
+if (!tradeColumns.some((c) => c.name === 'quote_token_id')) {
+  db.exec('ALTER TABLE trades ADD COLUMN quote_token_id TEXT')
+}
+
 // The tracked-token set itself — every Ergo token with a real, currently-
 // active ERG-quoted market on Spectrum, synced from prices/tokenSelection.ts
 // (re-synced every 30 min, so a newly-listed pool gets picked up without a
