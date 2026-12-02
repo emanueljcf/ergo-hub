@@ -533,6 +533,22 @@ export async function buildSwapTx(
 // only checked `err instanceof Error`. Used by SwapCard for both the
 // Spectrum and LithosDex swap paths.
 export function describeWalletError(err: unknown, fallback: string): string {
+  const raw = rawWalletErrorText(err)
+  if (raw && /ErgoTree v3/i.test(raw)) {
+    // Confirmed live (2026-12-02): a LithosDex pool's contract is an
+    // ErgoTree v3 script (Ergo's v6.0 hard fork), and Nautilus's own
+    // release notes (v2.0.0, 24 Nov 2026 — the version that *added* v3
+    // signing at all) say Ledger and partial signing still don't support
+    // it. A Ledger-connected wallet gets exactly this error on every v3
+    // contract, not just this one swap — worth naming instead of leaving
+    // as a raw SDK error code nobody not already in this codebase would
+    // recognize.
+    return 'Your Ledger device can’t sign this yet — Nautilus added ErgoTree v3 support in Nautilus 2.0.0, but not for Ledger (or partial signing) yet. This isn’t fixable from this site; it needs a future Nautilus update, or a non-Ledger wallet address.'
+  }
+  return raw ?? fallback
+}
+
+function rawWalletErrorText(err: unknown): string | null {
   if (err instanceof Error) return err.message
   if (err && typeof err === 'object') {
     const { info, message, code } = err as { info?: unknown; message?: unknown; code?: unknown }
@@ -540,7 +556,7 @@ export function describeWalletError(err: unknown, fallback: string): string {
     if (text) return typeof code === 'number' ? `${text} (code ${code})` : text
   }
   if (typeof err === 'string' && err.length > 0) return err
-  return fallback
+  return null
 }
 
 // Signs an already-built transaction via the wallet extension — split
