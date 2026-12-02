@@ -123,6 +123,19 @@ export function colorForSymbol(symbol: string): string {
   return FALLBACK_COLORS[hash % FALLBACK_COLORS.length]
 }
 
+// Decimal places the price chart's Y-axis should use for a given price
+// magnitude/currency — mirrors formatErgPrice/formatFiat's own decimals
+// logic. lightweight-charts' axis precision is fixed per series rather
+// than recomputed per label like those two, so without this it defaults
+// to 2 and rounds any sub-cent token price straight to 0.00/0.01, hiding
+// all real price action on the axis (though the OHLC legend, which calls
+// formatErgPrice/formatFiat directly, already showed it correctly).
+export function chartPricePrecision(n: number, currency: DisplayCurrency): number {
+  if (currency === 'ERG') return n >= 1 ? 4 : n >= 0.01 ? 6 : 8
+  if (currency === 'BTC') return n >= 1 ? 4 : n >= 0.001 ? 6 : 8
+  return n >= 0.1 ? 3 : n >= 0.01 ? 4 : 6
+}
+
 export function formatErgPrice(n: number): string {
   const decimals = n >= 1 ? 4 : n >= 0.01 ? 6 : 8
   return `${n.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })} ERG`

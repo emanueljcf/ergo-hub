@@ -19,11 +19,11 @@ import {
   formatCompactErg,
   formatFiat,
   formatCompactFiat,
+  chartPricePrecision,
   convertCandlesToUsd,
   type CandleResolution,
 } from '../lib/tokens.ts'
 import { TokenIcon } from '../components/TokenIcon.tsx'
-import { ErrorBoundary } from '../components/ErrorBoundary.tsx'
 import { ChangeChip } from '../components/ChangeChip.tsx'
 import { TransactionsFeed } from '../components/TransactionsFeed.tsx'
 import { useWallet } from '../hooks/useWallet.tsx'
@@ -34,6 +34,7 @@ import { useErgUsdHistory } from '../hooks/useErgUsdHistory.ts'
 import { useCurrency } from '../hooks/useCurrency.tsx'
 import { truncateAddress } from '../lib/wallet.ts'
 import ergoLogo from '../assets/ergo-logo.svg'
+import { ErrorBoundary } from '../components/ErrorBoundary.tsx'
 
 // Lazy — SwapCard pulls in a heavy WASM-backed dependency
 // (@ergolabs/ergo-sdk) for real swap construction/signing. Loading it
@@ -43,6 +44,7 @@ import ergoLogo from '../assets/ergo-logo.svg'
 // a real incident, not a hypothetical one. Lazy + the ErrorBoundary
 // around it below confine any future failure to this one card.
 const SwapCard = lazy(() => import('../components/SwapCard.tsx').then((m) => ({ default: m.SwapCard })))
+
 
 // Each range pairs a candle resolution with how much of it is initially
 // visible — a real trader wants finer candles for a shorter window (a 90-
@@ -87,6 +89,7 @@ function formatCandleTime(unixSeconds: number, resolution: CandleResolution): st
   if (resolution === '1y') return d.toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric' })
   return d.toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' })
 }
+
 
 export function TokenDetail() {
   // Route is /tokens/:id, where id is a real tokenId or the literal "ERG"
@@ -226,12 +229,26 @@ export function TokenDetail() {
     })
     chartRef.current = chart
 
+    // The axis precision is fixed per series (lightweight-charts default
+    // is 2 decimals), so it's picked from the smallest real price in the
+    // visible data rather than per-candle like the OHLC legend below —
+    // otherwise a cheap token's price rounds straight to 0.00/0.01 on the
+    // Y-axis even though the legend already shows it correctly.
+    let minPrice = Infinity
+    for (const c of displayCandles) {
+      for (const v of [c.open, c.high, c.low, c.close]) {
+        if (v > 0 && v < minPrice) minPrice = v
+      }
+    }
+    const precision = chartPricePrecision(Number.isFinite(minPrice) ? minPrice : 1, chartCurrency)
+
     const candleSeries = chart.addSeries(CandlestickSeries, {
       upColor: '#3FB950',
       downColor: '#F85149',
       borderVisible: false,
       wickUpColor: '#3FB950',
       wickDownColor: '#F85149',
+      priceFormat: { type: 'price', precision, minMove: 1 / 10 ** precision },
     })
     candleSeries.setData(displayCandles.map((c) => ({ ...c, time: c.time as Time })))
     candleSeriesRef.current = candleSeries
@@ -619,15 +636,23 @@ export function TokenDetail() {
                   <div key={h.address} className="flex items-center justify-between text-sm">
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="text-ergo-muted text-xs font-mono w-4 flex-none">{i + 1}</span>
-                      {h.label ? (
-                        <span className="text-xs text-ergo-orange truncate" title={h.address}>{h.label}</span>
-                      ) : (
-                        <span className="font-mono text-xs truncate">{truncateAddress(h.address)}</span>
-                      )}
+                      <a
+                        href={`https://explorer.ergoplatform.com/en/addresses/${h.address}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={h.address}
+                        className={
+                          h.label
+                            ? 'text-xs text-ergo-orange truncate hover:underline'
+                            : 'font-mono text-xs truncate hover:text-ergo-orange transition-colors'
+                        }
+                      >
+                        {h.label ?? truncateAddress(h.address)}
+                      </a>
                     </div>
                     <div className="flex items-center gap-2 flex-none">
                       <span className="font-mono text-xs">{h.amount.toLocaleString('en-US', { maximumFractionDigits: 2 })}</span>
-                      {pct != null && <span className="text-ergo-muted text-xs w-10 text-right">{pct.toFixed(1)}%</span>}
+                      <span className="text-ergo-muted text-xs w-10 text-right">{pct != null ? `${pct.toFixed(1)}%` : ''}</span>
                     </div>
                   </div>
                 )
@@ -643,7 +668,7 @@ export function TokenDetail() {
 
       <footer className="pt-6 text-ergo-muted text-xs">
         {real || isErg || listEntry
-          ? 'Price and volume are live from Spectrum Finance + CoinGecko. '
+          ? 'Price and volume are live from Spectrum Finance (ErgoDEX) + CoinGecko. '
           : 'No live price source found for this token yet. '}
         "Total Volume" is cumulative, not a 24h figure — Spectrum's API doesn't expose one. 24h Volume, historical
         chart, and period changes are built from our own real trade history and only available for tokens we

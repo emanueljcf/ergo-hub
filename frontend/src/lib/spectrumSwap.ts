@@ -403,13 +403,30 @@ export interface BuildSwapOptions {
   uiFeeAddress?: Address
 }
 
+// Plain-text restatement of exactly what assertSafeSwapTx() already
+// verified about the built transaction (recipient/refund key, min
+// output) — see docs/deferred-later.md #3. The guarantee itself is
+// assertSafeSwapTx throwing before this value is ever produced; this is
+// only for showing a human the same facts, so they aren't asked to trust
+// a wallet popup's opaque P2S order-box address on faith.
+export interface SwapConfirmation {
+  poolId: string
+  inputAssetId: string
+  inputAmountRaw: bigint
+  minOutputAssetId: string
+  minOutputAmountRaw: bigint
+  recipientAddress: Address
+}
+
 // Builds the real swap order transaction WITHOUT signing it — split out
 // from signing (below) deliberately, found necessary while debugging a
 // real Nautilus failure with no usable error message: the wrapped, one-
 // shot build+sign helper the SDK also offers gives no way to inspect the
 // exact unsigned transaction sent to the wallet before it's sent. This
 // version returns it, so a caller can log/display it first.
-export async function buildSwapTx(opts: BuildSwapOptions): Promise<{ tx: UnsignedErgoTx; wallet: NautilusWallet }> {
+export async function buildSwapTx(
+  opts: BuildSwapOptions,
+): Promise<{ tx: UnsignedErgoTx; wallet: NautilusWallet; confirmation: SwapConfirmation }> {
   await ensureRustModule()
   const wallet = new NautilusWallet()
   const {
@@ -496,7 +513,16 @@ export async function buildSwapTx(opts: BuildSwapOptions): Promise<{ tx: Unsigne
     changeAddress,
   })
 
-  return { tx, wallet }
+  const confirmation: SwapConfirmation = {
+    poolId: pool.id,
+    inputAssetId: inputAsset.id,
+    inputAmountRaw,
+    minOutputAssetId: minOutput.asset.id,
+    minOutputAmountRaw: extremums.minOutput.amount,
+    recipientAddress: changeAddress,
+  }
+
+  return { tx, wallet, confirmation }
 }
 
 // Signs an already-built transaction via the wallet extension — split

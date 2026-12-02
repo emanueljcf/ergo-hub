@@ -657,7 +657,7 @@ export function Home() {
       </section>
 
       <footer className="pt-8 text-ergo-muted text-xs">
-        Prices are live from Spectrum Finance + CoinGecko. 24h Volume, market cap, holders, and period changes are
+        Prices are live from Spectrum Finance (ErgoDEX) + CoinGecko. 24h Volume, market cap, holders, and period changes are
         computed from our own real trade history for every token we actively track (every real market, not a
         curated subset — Spectrum's API doesn't expose a real time-windowed volume, so we build it ourselves) — "—"
         means no data yet (a token just added, or still backfilling), not zero.
