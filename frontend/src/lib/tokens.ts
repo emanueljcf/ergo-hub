@@ -113,7 +113,13 @@ export function getTokenLogo(tokenId: string | undefined): string | undefined {
   return tokenId ? logosByTokenId.get(tokenId) : undefined
 }
 
-const FALLBACK_COLORS = ['#3B82F6', '#8B5CF6', '#10B981', '#EC4899', '#EAB308', '#F97316', '#06B6D4', '#EF4444']
+// No red/orange here on purpose — ERG itself is always '#FF5722'
+// (ergo-orange) and always present wherever these fallback colors show up
+// (the Wallet Summary donut, token icon circles), so a fallback token
+// landing on red or orange was visually indistinguishable from ERG at a
+// glance. Found live: MEW hashed to '#EF4444', a red close enough to
+// ergo-orange on a thin ring slice to look like the same color.
+const FALLBACK_COLORS = ['#3B82F6', '#8B5CF6', '#10B981', '#EC4899', '#EAB308', '#14B8A6', '#06B6D4', '#6366F1']
 
 // Stable per-symbol color for tokens we don't curate, so the fallback
 // initials-circle doesn't look identical for every unknown token.
