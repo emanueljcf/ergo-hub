@@ -554,19 +554,24 @@ than "the escrow math itself can be tricked" — but it's still a real,
 fairly recent breach at the project operating the contracts in question,
 not a clean record.
 
-**Revised recommendation:** this is a real, inspectable, currently-live,
-Ledger-compatible (v1) contract to build against — a much better
-starting point than anything in the original version of this entry.
-Next concrete step, if this gets picked up: read `contracts/mart/sell.es`
-and the repo's `test/` suite in full (not just the deployed box, which
-only showed the compiled script) to nail down the exact buy-transaction
-shape, then decide whether to (a) just *display* real Mew Mart listings
-(low risk, same model as reading Spectrum/Lithos pools for price data —
-discover live listing boxes by this template hash the same way pool
-discovery already works) before ever attempting (b) building our own
-sign-and-submit buy/sell flow against it, given the backend-compromise
-history above is a real reason to want more eyes on the exact mechanics
-first, not a reason to avoid it outright.
+**Revised recommendation, updated again 2026-12-02:** the user explicitly
+does not want to display Mew Mart's own listings — the goal is ergo-hub's
+own, independent marketplace (its own listings, its own liquidity, not a
+front end onto someone else's). Mew Mart's role here is as a reference
+design, not an integration target: it's the best real, currently-live,
+publicly inspectable, Ledger-compatible (v1) fixed-price NFT sale
+contract found on Ergo, so it's the one worth reading line-by-line before
+designing our own — a genuinely independent contract still needs exactly
+the same cancel/buy/fee logic this one already implements and has running
+on mainnet, and copying a proven shape (the way `lithosSwap.ts` ported
+LithosDex's swap rules rather than inventing new AMM math) is safer than
+designing the escrow logic from scratch. Concrete next step, if this gets
+picked up: read `contracts/mart/sell.es` and the repo's `test/` suite in
+full (not just the deployed box inspected above, which only showed the
+compiled script) to understand the exact register/redeemer shape, then
+design ergo-hub's own listing contract against that understanding —
+distinct tokens/addresses/deployment from Mew Mart's, holding our own
+site's listings, but not reinventing the underlying mechanics.
 
 ---
 
