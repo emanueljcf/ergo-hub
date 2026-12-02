@@ -34,7 +34,7 @@ function describeArc(cx: number, cy: number, r: number, startDeg: number, endDeg
 
 // Built from arc <path>s, not the stroke-dasharray-on-a-circle trick this
 // used before — each slice is now its own independent element, which is
-// what makes a per-slice hover "pop" (thicker stroke, dimmed neighbors)
+// what makes a per-slice hover highlight (dimming every other slice)
 // possible without throwing off any other slice's alignment.
 export function PortfolioDonut({ slices, size = 132, strokeWidth = 16, hoveredKey, onHover }: Props) {
   const total = slices.reduce((s, x) => s + x.value, 0)
@@ -55,25 +55,26 @@ export function PortfolioDonut({ slices, size = 132, strokeWidth = 16, hoveredKe
     return { slice: s, startDeg, endDeg }
   })
 
-  // The hovered arc is re-drawn last so its thicker stroke isn't
-  // partially covered by a neighboring slice.
-  const ordered = hoveredKey != null ? [...arcs.filter((a) => a.slice.key !== hoveredKey), ...arcs.filter((a) => a.slice.key === hoveredKey)] : arcs
-
   return (
     <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="flex-none">
       <circle cx={cx} cy={cy} r={radius} fill="none" stroke="#242A33" strokeWidth={strokeWidth} />
-      {ordered.map(({ slice, startDeg, endDeg }) => {
-        const hovered = hoveredKey === slice.key
-        const dimmed = hoveredKey != null && !hovered
+      {arcs.map(({ slice, startDeg, endDeg }) => {
+        const dimmed = hoveredKey != null && hoveredKey !== slice.key
         return (
+          // Highlighting a hovered slice by growing its stroke-width used
+          // to leave a flat butt-cap notch where it met its (unchanged)
+          // neighbors, and pushed the outer edge past the circle's own
+          // radius margin, clipping against the <svg> viewBox at the top
+          // of the ring. Dimming everything else instead keeps every arc
+          // at the same width always, so the geometry never changes.
           <path
             key={slice.key}
             d={describeArc(cx, cy, radius, startDeg, endDeg)}
             fill="none"
             stroke={slice.color}
-            strokeWidth={hovered ? strokeWidth + 5 : strokeWidth}
+            strokeWidth={strokeWidth}
             opacity={dimmed ? 0.35 : 1}
-            className="cursor-pointer transition-[opacity,stroke-width] duration-150"
+            className="cursor-pointer transition-opacity duration-150"
             onMouseEnter={() => onHover?.(slice)}
             onMouseLeave={() => onHover?.(null)}
           />
