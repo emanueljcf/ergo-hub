@@ -1,7 +1,7 @@
 import { fallbackErgoClient } from '../ergo/fallbackClient.js'
 import { getTrackedTokenIds } from '../db/trackedTokens.js'
 import { ensureTrackedTokensSelected } from './tokenSelection.js'
-import { recordTrades, getBackfillOffset, setBackfillOffset } from '../db/trades.js'
+import { recordTrades, getBackfillOffset, setBackfillOffset, getRecentTrades } from '../db/trades.js'
 import { syncTokenBoxes } from './balanceSync.js'
 // Pure detection logic lives in swapDetection.ts, deliberately separate —
 // see that file's header comment for why (side-effect-free, safe to
@@ -205,6 +205,12 @@ function startComputing(tokenId: string): Promise<SwapsResult> {
 export function getRecentSwaps(tokenId: string): SwapTrade[] {
   const cached = cache.get(tokenId)
   if (!cached || Date.now() - cached.ts >= CACHE_TTL_MS) startComputing(tokenId)
+  // Tracked tokens have their full history backfilled into the ledger
+  // regardless (see backfillTrackedTokensLoop) — read that directly rather
+  // than the live scan's own cache, which only covers whatever real trade
+  // happened to land inside the newest ~100 box-history entries. See
+  // db/trades.ts's getRecentTrades for why that window isn't reliable.
+  if (isTrackedToken(tokenId)) return getRecentTrades(tokenId, MAX_TRADES)
   return cached?.data.trades ?? []
 }
 

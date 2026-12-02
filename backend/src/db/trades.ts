@@ -21,6 +21,11 @@ const sinceStmt = db.prepare<{ tokenId: string; since: number }, TradeRow>(
    WHERE token_id = @tokenId AND timestamp >= @since ORDER BY timestamp ASC`,
 )
 
+const recentStmt = db.prepare<{ tokenId: string; limit: number }, TradeRow>(
+  `SELECT tx_id, timestamp, type, price_erg, amount_token, amount_erg, wallet FROM trades
+   WHERE token_id = @tokenId ORDER BY timestamp DESC LIMIT @limit`,
+)
+
 export function recordTrades(tokenId: string, trades: SwapTrade[]): void {
   const insertMany = db.transaction((rows: SwapTrade[]) => {
     for (const t of rows) {
@@ -41,6 +46,28 @@ export function recordTrades(tokenId: string, trades: SwapTrade[]): void {
 
 export function getTradesSince(tokenId: string, sinceMs: number): TradeRow[] {
   return sinceStmt.all({ tokenId, since: sinceMs })
+}
+
+// Most recent trades straight from the ledger — the real fix for a bug
+// found live on LIT (2026-12-02): computeRecentSwaps() (swaps.ts) only
+// scans the newest ~100 box-history entries for the traded token, which
+// works for a quiet token but goes silently empty for one with heavy
+// unrelated on-chain traffic (LIT alone had 134k+ box appearances; its
+// one real trade from ~50 minutes earlier was already outside that
+// window). The full backfill (backfillTrades) already walks this token's
+// entire history into this same table regardless, so for any tracked
+// token the ledger itself is both complete and current — no reason for
+// "recent trades" to depend on that narrow live scan at all.
+export function getRecentTrades(tokenId: string, limit: number): SwapTrade[] {
+  return recentStmt.all({ tokenId, limit }).map((r) => ({
+    txId: r.tx_id,
+    timestamp: r.timestamp,
+    type: r.type as SwapTrade['type'],
+    priceErg: r.price_erg,
+    amountToken: r.amount_token,
+    amountErg: r.amount_erg,
+    wallet: r.wallet,
+  }))
 }
 
 const tradeCountsStmt = db.prepare<[], { token_id: string; count: number }>(
