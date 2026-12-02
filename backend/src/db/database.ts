@@ -35,6 +35,7 @@ db.exec(`
     PRIMARY KEY (token_id, tx_id)
   );
   CREATE INDEX IF NOT EXISTS idx_trades_token_time ON trades (token_id, timestamp);
+  CREATE INDEX IF NOT EXISTS idx_trades_wallet ON trades (wallet, timestamp);
 `)
 
 // The tracked-token set itself — every Ergo token with a real, currently-

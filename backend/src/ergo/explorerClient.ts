@@ -114,8 +114,15 @@ export class ExplorerClient {
   async getAddressTransactions(address: string, limit = 15): Promise<AddressTxSummary[]> {
     const res = await fetchWithTimeout(`${BASE_URL}/api/v1/addresses/${address}/transactions?limit=${limit}`)
     if (!res.ok) throw new Error(`Explorer API ${res.status}`)
+    // Explorer's real response items are full transactions (every
+    // input/output, scripts included) — the `as` cast below used to claim
+    // this already matched AddressTxSummary's 3 fields, which was never
+    // true; it silently forwarded the whole raw transaction all the way
+    // out through routes/portfolio.ts's response. Found while adding real
+    // trade detail there (2026-12-02) and seeing a multi-KB payload where
+    // a few bytes were expected. Trimmed explicitly now.
     const data = (await res.json()) as { items: AddressTxSummary[] }
-    return data.items
+    return data.items.map((item) => ({ id: item.id, timestamp: item.timestamp, numConfirmations: item.numConfirmations }))
   }
 
   async getTokenInfo(tokenId: string): Promise<TokenRegistrationInfo> {

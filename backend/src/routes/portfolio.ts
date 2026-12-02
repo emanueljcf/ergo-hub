@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { ExplorerClient, type AddressTxSummary } from '../ergo/explorerClient.js'
 import { getErgPriceUsd } from '../prices/coingecko.js'
 import { getAddressLabel } from '../ergo/labels.js'
+import { getTradesByWallet, type WalletTrade } from '../db/trades.js'
 
 const explorer = new ExplorerClient()
 const NANOERG_PER_ERG = 1_000_000_000
@@ -99,9 +100,24 @@ export async function portfolioRoutes(app: FastifyInstance) {
     const merged = new Map<string, AddressTxSummary>()
     for (const txs of perAddress) for (const tx of txs) merged.set(tx.id, tx)
 
+    // Real swap detail (what/how much/which token) for any of these
+    // addresses' trades — same ledger TokenDetail's own trade feed reads,
+    // so a wallet's history gets "0.05 ERG -> LIT" detail instead of a
+    // bare txId. Also inserted into `merged` if Explorer's own (generic,
+    // unfiltered) recent-transactions list didn't happen to include it —
+    // same bug class just fixed for TokenDetail (swaps.ts, 2026-12-02): a
+    // wallet with enough non-swap activity could otherwise crowd its own
+    // real trades out of a plain top-15-by-recency list.
+    const tradesByTxId = new Map<string, WalletTrade>()
+    for (const addr of addressList) for (const t of getTradesByWallet(addr, 15)) tradesByTxId.set(t.txId, t)
+    for (const [txId, trade] of tradesByTxId) {
+      if (!merged.has(txId)) merged.set(txId, { id: txId, timestamp: trade.timestamp, numConfirmations: 1 })
+    }
+
     const transactions = Array.from(merged.values())
       .sort((a, b) => b.timestamp - a.timestamp)
       .slice(0, 15)
+      .map((tx) => ({ ...tx, trade: tradesByTxId.get(tx.id) ?? null }))
 
     return { transactions }
   })

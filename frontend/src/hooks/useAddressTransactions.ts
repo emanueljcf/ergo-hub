@@ -1,9 +1,23 @@
 import { useEffect, useState } from 'react'
 
+// Present only when this transaction is a real, detected swap by this
+// address — same ledger TokenDetail's own trade feed reads (see
+// db/trades.ts's getTradesByWallet). Absent for a plain transfer/other tx,
+// which the UI falls back to showing as a bare txId + time for.
+export interface AddressTxTrade {
+  tokenId: string
+  symbol: string
+  type: 'buy' | 'sell'
+  priceErg: number
+  amountToken: number
+  amountErg: number
+}
+
 export interface AddressTxSummary {
   id: string
   timestamp: number
   numConfirmations: number
+  trade: AddressTxTrade | null
 }
 
 export function useAddressTransactions(address: string | undefined) {

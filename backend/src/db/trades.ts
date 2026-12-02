@@ -70,6 +70,51 @@ export function getRecentTrades(tokenId: string, limit: number): SwapTrade[] {
   }))
 }
 
+export interface WalletTrade {
+  txId: string
+  tokenId: string
+  symbol: string
+  timestamp: number
+  type: 'buy' | 'sell'
+  priceErg: number
+  amountToken: number
+  amountErg: number
+}
+
+interface WalletTradeRow {
+  tx_id: string
+  token_id: string
+  symbol: string
+  timestamp: number
+  type: string
+  price_erg: number
+  amount_token: number
+  amount_erg: number
+}
+
+// Joined with tracked_tokens for the symbol, not left to the caller to
+// resolve per row — this is what lets a wallet's trade history show "0.05
+// ERG -> LIT" with a working token link, same detail level TokenDetail's
+// own trade feed already has, instead of a bare txId.
+const byWalletStmt = db.prepare<{ wallet: string; limit: number }, WalletTradeRow>(
+  `SELECT t.tx_id, t.token_id, tt.symbol, t.timestamp, t.type, t.price_erg, t.amount_token, t.amount_erg
+   FROM trades t JOIN tracked_tokens tt ON tt.token_id = t.token_id
+   WHERE t.wallet = @wallet ORDER BY t.timestamp DESC LIMIT @limit`,
+)
+
+export function getTradesByWallet(wallet: string, limit: number): WalletTrade[] {
+  return byWalletStmt.all({ wallet, limit }).map((r) => ({
+    txId: r.tx_id,
+    tokenId: r.token_id,
+    symbol: r.symbol,
+    timestamp: r.timestamp,
+    type: r.type as WalletTrade['type'],
+    priceErg: r.price_erg,
+    amountToken: r.amount_token,
+    amountErg: r.amount_erg,
+  }))
+}
+
 const tradeCountsStmt = db.prepare<[], { token_id: string; count: number }>(
   'SELECT token_id, COUNT(*) as count FROM trades GROUP BY token_id',
 )

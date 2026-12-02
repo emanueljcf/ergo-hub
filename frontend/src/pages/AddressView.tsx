@@ -1,4 +1,4 @@
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, Link } from 'react-router-dom'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
 import { useAddressPortfolio } from '../hooks/useAddressPortfolio.ts'
 import { useAddressTransactions } from '../hooks/useAddressTransactions.ts'
@@ -6,6 +6,7 @@ import { usePrices } from '../hooks/usePrices.ts'
 import { useCurrency } from '../hooks/useCurrency.tsx'
 import { PortfolioPanels } from '../components/PortfolioPanels.tsx'
 import { truncateAddress } from '../lib/wallet.ts'
+import { formatFiat } from '../lib/tokens.ts'
 
 function formatTime(ts: number): string {
   return new Date(ts).toLocaleString('en-US', {
@@ -78,18 +79,53 @@ export function AddressView() {
           <p className="text-ergo-muted text-sm px-4.5 py-6 text-center">No recent transactions found.</p>
         ) : (
           <div className="divide-y divide-ergo-border">
-            {transactions.map((tx) => (
-              <a
-                key={tx.id}
-                href={`https://explorer.ergoplatform.com/en/transactions/${tx.id}`}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center justify-between px-4.5 py-2.5 text-sm hover:bg-white/[0.025] transition-colors"
-              >
-                <span className="font-mono text-xs text-ergo-muted">{truncateAddress(tx.id)}</span>
-                <span className="text-ergo-muted text-xs">{formatTime(tx.timestamp)}</span>
-              </a>
-            ))}
+            {transactions.map((tx) =>
+              tx.trade ? (
+                <a
+                  key={tx.id}
+                  href={`https://explorer.ergoplatform.com/en/transactions/${tx.id}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center justify-between px-4.5 py-2.5 text-sm hover:bg-white/[0.025] transition-colors gap-3"
+                >
+                  <span
+                    className={`text-xs font-bold px-2 py-0.5 rounded uppercase tracking-wide flex-none ${
+                      tx.trade.type === 'buy' ? 'text-ergo-up bg-ergo-up/10' : 'text-ergo-down bg-ergo-down/10'
+                    }`}
+                  >
+                    {tx.trade.type}
+                  </span>
+                  <span className="flex-1 min-w-0 truncate">
+                    {tx.trade.amountToken.toLocaleString('en-US', { maximumFractionDigits: 2 })}{' '}
+                    <Link
+                      to={`/tokens/${tx.trade.tokenId}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="text-ergo-orange hover:underline"
+                    >
+                      {tx.trade.symbol}
+                    </Link>{' '}
+                    {tx.trade.type === 'buy' ? 'bought with' : 'sold for'} {tx.trade.amountErg.toLocaleString('en-US', { maximumFractionDigits: 3 })} ERG
+                    <span className="text-ergo-muted">
+                      {' '}
+                      ({prices?.ergUsd != null ? formatFiat(tx.trade.priceErg * prices.ergUsd, currency, prices?.fxPerUsd ?? null) : `${tx.trade.priceErg.toFixed(6)} ERG`}
+                      /{tx.trade.symbol})
+                    </span>
+                  </span>
+                  <span className="text-ergo-muted text-xs flex-none">{formatTime(tx.timestamp)}</span>
+                </a>
+              ) : (
+                <a
+                  key={tx.id}
+                  href={`https://explorer.ergoplatform.com/en/transactions/${tx.id}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center justify-between px-4.5 py-2.5 text-sm hover:bg-white/[0.025] transition-colors"
+                >
+                  <span className="font-mono text-xs text-ergo-muted">{truncateAddress(tx.id)}</span>
+                  <span className="text-ergo-muted text-xs">{formatTime(tx.timestamp)}</span>
+                </a>
+              ),
+            )}
           </div>
         )}
       </section>
