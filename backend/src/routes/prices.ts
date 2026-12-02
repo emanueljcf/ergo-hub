@@ -1,8 +1,9 @@
 import type { FastifyInstance, FastifyBaseLogger } from 'fastify'
 import { getErgRates, getErgMarketData, type ErgRates, type ErgMarketData } from '../prices/coingecko.js'
-import { getAllErgMarkets, type ErgMarket } from '../prices/spectrum.js'
+import { getAllMarkets, type ErgMarket } from '../prices/markets.js'
 import { getTokenStats, type TokenStats, type HolderEntry } from '../prices/tokenStats.js'
-import { getTrackedTokenIds } from '../db/trackedTokens.js'
+import { getTrackedTokenIds, getTrackedTokens } from '../db/trackedTokens.js'
+import { MIN_ERG_LIQUIDITY } from '../prices/tokenSelection.js'
 import { getPoolReserves } from '../prices/swaps.js'
 import { isPlausiblePoolReserve } from '../prices/swapDetection.js'
 import { getNodeStats, type NodeStats } from '../prices/nodeStats.js'
@@ -24,20 +25,63 @@ const PRICES_TTL_MS = 15_000
 // data is touched. Investigated 2026-10-28: USE's only "pool" Spectrum
 // (and CruxFinance, independently confirmed against their own backend
 // API) lists is a dust box — 0.004 ERG liquidity, zero trades ever since
-// it was created — not a real market. Nothing stops Spectrum's listing
-// from flickering this back into getAllErgMarkets() at any point, and
-// there's no minimum-liquidity gate before a market's priceErg/priceUsd
-// gets surfaced, so without this, a real relisting (or another dust
-// flicker) would start showing a meaningless price again. Revisit if a
-// token here ever gets a real pool with real liquidity.
+// it was created — not a real market. tokenSelection.ts's MIN_ERG_LIQUIDITY
+// gate (added later) and computeAutoHiddenTokenIds below now cover this
+// class of problem automatically for anything discovered from here on —
+// this manual list stays only for USE itself (already tracked before that
+// gate existed) and as an escape hatch for a case neither rule catches.
+// Revisit if a token here ever gets a real pool with real liquidity.
 const MANUALLY_HIDDEN_TOKEN_IDS = new Set([
   'a55b8735ed1a99e46c2c89f8994aacdf4b1109bdcf682f1e5b34479c6e392669', // USE (DexyUSD) — see comment above
 ])
 
+// Automatic counterpart to the manual list above — for tokens discovered
+// through tokenSelection.ts's MIN_ERG_LIQUIDITY gate (see that file) that
+// slipped in anyway (e.g. an on-chain pool whose reserve was briefly
+// pumped above the floor right at launch, then drained) or a brand-new
+// listing that just never found real traders. Neither "All" nor "Spam
+// off" should become a graveyard of dead pools that grows forever as more
+// DEXs get added — but a token only ever earns this by BOTH being old
+// enough to judge fairly AND still showing no real activity, never from
+// being new: a genuinely new token with real liquidity/trades from day
+// one is never touched by this, and keeps showing in "All" immediately.
+// Same "hide, never delete" rule as MANUALLY_HIDDEN_TOKEN_IDS — nothing
+// here removes a row from tracked_tokens/trades/token_boxes, it only
+// leaves a market out of the payload those tables feed.
+const STALE_GRACE_PERIOD_MS = 14 * 24 * 60 * 60 * 1000 // 14 days
+const STALE_MAX_LIFETIME_TRADES = 5
+
+function computeAutoHiddenTokenIds(
+  tracked: ReturnType<typeof getTrackedTokens>,
+  tradeCounts: Record<string, number>,
+  marketsByTokenId: Map<string, ErgMarket>,
+  rosenAssetTokenIds: Set<string>,
+): Set<string> {
+  const now = Date.now()
+  const hidden = new Set<string>()
+  for (const t of tracked) {
+    // A real Rosen Bridge asset is exempt, same as the frontend's "Spam
+    // off" tab (Home.tsx) already exempts them from its own trade-count
+    // filter — some real bridged assets (rsLQ, rsDOG, rsMIM, rsGIZMO, all
+    // confirmed live in the real registry) genuinely have near-zero
+    // trades/liquidity in our own ledger despite being real, not spam.
+    // Found live while first validating this rule: without this check it
+    // hid exactly those four alongside real meme/rug tokens like the same
+    // age/trade profile.
+    if (rosenAssetTokenIds.has(t.tokenId)) continue
+    if (t.addedAt == null || now - t.addedAt < STALE_GRACE_PERIOD_MS) continue
+    const trades = tradeCounts[t.tokenId] ?? 0
+    if (trades >= STALE_MAX_LIFETIME_TRADES) continue
+    const liquidity = marketsByTokenId.get(t.tokenId)?.volumeErg ?? 0
+    if (liquidity < MIN_ERG_LIQUIDITY) hidden.add(t.tokenId)
+  }
+  return hidden
+}
+
 async function buildPricesPayload(log: FastifyBaseLogger) {
   const [rates, allMarketsRaw, ergMarketData, nodeStats] = await Promise.all([
     getErgRates().catch(() => null as ErgRates | null),
-    getAllErgMarkets().catch(() => [] as ErgMarket[]),
+    getAllMarkets().catch(() => [] as ErgMarket[]),
     getErgMarketData().catch(() => null as ErgMarketData | null),
     getNodeStats().catch(() => null as NodeStats | null),
     // Not destructured — just makes sure the very first payload build
@@ -46,9 +90,22 @@ async function buildPricesPayload(log: FastifyBaseLogger) {
     // than serving an empty set for however long that first fetch takes.
     ensureRosenAssetsLoaded().catch(() => undefined),
   ])
+  // tradeCounts/trackedTokens are read here (not down where tokens[] used
+  // to compute them) because computeAutoHiddenTokenIds below needs both
+  // before the hide filter runs.
+  const tradeCountsForHiding = getTradeCounts()
+  const autoHiddenTokenIds = computeAutoHiddenTokenIds(
+    getTrackedTokens(),
+    tradeCountsForHiding,
+    new Map(allMarketsRaw.map((m) => [m.tokenId, m])),
+    new Set(getRosenAssetTokenIds()),
+  )
   // Filtered once, here, so every downstream use (marketsByTokenId, list,
-  // TVL) is automatically clean — see MANUALLY_HIDDEN_TOKEN_IDS above.
-  const allMarkets = allMarketsRaw.filter((m) => !MANUALLY_HIDDEN_TOKEN_IDS.has(m.tokenId))
+  // TVL) is automatically clean — see MANUALLY_HIDDEN_TOKEN_IDS and
+  // computeAutoHiddenTokenIds above.
+  const allMarkets = allMarketsRaw.filter(
+    (m) => !MANUALLY_HIDDEN_TOKEN_IDS.has(m.tokenId) && !autoHiddenTokenIds.has(m.tokenId),
+  )
   // Synchronous now — a local SQL query, not a live public-API fetch (see
   // tokenStats.ts) — but still wrapped in try/catch: this used to be an
   // async call inside the Promise.all above with its own .catch(), and
@@ -75,11 +132,12 @@ async function buildPricesPayload(log: FastifyBaseLogger) {
     log.error(err, 'getTokenMeta() failed — serving prices without description/totalSupply')
   }
   const trackedTokenIds = getTrackedTokenIds()
-  // allMarkets already covers every ERG-quoted market on Spectrum (deduped
-  // by tokenId) — looking tracked tokens up here instead of a separate
-  // fetch removes the need for a second, ticker-name-based lookup that
-  // could silently drift out of sync with Spectrum's actual listings (the
-  // old TICKER_MAP approach this replaced).
+  // allMarkets already covers every ERG-quoted market on any known DEX
+  // (Spectrum's API, plus Lithos/Crux read on-chain — see markets.ts),
+  // deduped by tokenId — looking tracked tokens up here instead of a
+  // separate fetch removes the need for a second, ticker-name-based
+  // lookup that could silently drift out of sync with the DEXes' actual
+  // listings (the old TICKER_MAP approach this replaced).
   const marketsByTokenId = new Map(allMarkets.map((m) => [m.tokenId, m]))
 
   const ergUsd = rates?.usd ?? null
@@ -125,11 +183,11 @@ async function buildPricesPayload(log: FastifyBaseLogger) {
       tradeCount: number
     }
   > = {}
-  const tradeCounts = getTradeCounts()
+  const tradeCounts = tradeCountsForHiding
 
   for (const [symbol, tokenId] of Object.entries(trackedTokenIds)) {
     const market = marketsByTokenId.get(tokenId)
-    if (!market) continue // no active Spectrum pool right now — self-heals next poll if one reappears
+    if (!market) continue // no active pool on any known DEX right now — self-heals next poll if one reappears
 
     // Per-token try/catch — one token's data throwing (a SQL error, a bad
     // row) shouldn't cost every other token its place in the response.

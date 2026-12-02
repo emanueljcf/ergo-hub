@@ -18,21 +18,66 @@ function fetchWithTimeout(url: string): Promise<Response> {
   return fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
 }
 
-export class NodeClient {
-  // Per-token decimals, fetched once and cached — the node's box endpoints
-  // (unlike the public Explorer API's) don't include decimals on each
-  // asset entry, only the raw amount, so this fills that gap without a
-  // decimals lookup on every single box.
-  private decimalsCache = new Map<string, number>()
+export interface NodeTokenInfo {
+  name: string
+  decimals: number
+}
 
-  private async getDecimals(tokenId: string): Promise<number> {
-    const cached = this.decimalsCache.get(tokenId)
-    if (cached != null) return cached
+export interface NodeBoxAsset {
+  tokenId: string
+  amount: number
+}
+
+export interface NodeBox {
+  boxId: string
+  value: number
+  assets: NodeBoxAsset[]
+}
+
+export class NodeClient {
+  // Per-token name+decimals, fetched once and cached — the node's box
+  // endpoints (unlike the public Explorer API's) don't include decimals on
+  // each asset entry, only the raw amount, so this fills that gap without a
+  // lookup on every single box. Also backs defi/onchainPool.ts's pool
+  // readers, which need a token's declared name (the node knows it
+  // directly, no DEX API involved).
+  private tokenInfoCache = new Map<string, NodeTokenInfo>()
+
+  async getTokenInfo(tokenId: string): Promise<NodeTokenInfo> {
+    const cached = this.tokenInfoCache.get(tokenId)
+    if (cached) return cached
     const res = await fetchWithTimeout(`${NODE_URL}/blockchain/token/byId/${tokenId}`)
     if (!res.ok) throw new Error(`Ergo node ${res.status}`)
-    const info = (await res.json()) as { decimals: number }
-    this.decimalsCache.set(tokenId, info.decimals)
-    return info.decimals
+    const info = (await res.json()) as NodeTokenInfo
+    this.tokenInfoCache.set(tokenId, info)
+    return info
+  }
+
+  private async getDecimals(tokenId: string): Promise<number> {
+    return (await this.getTokenInfo(tokenId)).decimals
+  }
+
+  // Every currently-unspent box whose ErgoTree matches this template hash
+  // (the contract's "shape" — e.g. every Lithos or Crux ERG/token pool box,
+  // whatever pair it trades) — see defi/onchainPool.ts for why this is how
+  // we see DEXs with no public price API. Paginates sequentially; pool
+  // counts per DEX are small (single/double digits as of 2026-12), so
+  // there's no need for the parallel-batch fetching
+  // getUnspentHoldersByTokenId uses for much larger per-token box counts.
+  async getUnspentBoxesByTemplateHash(templateHash: string, limit = 500): Promise<NodeBox[]> {
+    const boxes: NodeBox[] = []
+    const pageSize = 100
+    for (let offset = 0; boxes.length < limit; offset += pageSize) {
+      const res = await fetchWithTimeout(
+        `${NODE_URL}/blockchain/box/unspent/byTemplateHash/${templateHash}?offset=${offset}&limit=${pageSize}`,
+      )
+      if (!res.ok) throw new Error(`Ergo node ${res.status}`)
+      const page = (await res.json()) as NodeBox[]
+      if (page.length === 0) break
+      boxes.push(...page)
+      if (page.length < pageSize) break
+    }
+    return boxes.slice(0, limit)
   }
 
   // Every currently-unspent box holding this token — same contract as

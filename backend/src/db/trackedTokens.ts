@@ -4,12 +4,19 @@ export interface TrackedToken {
   symbol: string
   tokenId: string
   rank: number
+  // Only ever set on read (getTrackedTokens) — insertTrackedTokens doesn't
+  // take it, it's stamped internally at first insert and never updated on
+  // conflict (see insertStmt's ON CONFLICT clause below), so it's a real
+  // "first seen as tracked" timestamp. Powers the stale-new-token auto-hide
+  // rule in prices.ts.
+  addedAt?: number
 }
 
 interface TrackedTokenRow {
   symbol: string
   token_id: string
   rank: number
+  added_at: number
 }
 
 const insertStmt = db.prepare<{ symbol: string; tokenId: string; rank: number; addedAt: number }>(
@@ -22,11 +29,13 @@ const findBySymbolStmt = db.prepare<{ symbol: string }, { token_id: string }>(
 const findByTokenIdStmt = db.prepare<{ tokenId: string }, { symbol: string }>(
   `SELECT symbol FROM tracked_tokens WHERE token_id = @tokenId`,
 )
-const allStmt = db.prepare<[], TrackedTokenRow>(`SELECT symbol, token_id, rank FROM tracked_tokens ORDER BY rank ASC`)
+const allStmt = db.prepare<[], TrackedTokenRow>(
+  `SELECT symbol, token_id, rank, added_at FROM tracked_tokens ORDER BY rank ASC`,
+)
 const countStmt = db.prepare<[], { n: number }>(`SELECT COUNT(*) as n FROM tracked_tokens`)
 
 export function getTrackedTokens(): TrackedToken[] {
-  return allStmt.all().map((r) => ({ symbol: r.symbol, tokenId: r.token_id, rank: r.rank }))
+  return allStmt.all().map((r) => ({ symbol: r.symbol, tokenId: r.token_id, rank: r.rank, addedAt: r.added_at }))
 }
 
 // The shape every existing consumer (tokenStats, swaps, tokenMeta,
