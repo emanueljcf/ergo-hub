@@ -526,6 +526,23 @@ export async function buildSwapTx(
   return { tx, wallet, confirmation }
 }
 
+// EIP-12 wallets commonly reject sign_tx/submit_tx with a plain
+// {code, info} object rather than throwing a real Error — confirmed live
+// (Nautilus) via a real failed swap attempt whose actual reason was
+// silently collapsed into a generic "Swap failed" because callers here
+// only checked `err instanceof Error`. Used by SwapCard for both the
+// Spectrum and LithosDex swap paths.
+export function describeWalletError(err: unknown, fallback: string): string {
+  if (err instanceof Error) return err.message
+  if (err && typeof err === 'object') {
+    const { info, message, code } = err as { info?: unknown; message?: unknown; code?: unknown }
+    const text = [info, message].find((v): v is string => typeof v === 'string' && v.length > 0)
+    if (text) return typeof code === 'number' ? `${text} (code ${code})` : text
+  }
+  if (typeof err === 'string' && err.length > 0) return err
+  return fallback
+}
+
 // Signs an already-built transaction via the wallet extension — split
 // from buildSwapTx (above) so a caller can inspect the exact unsigned
 // transaction first (see that function's comment for why).

@@ -3,7 +3,16 @@ import { ArrowDown, Loader2, Settings2, ExternalLink, ShieldCheck } from 'lucide
 import type { UnsignedErgoTx } from '@ergolabs/ergo-sdk'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { truncateAddress } from '../lib/wallet.ts'
-import { signSwapTx, submitSignedSwap, parseDecimalToRaw, formatRawAmount, DEFAULT_MAX_SLIPPAGE_PERCENT, type NautilusWallet, type SwapConfirmation } from '../lib/spectrumSwap.ts'
+import {
+  signSwapTx,
+  submitSignedSwap,
+  parseDecimalToRaw,
+  formatRawAmount,
+  describeWalletError,
+  DEFAULT_MAX_SLIPPAGE_PERCENT,
+  type NautilusWallet,
+  type SwapConfirmation,
+} from '../lib/spectrumSwap.ts'
 import { findLithosPool, previewLithosSwap, buildLithosSwapTx, type LithosPool } from '../lib/lithosSwap.ts'
 
 interface Props {
@@ -109,8 +118,9 @@ export function SwapCard({ tokenId, tokenSymbol, expectedPriceErg }: Props) {
       setPendingSwap(built)
       setStatus('reviewing')
     } catch (err) {
+      console.error('ergo-hub: swap build failed', err)
       setStatus('error')
-      setErrorMessage(err instanceof Error ? err.message : 'Could not build swap transaction')
+      setErrorMessage(describeWalletError(err, 'Could not build swap transaction'))
     }
   }
 
@@ -134,8 +144,9 @@ export function SwapCard({ tokenId, tokenSymbol, expectedPriceErg }: Props) {
       setInputText('')
       setPendingSwap(null)
     } catch (err) {
+      console.error('ergo-hub: swap sign/submit failed', err)
       setStatus('error')
-      setErrorMessage(err instanceof Error ? err.message : 'Swap failed')
+      setErrorMessage(describeWalletError(err, 'Swap failed'))
       setPendingSwap(null)
     }
   }
