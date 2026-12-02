@@ -1,5 +1,6 @@
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
-import { ArrowLeft, ExternalLink, History } from 'lucide-react'
+import { ArrowLeft, ExternalLink, History, ChevronDown, Check } from 'lucide-react'
 import { useAddressPortfolio } from '../hooks/useAddressPortfolio.ts'
 import { useAddressTransactions } from '../hooks/useAddressTransactions.ts'
 import { usePrices } from '../hooks/usePrices.ts'
@@ -38,8 +39,41 @@ interface Props {
 // twice.
 export function WalletOverview({ addresses, fallbackTitle, showBackButton }: Props) {
   const navigate = useNavigate()
-  const primaryAddress = addresses[0] ?? ''
-  const { data, loading, error } = useAddressPortfolio(addresses.length > 0 ? addresses : undefined)
+  const addressKey = addresses.join(',')
+
+  // Which of this wallet's addresses to actually include — defaults to
+  // all of them (the normal "aggregated" view). Resets whenever the
+  // address list itself changes (e.g. the connected wallet reports a
+  // different set) rather than carrying a stale selection over.
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(addresses))
+  useEffect(() => setSelected(new Set(addresses)), [addressKey])
+
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const pickerRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!pickerOpen) return
+    const onClickOutside = (e: MouseEvent) => {
+      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) setPickerOpen(false)
+    }
+    document.addEventListener('mousedown', onClickOutside)
+    return () => document.removeEventListener('mousedown', onClickOutside)
+  }, [pickerOpen])
+
+  function toggleAddress(addr: string) {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (next.has(addr)) {
+        if (next.size > 1) next.delete(addr) // always keep at least one isolated
+      } else {
+        next.add(addr)
+      }
+      return next
+    })
+  }
+
+  const activeAddresses = addresses.filter((a) => selected.has(a))
+  const primaryAddress = activeAddresses[0] ?? addresses[0] ?? ''
+  const { data, loading, error } = useAddressPortfolio(activeAddresses.length > 0 ? activeAddresses : undefined)
   const transactions = useAddressTransactions(primaryAddress || undefined)
   const { data: prices } = usePrices()
   const { currency } = useCurrency()
@@ -66,12 +100,70 @@ export function WalletOverview({ addresses, fallbackTitle, showBackButton }: Pro
             )}
           </h1>
           {data?.addressLabel && <p className="text-ergo-muted text-xs mt-0.5">{data.addressLabel.description}</p>}
-          <p className="text-ergo-muted text-sm mt-1 font-mono flex items-center gap-2 flex-wrap">
+          {/* A <div>, not a <p> — a dropdown anchor below needs to nest a
+              block-level panel, and a <p> can't contain one (same class of
+              invalid-nesting bug as the <a>-in-<a> ones fixed elsewhere in
+              this app). */}
+          <div className="text-ergo-muted text-sm mt-1 font-mono flex items-center gap-2 flex-wrap">
             {truncateAddress(primaryAddress)}
             {addresses.length > 1 && (
-              <span className="text-ergo-orange">
-                + {addresses.length - 1} other address{addresses.length > 2 ? 'es' : ''} (aggregated)
-              </span>
+              <div ref={pickerRef} className="relative">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setPickerOpen((o) => !o)
+                  }}
+                  className="flex items-center gap-1 text-ergo-orange hover:text-ergo-orange/80 transition-colors"
+                >
+                  {activeAddresses.length === addresses.length
+                    ? `+ ${addresses.length - 1} other address${addresses.length > 2 ? 'es' : ''} (aggregated)`
+                    : `${activeAddresses.length} of ${addresses.length} addresses`}
+                  <ChevronDown size={12} className={`transition-transform ${pickerOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {pickerOpen && (
+                  <div className="absolute left-0 top-full mt-1.5 w-72 max-h-72 overflow-y-auto bg-ergo-panel border border-ergo-border rounded-md shadow-lg z-50">
+                    <div className="px-3 py-2 border-b border-ergo-border flex items-center justify-between sticky top-0 bg-ergo-panel">
+                      <span className="text-ergo-muted text-xs uppercase tracking-wide">Isolate addresses</span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setSelected(new Set(addresses))
+                        }}
+                        className="text-ergo-orange text-xs hover:underline"
+                      >
+                        Select all
+                      </button>
+                    </div>
+                    {addresses.map((addr, i) => {
+                      const isSelected = selected.has(addr)
+                      return (
+                        <button
+                          key={addr}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            toggleAddress(addr)
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 text-sm hover:bg-white/5 transition-colors text-left"
+                        >
+                          <span
+                            className={`w-4 h-4 rounded border flex items-center justify-center flex-none ${
+                              isSelected ? 'bg-ergo-orange border-ergo-orange' : 'border-ergo-chrome/40'
+                            }`}
+                          >
+                            {isSelected && <Check size={11} className="text-white" />}
+                          </span>
+                          <span className="truncate flex-1 min-w-0">{truncateAddress(addr)}</span>
+                          {i === 0 && <span className="text-ergo-muted text-[0.65rem] flex-none">primary</span>}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
             )}
             {data?.walletSince != null && (
               <span
@@ -81,7 +173,7 @@ export function WalletOverview({ addresses, fallbackTitle, showBackButton }: Pro
                 <History size={11} /> Started {formatMonthYear(data.walletSince)}
               </span>
             )}
-          </p>
+          </div>
         </div>
         {primaryAddress && (
           <a
