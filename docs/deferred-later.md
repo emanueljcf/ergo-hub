@@ -647,6 +647,33 @@ is real engineering effort, unscoped here) and does not remove the legal
 question, only possibly changes which way it leans. Worth a real legal
 answer before any further engineering time goes into either part.
 
+**Other games fitting this exact shape** (site runs the game, chain only
+does the stake/escrow; no randomness; one objective, dispute-proof
+winner), in rough order of how much game-logic engineering they'd need —
+asked for and reasoned through 2026-12-02, not independently researched
+per-game the way the blockchain mechanics above were:
+- **Easiest, real wagering appeal:** Connect Four and Othello/Reversi —
+  simple fixed rules, an unambiguous win condition with no edge-case
+  judgment calls, small rules engines. Probably the right first game to
+  prove the escrow design out before chess specifically.
+- **Checkers** — same category as chess (no roque/en passant/promotion
+  complexity to get wrong), meaningfully smaller rules engine.
+- **More engineering, still viable:** Chess (as above) and Go — Go's
+  final scoring has genuinely hard edge cases (disputed "life and death"
+  of a group at the board's end) that are harder to get unambiguously
+  right than chess's rules, despite Go's simpler per-move rules.
+- **Avoid or needs real extra design:** Tic-tac-toe (solved — perfect
+  play always draws, which defeats the point of a decisive wager);
+  anything with a die roll or a randomized deal (backgammon, standard
+  dominoes) reintroduces exactly the fairness-of-randomness problem this
+  idea was chosen to avoid; Battleship-style hidden-board games have a
+  real, known cryptographic commit-reveal solution but a meaningfully
+  harder protocol/UI to build correctly than a shared-visible-board game.
+- **Suggested order if this gets picked up:** prove the cooperative-
+  sign/arbiter-fallback escrow design against Connect Four or Checkers
+  first (cheap to get right), then decide whether chess specifically is
+  worth its larger rules-engine investment.
+
 ---
 
 *(New entries go above this line. Same shape: Trigger, Status,
