@@ -404,6 +404,77 @@ Nautilus shipped v3 support for everyone else only a week before this
 was found. Revisit if Nautilus's Ledger gap drags on, or real users keep
 hitting this.
 
+## 15. NFT-gated "Pro" tier — investigated, technically sound IF done server-side
+
+**Trigger:** a decision to actually build it — nothing blocks starting,
+this is scoping/feasibility only.
+
+**Status:** investigated 2026-12-02, not started. Idea: hold a specific
+NFT (one collection) in your connected wallet -> some data that's
+otherwise blurred/withheld becomes visible.
+
+**The one finding that matters more than anything else below:** a
+frontend-only "fog" — CSS blur, a `filter` on a number that's already in
+the page's HTML/JS/API response — is not access control, it's a decoration.
+Anyone can read it via devtools' Network tab, view-source, or just
+deleting the blur class; no real skill needed, this is not a hypothetical
+attack. **The only real version of this feature withholds the actual
+value at the backend** until that specific visitor has been verified to
+hold the NFT — the frontend for a non-holder must receive a masked value
+(`null`, `"•••"`, a rounded/truncated figure), never the real one dressed
+up to look hidden. If the eventual design can't clear this bar, it isn't
+this feature, it's a UI suggestion with no teeth.
+
+**What "verified to hold the NFT" requires, concretely (this part is
+genuinely buildable, pieces already exist):**
+1. **Prove wallet ownership, not just a claimed address.** A connected
+   EIP-12 wallet (Nautilus) can `ergo.sign_data(address, message)` in the
+   browser; the backend verifies that signature against the claimed
+   address (`sigma-rust`'s `verify_signature(addr, message, signature)`,
+   exposed via `ergo-lib-wasm-nodejs` — not currently a backend
+   dependency, would need adding; worth first checking whether the local
+   node itself exposes an equivalent verification endpoint before adding
+   a new one). Ergo's own `EIP-0028` ("ErgoAuth") formalizes this exact
+   flow for anyone who wants the standardized version instead of a
+   bespoke sign-a-nonce-and-verify-it loop. Sign a message with a short
+   expiry (the docs' own tutorial suggests this), issue a session/JWT
+   after verification, re-check periodically rather than on every
+   request — on-chain reads aren't free, and this already sits right
+   next to CLAUDE.md's own existing rule ("Don't reintroduce a write
+   endpoint keyed by address without wallet-signature auth") — this
+   would be the first real use of that rule, not a new category of risk.
+2. **Decide what "belongs to this collection" means, verifiably.** Two
+   honest options, not mutually exclusive:
+   - **Simple, good enough for a small/fixed-supply curated collection:**
+     maintain our own list of that collection's real token IDs (fetched
+     once, the same way this project already reads any other token
+     metadata) and check whether the verified wallet's own token list
+     (already fetched today for the portfolio page — `useAddressPortfolio`
+     / `routes/portfolio.ts`) intersects it. Manual-list maintenance is
+     the honest cost of this option — fine for one curated collection,
+     not a general "any collection" feature.
+   - **Trustless, more engineering:** Ergo's `EIP-24`/`EIP-34` collection
+     standard ties a genuine collection member to a shared "collection
+     token" referenced by its own issuer/minting box — verifying this
+     on-chain per NFT (rather than trusting a maintained list) is
+     possible but means reading and checking mint-time box data, not
+     just "is this tokenId in my set."
+   Start with the simple option; it's genuinely sufficient unless the
+   collection's membership changes in ways nobody tracks.
+3. **A sold/transferred NFT should eventually revoke access.** A
+   time-boxed session (re-verify every N hours/days, not every request)
+   is the standard, accepted tradeoff for this entire category of
+   feature elsewhere (see "token gating" as a general e-commerce/Web3
+   pattern) — a brief window of stale access after a sale is a known,
+   accepted cost, not a design flaw to solve away.
+
+**Recommendation:** worth building if there's a reason to (a specific
+collection, a specific reason to charge/gate). The mechanism is sound;
+nothing here needs inventing from scratch. The failure mode to actively
+guard against during implementation is building the "fog" first and the
+real backend gate second — build the gate first, or don't ship the fog
+at all until it exists.
+
 ---
 
 *(New entries go above this line. Same shape: Trigger, Status,
