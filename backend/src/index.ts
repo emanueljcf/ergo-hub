@@ -6,6 +6,7 @@ import { labelsRoutes } from './routes/labels.js'
 import { ergHistoryRoutes } from './routes/ergHistory.js'
 import { chainMetricsRoutes } from './routes/chainMetrics.js'
 import { ergHoldersSyncLoop } from './prices/ergHolders.js'
+import { poolHashrateSyncLoop } from './prices/poolHashrate.js'
 import { startZmqFeed } from './prices/zmqFeed.js'
 import { backupLoop } from './db/backup.js'
 
@@ -55,4 +56,5 @@ app.listen({ port, host }).catch((err) => {
 
 void startZmqFeed()
 void ergHoldersSyncLoop()
+void poolHashrateSyncLoop()
 void backupLoop(app.log)

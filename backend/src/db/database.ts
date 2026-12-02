@@ -148,3 +148,17 @@ db.exec(`
     last_snapshot_date TEXT
   )
 `)
+
+// Which address mined each recent block (the header's own powSolutions.pk,
+// not parsed from any transaction) — see prices/poolHashrate.ts. Only a
+// rolling window is kept (pruned back to it after every sync), not the
+// whole chain's history the way erg_balances/erg_open_boxes are: "current
+// hashrate per pool" only needs a recent sample, not genesis-to-now.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS block_miners (
+    height INTEGER PRIMARY KEY,
+    address TEXT NOT NULL,
+    timestamp INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_block_miners_address ON block_miners (address);
+`)

@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify'
 import { getAllHolderSnapshots, getCurrentHolderCounts, getBackfillProgress } from '../db/ergBalances.js'
 import { getChainTipHeight, getErgHoldersLastCheckedAt } from '../prices/ergHolders.js'
+import { getPoolRanking, getPoolHashrateLastCheckedAt, WINDOW_BLOCKS } from '../prices/poolHashrate.js'
+import { getNodeStats } from '../prices/nodeStats.js'
 
 // "Chain Metrics" — real chain-wide statistics that don't belong to any
 // one token, the first being ERG holder counts/history (see
@@ -43,6 +45,16 @@ export async function chainMetricsRoutes(app: FastifyInstance) {
         // ~2min live-poll interval, e.g. 10+ minutes.
         lastCheckedAt: getErgHoldersLastCheckedAt(),
       },
+    }
+  })
+
+  app.get('/pool-hashrate', async () => {
+    const stats = await getNodeStats()
+    return {
+      pools: getPoolRanking(stats?.networkHashrateHs ?? null, 10),
+      networkHashrateHs: stats?.networkHashrateHs ?? null,
+      windowBlocks: WINDOW_BLOCKS,
+      lastCheckedAt: getPoolHashrateLastCheckedAt(),
     }
   })
 }

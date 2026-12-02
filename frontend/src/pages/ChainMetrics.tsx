@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createChart, LineSeries, ColorType, type IChartApi, type ISeriesApi, type Time } from 'lightweight-charts'
 import { useErgHolders, ergHoldersCaughtUp, ergHoldersIsStale, type HolderCounts } from '../hooks/useErgHolders.ts'
+import { PoolHashratePanel } from '../components/PoolHashratePanel.tsx'
+
+const TABS = [
+  { key: 'holders', label: 'ERG Holders' },
+  { key: 'pools', label: 'Mining Pools' },
+] as const satisfies readonly { key: string; label: string }[]
 
 // The first metric in what's meant to be a growing "Chain Metrics"
 // category — real, chain-wide stats that don't belong to any one token.
@@ -17,6 +23,7 @@ const SERIES = [
 
 export function ChainMetrics() {
   const { data, loading } = useErgHolders()
+  const [tab, setTab] = useState<(typeof TABS)[number]['key']>('holders')
   const [activeSeries, setActiveSeries] = useState<(typeof SERIES)[number]>(SERIES[0])
   const chartContainerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
@@ -86,11 +93,32 @@ export function ChainMetrics() {
       <div className="mb-1">
         <h1 className="text-xl font-bold tracking-tight">Chain Metrics</h1>
         <p className="text-ergo-muted text-sm mt-1 max-w-2xl">
-          Real, chain-wide statistics that don't belong to any one token — this is the first. More will land here
-          over time.
+          Real, chain-wide statistics that don't belong to any one token.
         </p>
       </div>
 
+      <div className="flex items-center gap-1.5 my-4">
+        {TABS.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => setTab(t.key)}
+            className={`text-sm font-semibold px-3 py-1.5 rounded-md transition-colors ${
+              tab === t.key ? 'bg-ergo-orange/15 text-ergo-orange' : 'text-ergo-muted hover:text-ergo-text'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Kept mounted (just hidden) rather than conditionally rendered —
+          the lightweight-charts instance below is built once around this
+          tab's own container div; unmounting that div when switching tabs
+          away and back would leave the chart attached to a detached node
+          with nothing to re-attach it, since its own effect doesn't depend
+          on `tab` and so never reruns on the way back. */}
+      <div className={tab === 'holders' ? '' : 'hidden'}>
       {stale && (
         <div className="bg-ergo-down/10 border border-ergo-down/30 text-ergo-down text-xs rounded-lg p-3 my-4 max-w-2xl">
           The backend hasn't checked in with the node recently — these numbers may be stale rather than just "still
@@ -154,6 +182,11 @@ export function ChainMetrics() {
           reserves — never counts as a "holder" here, same rule used everywhere else on this site).
         </p>
       </section>
+      </div>
+
+      <div className={tab === 'pools' ? '' : 'hidden'}>
+        <PoolHashratePanel />
+      </div>
     </div>
   )
 }
