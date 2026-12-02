@@ -154,9 +154,15 @@ export function PortfolioPanels({
   // gets a fixed, visible sliver instead — 5% of the priced total, or
   // the whole ring if nothing here is priced at all — never a fabricated
   // dollar figure.
-  const donutSlices = useMemo<DonutSlice[]>(() => {
+  // Alongside the slices themselves: which slice key each individual held
+  // token rolls up into — a token in the top MAX_DONUT_SLICES maps to its
+  // own key, everything past that maps to 'other', and an unpriced one
+  // maps to 'novalue'. Lets a row in the list below highlight the exact
+  // same slice a direct hover on the ring would.
+  const { donutSlices, tokenSliceKey } = useMemo(() => {
     const priced = pricedTokens.filter((t) => t.valueUsd != null && t.valueUsd > 0)
     const unpriced = pricedTokens.filter((t) => !(t.valueUsd != null && t.valueUsd > 0))
+    const tokenSliceKey = new Map<string, string>()
 
     const slices: DonutSlice[] = []
     if (data.ergAmount > 0) {
@@ -165,6 +171,7 @@ export function PortfolioPanels({
     const top = priced.slice(0, MAX_DONUT_SLICES)
     for (const t of top) {
       slices.push({ key: t.tokenId, label: t.displayName, value: t.valueUsd ?? 0, valueErg: t.valueErg ?? 0, color: t.color, count: 1 })
+      tokenSliceKey.set(t.tokenId, t.tokenId)
     }
     const restPriced = priced.slice(MAX_DONUT_SLICES)
     if (restPriced.length > 0) {
@@ -176,6 +183,7 @@ export function PortfolioPanels({
         color: '#8B949E',
         count: restPriced.length,
       })
+      for (const t of restPriced) tokenSliceKey.set(t.tokenId, 'other')
     }
     if (unpriced.length > 0) {
       const pricedTotalUsd = slices.reduce((s, x) => s + x.value, 0)
@@ -188,9 +196,12 @@ export function PortfolioPanels({
         count: unpriced.length,
         noValue: true,
       })
+      for (const t of unpriced) tokenSliceKey.set(t.tokenId, 'novalue')
     }
-    return slices
+    return { donutSlices: slices, tokenSliceKey }
   }, [pricedTokens, data.ergAmount, data.ergValueUsd])
+
+  const donutSlicesByKey = useMemo(() => new Map(donutSlices.map((s) => [s.key, s])), [donutSlices])
 
   // The "no value" slice's weight is a made-up sliver, not a real $
   // amount (see donutSlices above) — it's excluded from this total so a
@@ -211,7 +222,11 @@ export function PortfolioPanels({
     return erg != null ? formatCompactErg(erg) : '—'
   }
 
-  const handleDonutMouseMove = (e: MouseEvent<HTMLDivElement>) => {
+  // Tracks the cursor across the whole ring+list row (not just the ring
+  // itself) so the tooltip can follow it regardless of whether the
+  // highlighted slice came from hovering the ring directly or a row in
+  // the list below.
+  const handleRowMouseMove = (e: MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect()
     setTooltipPos({ x: e.clientX - rect.left, y: e.clientY - rect.top, boxWidth: rect.width })
   }
@@ -259,12 +274,13 @@ export function PortfolioPanels({
 
       <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-5 mb-6">
         <h2 className="font-semibold text-sm mb-4">Wallet Summary</h2>
-        <div className="flex flex-col sm:flex-row gap-6" style={{ minHeight: 400 }}>
-          <div
-            className="relative flex-none flex items-center justify-center sm:w-[220px]"
-            onMouseMove={handleDonutMouseMove}
-            onMouseLeave={() => setHovered(null)}
-          >
+        <div
+          className="relative flex flex-col sm:flex-row gap-6"
+          style={{ minHeight: 400 }}
+          onMouseMove={handleRowMouseMove}
+          onMouseLeave={() => setHovered(null)}
+        >
+          <div className="relative flex-none flex items-center justify-center sm:w-[220px]">
             <PortfolioDonut slices={donutSlices} size={220} strokeWidth={26} hoveredKey={hovered?.key ?? null} onHover={setHovered} />
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6 pointer-events-none">
               <span className="font-mono font-bold text-lg leading-tight">{moneyCompact(totalValueUsd, totalValueErg)}</span>
@@ -272,14 +288,17 @@ export function PortfolioPanels({
                 {data.tokens.length + 1} asset{data.tokens.length === 0 ? '' : 's'}
               </span>
             </div>
-            {tooltip}
           </div>
 
           <div className="sm:hidden h-px w-full bg-ergo-border/60" />
           <div className="hidden sm:block w-px self-stretch bg-ergo-border/60" />
 
           <div className="flex-1 min-w-0 overflow-y-auto pr-3" style={{ maxHeight: 400 }}>
-            <div className="flex items-center justify-between text-sm py-2.5 border-b border-ergo-border/60">
+            <div
+              className="flex items-center justify-between text-sm py-2.5 border-b border-ergo-border/60"
+              onMouseEnter={() => setHovered(donutSlicesByKey.get('ERG') ?? null)}
+              onMouseLeave={() => setHovered(null)}
+            >
               <div className="flex items-center gap-2.5 min-w-0">
                 <span className="w-2.5 h-2.5 rounded-full flex-none" style={{ background: '#FF5722' }} />
                 <TokenIcon symbol="ERG" color="#FF5722" logo={ergoLogo} size={26} />
@@ -297,6 +316,8 @@ export function PortfolioPanels({
                 <button
                   key={t.tokenId}
                   onClick={() => navigate(`/tokens/${encodeURIComponent(t.tokenId)}`)}
+                  onMouseEnter={() => setHovered(donutSlicesByKey.get(tokenSliceKey.get(t.tokenId) ?? '') ?? null)}
+                  onMouseLeave={() => setHovered(null)}
                   className="w-full flex items-center justify-between text-sm py-2.5 border-b border-ergo-border/60 last:border-b-0 hover:bg-white/[0.025] transition-colors px-1 rounded"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -322,6 +343,8 @@ export function PortfolioPanels({
               ))
             )}
           </div>
+
+          {tooltip}
         </div>
       </section>
 
