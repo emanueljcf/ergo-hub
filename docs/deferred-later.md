@@ -573,6 +573,80 @@ design ergo-hub's own listing contract against that understanding —
 distinct tokens/addresses/deployment from Mew Mart's, holding our own
 site's listings, but not reinventing the underlying mechanics.
 
+## 17. Skill-game (e.g. chess) ERG wagering, no randomness — investigated, different shape of problem than poker (item #4)
+
+**Trigger:** same as item #4 — a "yes" on the legal question below, plus
+(new for this one) a decision to build an actual real-time two-player
+game, which is its own substantial feature independent of the escrow
+contract.
+
+**Status:** investigated 2026-12-02, not started. The user's framing was
+explicitly "no randomness, unlike poker" — true, and it does remove one
+of poker's two real problems (there's no shuffle to fake, no RNG to
+distrust), but it doesn't remove the other one, and it adds a new one of
+its own.
+
+**Full on-chain move validation (the contract itself knows the rules of
+chess and enforces every move) is not practical — this is a real,
+repeatedly-confirmed finding across blockchains, not a guess.** Several
+real EVM projects implement this and report it as expensive and
+code-hard-to-read even on far more mature, Turing-complete scripting
+environments than ErgoScript; the common, pragmatic pattern industry-wide
+is the opposite of full on-chain validation: keep the actual game
+off-chain, use the chain only for the stake/escrow and the final payout.
+Ergo's own official example closest to this shape, a two-player
+rock-paper-scissors contract (`docs.ergoplatform.com/dev/scs/tx/
+rock-paper-scissor/`), works precisely because rock-paper-scissors is one
+move with a commit/reveal step — nothing like encoding full chess legality
+(piece movement, check, checkmate, castling, en passant, draws) as an
+on-chain state machine. Chess specifically would be a dramatically larger
+undertaking than rock-paper-scissors, not a small step up.
+
+**The realistic design, if this gets built:**
+1. The actual game is played on ergo-hub itself (a real-time, two-player
+   chess UI — legal-move validation, check/checkmate/draw detection,
+   clocks) — this is a substantial web feature on its own, unrelated to
+   Ergo, and hasn't been scoped at all here.
+2. Both players deposit their stake into a small escrow box up front
+   (simple ErgoScript, nowhere near AMM-swap complexity).
+3. **Settlement should be cooperative-first, with an arbiter fallback,
+   not "we hold the key and decide every payout."** When the game ends,
+   both players' wallets sign a release transaction paying the agreed
+   winner — in the honest case (which is the overwhelming majority: the
+   loser has no reason to refuse once checkmate is on the board in front
+   of both of them) this needs no judgment call from anyone, including
+   us. Only if one player refuses to cooperate (a sore loser trying to
+   grief the other out of their stake) does it fall back to a
+   time-locked arbiter path, decided against the authoritative game
+   record our own server already has (the same way any online chess
+   site already determines who won). This keeps "ergo-hub holds a key
+   that can move your stake" to a rare dispute backstop instead of the
+   normal path for every single game — the same category of custody
+   concern flagged for Mew Mart's compromised fee key (item #16) and
+   Spectrum's own UI fee mechanism (`spectrumSwap.ts`), worth minimizing
+   here for the same reason.
+
+**Legal — flagged the same way as item #4, not cleared, not legal
+advice:** the user's own framing (skill vs. chance) is a real legal
+distinction in some jurisdictions — several US states, for instance,
+exempt "bona fide contests of skill" from their gambling definitions,
+which chess with no hidden/random element arguably fits better than
+poker does. This is NOT the same as "therefore it's legal here" —
+whether a stakes-based skill game counts as regulated wagering at all,
+independent of the skill/chance question, varies by jurisdiction
+(Portugal/EU specifically not checked), and nothing here should be read
+as having resolved that question. Same instruction as item #4: answer
+this for real, with someone qualified to answer it, before writing a
+contract line.
+
+**Recommendation:** technically more tractable than poker in the one
+place poker was hardest (no fairness-of-randomness problem to solve) —
+but it trades that for a different, non-blockchain problem of its own
+(building an actual correct, real-time two-player chess implementation
+is real engineering effort, unscoped here) and does not remove the legal
+question, only possibly changes which way it leans. Worth a real legal
+answer before any further engineering time goes into either part.
+
 ---
 
 *(New entries go above this line. Same shape: Trigger, Status,
