@@ -18,6 +18,7 @@ import { resolveRingColorClashes } from '../lib/ringColors.ts'
 import { TokenIcon } from './TokenIcon.tsx'
 import { ChangeChip } from './ChangeChip.tsx'
 import { PortfolioDonut, type DonutSlice } from './PortfolioDonut.tsx'
+import { NftModal } from './NftModal.tsx'
 import ergoLogo from '../assets/ergo-logo.svg'
 
 // A held token enriched with real price/identity data joined in from
@@ -89,6 +90,7 @@ export function PortfolioPanels({
 }) {
   const navigate = useNavigate()
   const [hovered, setHovered] = useState<DonutSlice | null>(null)
+  const [openNft, setOpenNft] = useState<PortfolioToken | null>(null)
   const [tooltipPos, setTooltipPos] = useState<{ x: number; y: number; boxWidth: number } | null>(null)
 
   // Keyed by tokenId (the only reliable key — see usePrices.ts's own
@@ -402,9 +404,11 @@ export function PortfolioPanels({
             {data.nfts.map((nft) => {
               const color = colorForSymbol(nft.name)
               return (
-                <div
+                <button
                   key={nft.tokenId}
-                  className="bg-ergo-raised border border-ergo-border rounded-lg p-3 flex flex-col gap-2 hover:border-ergo-orange/40 transition-colors"
+                  type="button"
+                  onClick={() => setOpenNft(nft)}
+                  className="bg-ergo-raised border border-ergo-border rounded-lg p-3 flex flex-col gap-2 hover:border-ergo-orange/40 transition-colors text-left"
                 >
                   <div
                     className="aspect-square rounded-md flex items-center justify-center text-white/70"
@@ -416,12 +420,16 @@ export function PortfolioPanels({
                     {nft.name}
                   </div>
                   <div className="text-ergo-muted text-[0.65rem] font-mono truncate">{truncateAddress(nft.tokenId)}</div>
-                </div>
+                </button>
               )
             })}
           </div>
         )}
       </section>
+
+      {openNft && (
+        <NftModal tokenId={openNft.tokenId} fallbackName={openNft.name} amount={openNft.amount} onClose={() => setOpenNft(null)} />
+      )}
     </>
   )
 }

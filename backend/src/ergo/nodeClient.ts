@@ -1,4 +1,4 @@
-import type { TokenBoxHistoryItem, ExplorerTx, ExplorerTxBox } from './explorerClient.js'
+import type { TokenBoxHistoryItem, ExplorerTx, ExplorerTxBox, TokenRegistrationInfo } from './explorerClient.js'
 
 export const NODE_URL = process.env.ERGO_NODE_URL ?? 'http://localhost:9053'
 const REQUEST_TIMEOUT_MS = 10_000 // our own machine — should never need anywhere near this
@@ -18,11 +18,6 @@ function fetchWithTimeout(url: string): Promise<Response> {
   return fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
 }
 
-export interface NodeTokenInfo {
-  name: string
-  decimals: number
-}
-
 export interface NodeBoxAsset {
   tokenId: string
   amount: number
@@ -35,20 +30,26 @@ export interface NodeBox {
 }
 
 export class NodeClient {
-  // Per-token name+decimals, fetched once and cached — the node's box
+  // Per-token registration info, fetched once and cached — the node's box
   // endpoints (unlike the public Explorer API's) don't include decimals on
   // each asset entry, only the raw amount, so this fills that gap without a
   // lookup on every single box. Also backs defi/onchainPool.ts's pool
   // readers, which need a token's declared name (the node knows it
-  // directly, no DEX API involved).
-  private tokenInfoCache = new Map<string, NodeTokenInfo>()
+  // directly, no DEX API involved), and routes/tokens.ts's NFT metadata
+  // endpoint, which needs `description` too.
+  private tokenInfoCache = new Map<string, TokenRegistrationInfo>()
 
-  async getTokenInfo(tokenId: string): Promise<NodeTokenInfo> {
+  async getTokenInfo(tokenId: string): Promise<TokenRegistrationInfo> {
     const cached = this.tokenInfoCache.get(tokenId)
     if (cached) return cached
     const res = await fetchWithTimeout(`${NODE_URL}/blockchain/token/byId/${tokenId}`)
     if (!res.ok) throw new Error(`Ergo node ${res.status}`)
-    const info = (await res.json()) as NodeTokenInfo
+    // The node's raw response has id/boxId/emissionAmount/name/decimals/
+    // description but, unlike Explorer's equivalent, no `type` field at
+    // all — confirmed directly against a known EIP-004 token. Filled in
+    // as null rather than guessed.
+    const raw = (await res.json()) as Omit<TokenRegistrationInfo, 'type'>
+    const info: TokenRegistrationInfo = { ...raw, type: null }
     this.tokenInfoCache.set(tokenId, info)
     return info
   }

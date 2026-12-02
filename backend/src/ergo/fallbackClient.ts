@@ -1,4 +1,4 @@
-import { ExplorerClient, type TokenBoxHistoryItem, type ExplorerTx } from './explorerClient.js'
+import { ExplorerClient, type TokenBoxHistoryItem, type ExplorerTx, type TokenRegistrationInfo } from './explorerClient.js'
 import { NodeClient, NODE_URL } from './nodeClient.js'
 
 // Shared node-first, public-Explorer-API-fallback client — found via code
@@ -133,6 +133,17 @@ class FallbackErgoClient {
     return nodeFirst(
       () => this.node.getTokenInfo(tokenId).then((info) => info.decimals),
       () => this.explorer.getTokenInfo(tokenId).then((info) => info.decimals),
+    )
+  }
+
+  // Full registration info (name/description/type/decimals) — used by
+  // routes/tokens.ts's NFT metadata endpoint, which needs `description`
+  // specifically (decimals alone, what getDecimals above gives, isn't
+  // enough there).
+  getTokenInfo(tokenId: string): Promise<TokenRegistrationInfo> {
+    return nodeFirst(
+      () => this.node.getTokenInfo(tokenId),
+      () => this.explorer.getTokenInfo(tokenId),
     )
   }
 
