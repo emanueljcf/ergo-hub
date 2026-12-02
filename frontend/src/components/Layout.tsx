@@ -172,7 +172,7 @@ export function Layout({ children }: Props) {
                     wallet.disconnect()
                   }}
                   title="Disconnect wallet"
-                  className="absolute top-0 bottom-0 right-0 w-4 flex items-center justify-center rounded-r-md bg-black/30 hover:bg-black/50 transition-colors"
+                  className="absolute top-0 bottom-0 right-0 w-4 flex items-center justify-center border-l border-white/30 text-white/70 hover:text-white transition-colors"
                 >
                   <LogOut size={10} />
                 </button>
