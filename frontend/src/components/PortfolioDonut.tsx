@@ -32,23 +32,48 @@ function describeArc(cx: number, cy: number, r: number, startDeg: number, endDeg
   return `M ${start.x} ${start.y} A ${r} ${r} 0 ${largeArc} 1 ${end.x} ${end.y}`
 }
 
+// A slice's true share can be too thin to see or aim a cursor at (found
+// live: MEW at well under 1% of a wallet). The real percentage shown in
+// the tooltip/center label is never touched by this — only how wide its
+// arc is *drawn* gets a floor, same honest tradeoff a bar chart makes
+// giving a near-zero value a sliver of visible height instead of nothing.
+const MIN_SLICE_FRACTION = 0.025
+
+// Every segment below MIN_SLICE_FRACTION gets exactly that share; what's
+// left over (1 - floored segments' total) is divided back among the rest
+// proportionally to their real weight, so they still sum to a full circle.
+function floorFractions(values: number[]): number[] {
+  const total = values.reduce((s, v) => s + v, 0)
+  if (total <= 0) return values.map(() => 0)
+  const raw = values.map((v) => v / total)
+  const small = raw.map((f) => f < MIN_SLICE_FRACTION)
+  const smallCount = small.filter(Boolean).length
+  const bigSum = raw.reduce((s, f, i) => (small[i] ? s : s + f), 0)
+  const leftover = 1 - smallCount * MIN_SLICE_FRACTION
+  // Every segment undersized at once (e.g. a wallet with many near-equal
+  // dust-ish holdings) — no "big" slices left to hand the leftover to, so
+  // just split the circle evenly instead.
+  if (bigSum <= 0) return raw.map(() => 1 / raw.length)
+  return raw.map((f, i) => (small[i] ? MIN_SLICE_FRACTION : (f / bigSum) * leftover))
+}
+
 // Built from arc <path>s, not the stroke-dasharray-on-a-circle trick this
 // used before — each slice is now its own independent element, which is
 // what makes a per-slice hover highlight (dimming every other slice)
 // possible without throwing off any other slice's alignment.
 export function PortfolioDonut({ slices, size = 132, strokeWidth = 16, hoveredKey, onHover }: Props) {
-  const total = slices.reduce((s, x) => s + x.value, 0)
   const radius = (size - strokeWidth) / 2
   const cx = size / 2
   const cy = size / 2
-  const segments = total > 0 ? slices.filter((s) => s.value > 0) : []
+  const segments = slices.filter((s) => s.value > 0)
+  const fractions = floorFractions(segments.map((s) => s.value))
 
   let angle = -90
-  const arcs = segments.map((s) => {
-    // A full-circle slice (only one segment, or everything else is 0)
-    // can't be drawn as an exact 360deg arc — same start/end point
-    // degenerates to nothing — so it's shaved a hair short instead.
-    const sweep = Math.min((s.value / total) * 360, 359.99)
+  const arcs = segments.map((s, i) => {
+    // A full-circle slice (only one segment) can't be drawn as an exact
+    // 360deg arc — same start/end point degenerates to nothing — so it's
+    // shaved a hair short instead.
+    const sweep = Math.min(fractions[i] * 360, 359.99)
     const startDeg = angle
     const endDeg = angle + sweep
     angle = endDeg
@@ -60,24 +85,33 @@ export function PortfolioDonut({ slices, size = 132, strokeWidth = 16, hoveredKe
       <circle cx={cx} cy={cy} r={radius} fill="none" stroke="#242A33" strokeWidth={strokeWidth} />
       {arcs.map(({ slice, startDeg, endDeg }) => {
         const dimmed = hoveredKey != null && hoveredKey !== slice.key
+        const d = describeArc(cx, cy, radius, startDeg, endDeg)
         return (
-          // Highlighting a hovered slice by growing its stroke-width used
-          // to leave a flat butt-cap notch where it met its (unchanged)
-          // neighbors, and pushed the outer edge past the circle's own
-          // radius margin, clipping against the <svg> viewBox at the top
-          // of the ring. Dimming everything else instead keeps every arc
-          // at the same width always, so the geometry never changes.
-          <path
-            key={slice.key}
-            d={describeArc(cx, cy, radius, startDeg, endDeg)}
-            fill="none"
-            stroke={slice.color}
-            strokeWidth={strokeWidth}
-            opacity={dimmed ? 0.35 : 1}
-            className="cursor-pointer transition-opacity duration-150"
-            onMouseEnter={() => onHover?.(slice)}
-            onMouseLeave={() => onHover?.(null)}
-          />
+          <g key={slice.key}>
+            {/* Highlighting a hovered slice by growing its stroke-width
+                used to leave a flat butt-cap notch where it met its
+                (unchanged) neighbors, and pushed the outer edge past the
+                circle's own radius margin, clipping against the <svg>
+                viewBox at the top of the ring. Dimming everything else
+                instead keeps every arc at the same width always, so the
+                geometry never changes. */}
+            <path d={d} fill="none" stroke={slice.color} strokeWidth={strokeWidth} opacity={dimmed ? 0.35 : 1} className="transition-opacity duration-150 pointer-events-none" />
+            {/* A second, invisible copy underneath with a much wider
+                stroke — a thin real slice (MEW's whole problem) still
+                gets a generous, easy-to-aim-at hover target this way,
+                without widening what's actually visible and misstating
+                its real share. */}
+            <path
+              d={d}
+              fill="none"
+              stroke="transparent"
+              strokeWidth={strokeWidth + 24}
+              style={{ pointerEvents: 'stroke' }}
+              className="cursor-pointer"
+              onMouseEnter={() => onHover?.(slice)}
+              onMouseLeave={() => onHover?.(null)}
+            />
+          </g>
         )
       })}
     </svg>

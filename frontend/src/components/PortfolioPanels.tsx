@@ -14,6 +14,7 @@ import {
   formatCompactErg,
 } from '../lib/tokens.ts'
 import { truncateAddress } from '../lib/wallet.ts'
+import { resolveRingColorClashes } from '../lib/ringColors.ts'
 import { TokenIcon } from './TokenIcon.tsx'
 import { ChangeChip } from './ChangeChip.tsx'
 import { PortfolioDonut, type DonutSlice } from './PortfolioDonut.tsx'
@@ -198,7 +199,11 @@ export function PortfolioPanels({
       })
       for (const t of unpriced) tokenSliceKey.set(t.tokenId, 'novalue')
     }
-    return { donutSlices: slices, tokenSliceKey }
+    // Resolved here (not inside PortfolioDonut) so every consumer of a
+    // slice's color — the ring itself, each row's colored dot in the list
+    // below, the hover tooltip's dot — agrees on the same final color
+    // instead of the ring quietly diverging from the rest of the UI.
+    return { donutSlices: resolveRingColorClashes(slices, new Set(['ERG'])), tokenSliceKey }
   }, [pricedTokens, data.ergAmount, data.ergValueUsd])
 
   const donutSlicesByKey = useMemo(() => new Map(donutSlices.map((s) => [s.key, s])), [donutSlices])
@@ -211,6 +216,17 @@ export function PortfolioPanels({
     () => donutSlices.filter((s) => !s.noValue).reduce((s, x) => s + x.value, 0),
     [donutSlices],
   )
+
+  // A token's own identity color normally — except when it's represented
+  // 1:1 by its own ring slice (not folded into "Other"), where it uses
+  // that slice's color instead. Those two start out identical; they only
+  // diverge when resolveRingColorClashes nudged the slice away from a
+  // neighbor, and a row's dot should track that so it doesn't show a
+  // color the ring itself doesn't.
+  const rowDotColor = (t: PricedToken): string => {
+    const key = tokenSliceKey.get(t.tokenId)
+    return key === t.tokenId ? (donutSlicesByKey.get(key)?.color ?? t.color) : t.color
+  }
 
   const showFiat = currency !== 'ERG'
   const money = (usd: number | null, erg: number | null) => {
@@ -251,10 +267,31 @@ export function PortfolioPanels({
         <>
           {hovered.count > 1 && <div className="text-ergo-muted">{hovered.count} tokens</div>}
           <div className="text-ergo-muted">{money(hovered.value, hovered.valueErg)}</div>
-          <div className="text-ergo-muted">{((hovered.value / pricedDonutTotal) * 100).toFixed(1)}% of priced holdings</div>
         </>
       )}
     </div>
+  )
+
+  // The ring's center: the wallet's own total value/asset count normally,
+  // but swapped for the hovered slice's own name + share the moment
+  // something's highlighted — same information the tooltip has, just
+  // bigger and dead center instead of trailing the cursor. The percentage
+  // specifically lives only here now (used to also sit inside the
+  // tooltip), since showing it twice at once was redundant.
+  const centerLabel = hovered ? (
+    <>
+      <span className="font-mono font-bold text-sm leading-tight truncate max-w-full px-3">{hovered.label}</span>
+      <span className="text-ergo-muted text-[0.65rem] mt-0.5">
+        {hovered.noValue ? `${hovered.count} token${hovered.count === 1 ? '' : 's'}` : `${((hovered.value / pricedDonutTotal) * 100).toFixed(1)}%`}
+      </span>
+    </>
+  ) : (
+    <>
+      <span className="font-mono font-bold text-lg leading-tight">{moneyCompact(totalValueUsd, totalValueErg)}</span>
+      <span className="text-ergo-muted text-[0.65rem] mt-0.5">
+        {data.tokens.length + 1} asset{data.tokens.length === 0 ? '' : 's'}
+      </span>
+    </>
   )
 
   return (
@@ -283,10 +320,7 @@ export function PortfolioPanels({
           <div className="relative flex-none flex items-center justify-center sm:w-[220px]">
             <PortfolioDonut slices={donutSlices} size={220} strokeWidth={26} hoveredKey={hovered?.key ?? null} onHover={setHovered} />
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6 pointer-events-none">
-              <span className="font-mono font-bold text-lg leading-tight">{moneyCompact(totalValueUsd, totalValueErg)}</span>
-              <span className="text-ergo-muted text-[0.65rem] mt-0.5">
-                {data.tokens.length + 1} asset{data.tokens.length === 0 ? '' : 's'}
-              </span>
+              {centerLabel}
             </div>
           </div>
 
@@ -321,8 +355,8 @@ export function PortfolioPanels({
                   className="w-full flex items-center justify-between text-sm py-2.5 border-b border-ergo-border/60 last:border-b-0 hover:bg-white/[0.025] transition-colors px-1 rounded"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-2.5 h-2.5 rounded-full flex-none" style={{ background: t.color }} />
-                    <TokenIcon symbol={t.displayName} color={t.color} logo={t.logo} size={26} />
+                    <span className="w-2.5 h-2.5 rounded-full flex-none" style={{ background: rowDotColor(t) }} />
+                    <TokenIcon symbol={t.displayName} color={rowDotColor(t)} logo={t.logo} size={26} />
                     <div className="min-w-0 text-left">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <span className="font-medium truncate">{t.displayName}</span>
