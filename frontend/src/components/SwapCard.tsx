@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowDown, Loader2, Settings2, ExternalLink, ShieldCheck } from 'lucide-react'
+import { ArrowDown, Loader2, ExternalLink, ShieldCheck } from 'lucide-react'
 import type { UnsignedErgoTx } from '@ergolabs/ergo-sdk'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { truncateAddress } from '../lib/wallet.ts'
@@ -48,7 +48,11 @@ export function SwapCard({ tokenId, tokenSymbol, expectedPriceErg }: Props) {
   const [inputIsErg, setInputIsErg] = useState(true)
   const [inputText, setInputText] = useState('')
   const [maxSlippage, setMaxSlippage] = useState(DEFAULT_MAX_SLIPPAGE_PERCENT)
-  const [showAdvanced, setShowAdvanced] = useState(false)
+  // Raw text for the custom slippage input — kept separate from
+  // maxSlippage (the number actually used for quoting/building) so a
+  // mid-edit value like "2." or "" doesn't snap back or get coerced to 0
+  // on every keystroke.
+  const [slippageText, setSlippageText] = useState(String(DEFAULT_MAX_SLIPPAGE_PERCENT))
   const [status, setStatus] = useState<SwapStatus>('idle')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [txId, setTxId] = useState<string | null>(null)
@@ -101,6 +105,12 @@ export function SwapCard({ tokenId, tokenSymbol, expectedPriceErg }: Props) {
     setStatus('idle')
     setErrorMessage(null)
     setPendingSwap(null)
+  }
+
+  const applySlippageText = (text: string) => {
+    setSlippageText(text)
+    const n = Number(text)
+    if (Number.isFinite(n) && n > 0 && n <= 50) setMaxSlippage(n)
   }
 
   // Step 1: build the real transaction (already validated by
@@ -233,6 +243,36 @@ export function SwapCard({ tokenId, tokenSymbol, expectedPriceErg }: Props) {
         </div>
       )}
 
+      <div className="flex items-center justify-between text-xs bg-ergo-raised border border-ergo-border rounded-md px-3 py-2">
+        <span className="text-ergo-muted">Slippage tolerance</span>
+        <div className="flex items-center gap-1">
+          {[1, 3, 5].map((pct) => (
+            <button
+              key={pct}
+              type="button"
+              disabled={busy || reviewing}
+              onClick={() => applySlippageText(String(pct))}
+              className={`px-2 py-0.5 rounded font-mono disabled:opacity-60 ${
+                maxSlippage === pct ? 'bg-ergo-orange/15 text-ergo-orange' : 'text-ergo-muted hover:text-ergo-text'
+              }`}
+            >
+              {pct}%
+            </button>
+          ))}
+          <div className="flex items-center gap-0.5 ml-0.5">
+            <input
+              type="text"
+              inputMode="decimal"
+              value={slippageText}
+              disabled={busy || reviewing}
+              onChange={(e) => applySlippageText(e.target.value)}
+              className="w-10 bg-ergo-panel border border-ergo-border rounded px-1 py-0.5 font-mono text-right outline-none focus:border-ergo-orange/50 disabled:opacity-60"
+            />
+            <span className="text-ergo-muted">%</span>
+          </div>
+        </div>
+      </div>
+
       {reviewing && pendingSwap && pool && (
         <div className="flex flex-col gap-1.5 text-xs bg-ergo-raised border border-ergo-orange/30 rounded-md px-3 py-2.5">
           <div className="flex items-center gap-1.5 text-ergo-orange font-semibold">
@@ -312,32 +352,6 @@ export function SwapCard({ tokenId, tokenSymbol, expectedPriceErg }: Props) {
       {status === 'error' && errorMessage && <p className="text-xs text-ergo-down text-center break-words">{errorMessage}</p>}
       {poolError && <p className="text-xs text-ergo-down text-center break-words">{poolError}</p>}
 
-      <button
-        type="button"
-        onClick={() => setShowAdvanced((v) => !v)}
-        className="flex items-center justify-center gap-1 text-[0.7rem] text-ergo-muted hover:text-ergo-text transition-colors"
-      >
-        <Settings2 size={11} /> {showAdvanced ? 'Hide' : 'Slippage'}
-      </button>
-      {showAdvanced && (
-        <div className="flex items-center justify-between text-xs bg-ergo-raised border border-ergo-border rounded-md px-3 py-2">
-          <span className="text-ergo-muted">Max slippage</span>
-          <div className="flex items-center gap-1">
-            {[1, 3, 5].map((pct) => (
-              <button
-                key={pct}
-                type="button"
-                onClick={() => setMaxSlippage(pct)}
-                className={`px-2 py-0.5 rounded font-mono ${
-                  maxSlippage === pct ? 'bg-ergo-orange/15 text-ergo-orange' : 'text-ergo-muted hover:text-ergo-text'
-                }`}
-              >
-                {pct}%
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   )
 }
