@@ -377,6 +377,33 @@ ergoref 5.0.x library and `catch { case _ => }` swallows the failure on
 v4 headers (mainnet since height 1,628,160, 2025-10-06), so `newHeight`
 never fires. Verified with an A/B of the original bridge-network config.
 
+## 14. Ledger can't sign LithosDex swaps (ErgoTree v3 not yet supported)
+
+**Trigger:** Nautilus ships Ledger support for ErgoTree v3 contracts, or
+enough Ledger users hit this to justify a workaround before then.
+
+**Status:** confirmed, not fixable from this codebase. LithosDex pool
+contracts are ErgoTree v3 (Ergo's v6.0 hard fork). Nautilus 2.0.0
+(24 Nov 2026) added v3 signing support at all, but its own release notes
+say "Ledger and partial signing don't support them yet" — reproduced
+live, 2026-12-02, via a real Ledger-connected wallet attempting a real
+swap: `sign_tx` rejects with "ErgoTree v3 isn't supported for this
+signing method yet" (code 1). `describeWalletError()` in
+`lib/spectrumSwap.ts` recognizes this specific error and explains it in
+plain language rather than showing the raw code.
+
+A real fallback exists if this ever needs unblocking sooner: Spectrum
+Finance's own pool contracts are ErgoTree v1 (confirmed by reading the
+template bytes), so a Ledger wallet CAN sign a Spectrum swap today —
+`lib/spectrumSwap.ts` still has the full working implementation, just
+unused since the swap venue moved to LithosDex (see item #3). Decided
+2026-12-02 not to wire this back in: it would reintroduce dependence on
+Spectrum's unsupported, team-abandoned infrastructure (see that same
+item) just to work around a wallet gap that's actively being closed —
+Nautilus shipped v3 support for everyone else only a week before this
+was found. Revisit if Nautilus's Ledger gap drags on, or real users keep
+hitting this.
+
 ---
 
 *(New entries go above this line. Same shape: Trigger, Status,
