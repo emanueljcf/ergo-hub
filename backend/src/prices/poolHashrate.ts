@@ -20,6 +20,8 @@ import {
   touchMinerAddress,
   getMinerFirstSeenHeights,
   getRecentHeightsForAddress,
+  getWindowNetworkHashrateHs,
+  getHeightsMissingDifficulty,
 } from '../db/blockMiners.js'
 import { ergoTreeToAddress } from '../ergo/address.js'
 import { NODE_URL } from '../ergo/nodeClient.js'
@@ -47,13 +49,23 @@ async function fetchJson<T>(url: string): Promise<T | null> {
   }
 }
 
-async function fetchBlockMiner(height: number): Promise<{ height: number; address: string; timestamp: number } | null> {
+async function fetchBlockMiner(
+  height: number,
+): Promise<{ height: number; address: string; timestamp: number; difficulty: number } | null> {
   const ids = await fetchJson<string[]>(`${NODE_URL}/blocks/at/${height}`)
   if (!ids || ids.length === 0) return null
-  const header = await fetchJson<{ powSolutions?: { pk: string }; timestamp: number }>(`${NODE_URL}/blocks/${ids[0]}/header`)
+  // The node reports difficulty as a numeric string, unlike Explorer's number.
+  const header = await fetchJson<{ powSolutions?: { pk: string }; timestamp: number; difficulty: string }>(
+    `${NODE_URL}/blocks/${ids[0]}/header`,
+  )
   const pk = header?.powSolutions?.pk
   if (!pk || !header) return null
-  return { height, address: ergoTreeToAddress('0008cd' + pk, 1), timestamp: header.timestamp }
+  return {
+    height,
+    address: ergoTreeToAddress('0008cd' + pk, 1),
+    timestamp: header.timestamp,
+    difficulty: Number(header.difficulty),
+  }
 }
 
 async function getChainTipHeight(): Promise<number | null> {
@@ -82,6 +94,17 @@ export async function runPoolHashrateSync(): Promise<void> {
     if (tip == null) return
     lastCheckedAt = Date.now()
 
+    // One-time backfill for rows written before the difficulty column
+    // existed — see its migration comment in db/database.ts. Harmless to
+    // run every cycle: once every row has a difficulty, this is empty.
+    const missing = getHeightsMissingDifficulty()
+    for (let i = 0; i < missing.length; i += CONCURRENCY) {
+      const results = await Promise.all(missing.slice(i, i + CONCURRENCY).map(fetchBlockMiner))
+      for (const r of results) {
+        if (r) recordBlockMiner(r.height, r.address, r.timestamp, r.difficulty)
+      }
+    }
+
     const lastHeight = getMaxMinerHeight()
     const startHeight = lastHeight != null ? lastHeight + 1 : Math.max(1, tip - WINDOW_BLOCKS)
     for (let height = startHeight; height <= tip; ) {
@@ -89,7 +112,7 @@ export async function runPoolHashrateSync(): Promise<void> {
       const results = await Promise.all(batchHeights.map(fetchBlockMiner))
       for (const r of results) {
         if (r) {
-          recordBlockMiner(r.height, r.address, r.timestamp)
+          recordBlockMiner(r.height, r.address, r.timestamp, r.difficulty)
           touchMinerAddress(r.address, r.height)
         }
       }
@@ -140,13 +163,20 @@ export interface PoolRanking {
   hashrateHs: number | null
 }
 
-// `networkHashrateHs` is the difficulty-implied figure already computed
-// for the header stats (prices/nodeStats.ts) — reused rather than
-// re-derived, so this and the header's own "Network Hashrate" figure
-// never quietly disagree.
-export function getPoolRanking(networkHashrateHs: number | null, limit = 10): PoolRanking[] {
+// Deliberately NOT the instantaneous tip-difficulty figure from
+// prices/nodeStats.ts (used for the header's own "Network Hashrate" and
+// still returned alongside this ranking for that display) — blockShare
+// is itself averaged over the whole retained window, so multiplying it
+// by an instant-in-time rate is inconsistent by however far the chain's
+// pace has drifted from target since the last retarget. Using the
+// window's own realized rate (block_miners' difficulty column) keeps
+// every row's hashrateHs internally consistent with the share it's
+// derived from, and means Σ hashrateHs across every row equals this
+// figure, by construction.
+export function getPoolRanking(limit = 10): PoolRanking[] {
   const counts = getBlockMinerCounts()
   const total = counts.reduce((s, c) => s + c.count, 0)
+  const networkHashrateHs = getWindowNetworkHashrateHs()
   const rows: PoolRanking[] = counts.map((c) => {
     const blockShare = total > 0 ? c.count / total : 0
     return {

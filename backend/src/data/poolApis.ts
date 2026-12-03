@@ -85,4 +85,39 @@ export const POOL_API_SOURCES: PoolApiSource[] = [
       return typeof h === 'number' ? h : null
     },
   },
+  {
+    name: 'WoolyPooly',
+    statsUrl: 'https://api.woolypooly.com/api/ergo-1/stats',
+    // PPLNS and SOLO are separate payout modes but share one payout key
+    // on-chain (data/poolLabels.ts) — summing both here is what matches
+    // that address's real combined hashrate instead of just one mode's.
+    extractHashrateHs: (json) => {
+      const modes = asRecord(json)?.modes
+      if (!Array.isArray(modes)) return null
+      const total = modes.reduce((sum, mode) => {
+        const h = asRecord(asRecord(mode)?.algo_stats)?.default
+        const hashrate = asRecord(h)?.hashrate
+        return sum + (typeof hashrate === 'number' ? hashrate : 0)
+      }, 0)
+      return total > 0 ? total : null
+    },
+  },
+  // 2Miners' separate solo-mining pool — its own payout key, not counted
+  // in erg.2miners.com's own figure, so it needs its own entry.
+  {
+    name: '2Miners SOLO',
+    statsUrl: 'https://solo-erg.2miners.com/api/stats',
+    extractHashrateHs: (json) => {
+      const h = asRecord(json)?.hashrate
+      return typeof h === 'number' ? h : null
+    },
+  },
+  {
+    name: 'CruxPool',
+    statsUrl: 'https://cruxpool.com/api/ergo/stats',
+    extractHashrateHs: (json) => {
+      const h = asRecord(json)?.hashrate
+      return typeof h === 'number' ? h : null
+    },
+  },
 ]

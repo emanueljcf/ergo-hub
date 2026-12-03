@@ -1,11 +1,12 @@
 import { db } from './database.js'
 
 const insertStmt = db.prepare(
-  `INSERT OR REPLACE INTO block_miners (height, address, timestamp) VALUES (@height, @address, @timestamp)`,
+  `INSERT OR REPLACE INTO block_miners (height, address, timestamp, difficulty)
+   VALUES (@height, @address, @timestamp, @difficulty)`,
 )
 
-export function recordBlockMiner(height: number, address: string, timestamp: number): void {
-  insertStmt.run({ height, address, timestamp })
+export function recordBlockMiner(height: number, address: string, timestamp: number, difficulty: number): void {
+  insertStmt.run({ height, address, timestamp, difficulty })
 }
 
 const maxHeightStmt = db.prepare<[], { height: number }>('SELECT MAX(height) as height FROM block_miners')
@@ -61,4 +62,31 @@ const recentHeightsStmt = db.prepare<{ address: string; limit: number }, { heigh
 // same way every entry in data/poolLabels.ts was confirmed.
 export function getRecentHeightsForAddress(address: string, limit = 5): number[] {
   return recentHeightsStmt.all({ address, limit }).map((r) => r.height)
+}
+
+const missingDifficultyStmt = db.prepare<[], { height: number }>(
+  'SELECT height FROM block_miners WHERE difficulty IS NULL',
+)
+
+// Only ever non-empty right after the difficulty column's migration —
+// rows written before it have no difficulty, and new rows always get
+// one, so this backfills once and then stays empty for good.
+export function getHeightsMissingDifficulty(): number[] {
+  return missingDifficultyStmt.all().map((r) => r.height)
+}
+
+const windowWorkStmt = db.prepare<[], { difficultySum: number | null; minTs: number | null; maxTs: number | null }>(
+  `SELECT SUM(difficulty) as difficultySum, MIN(timestamp) as minTs, MAX(timestamp) as maxTs
+   FROM block_miners WHERE difficulty IS NOT NULL`,
+)
+
+// The network hashrate actually realized over the retained window — see
+// the migration comment on block_miners' difficulty column for why this
+// is used instead of the instantaneous tip-difficulty figure when
+// converting a pool's blockShare (itself windowed) into a hashrate.
+export function getWindowNetworkHashrateHs(): number | null {
+  const row = windowWorkStmt.get()
+  if (!row || row.difficultySum == null || row.minTs == null || row.maxTs == null) return null
+  const elapsedSeconds = (row.maxTs - row.minTs) / 1000
+  return elapsedSeconds > 0 ? row.difficultySum / elapsedSeconds : null
 }

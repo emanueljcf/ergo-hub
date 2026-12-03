@@ -163,6 +163,19 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_block_miners_address ON block_miners (address);
 `)
 
+// Added 2026-12-03 so a pool's on-chain-estimated hashrate (blockShare ×
+// network hashrate) can use the network hashrate actually realized over
+// this same window (Σ difficulty ÷ elapsed seconds) instead of the
+// instantaneous tip-difficulty figure — the two disagree by however far
+// off target the chain's pace has been since the last retarget (up to
+// ~15%, worse right at a retarget boundary), which inflates or deflates
+// every on-chain pool estimate in lockstep. NULL on rows written before
+// this column existed; those age out of the window within a day anyway.
+const blockMinerColumns = db.prepare('PRAGMA table_info(block_miners)').all() as { name: string }[]
+if (!blockMinerColumns.some((c) => c.name === 'difficulty')) {
+  db.exec('ALTER TABLE block_miners ADD COLUMN difficulty INTEGER')
+}
+
 // Every address block_miners has ever seen mine a block, with when it was
 // first and last seen — kept forever (unlike block_miners itself, which
 // is pruned to a rolling window), so "is this a brand-new address, or one

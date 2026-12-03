@@ -71,7 +71,7 @@ export async function chainMetricsRoutes(app: FastifyInstance) {
     const networkHashrateHs = stats?.networkHashrateHs ?? null
 
     const apiStats = await getPoolApiStats()
-    const onChain = getPoolRanking(networkHashrateHs, 50)
+    const onChain = getPoolRanking(50)
 
     // API-reported numbers win whenever a pool has one — only fall back to
     // the on-chain estimate for a named pool with no known API, or an
