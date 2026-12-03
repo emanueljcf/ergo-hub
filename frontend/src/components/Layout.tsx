@@ -52,7 +52,7 @@ export function Layout({ children }: Props) {
       : null
   const tvlLabel = prices?.tvlUsd != null ? formatCompactFiat(prices.tvlUsd, currency, fx) : null
   const hashrateLabel = prices?.nodeStats != null ? formatHashrate(prices.nodeStats.networkHashrateHs) : null
-  const mempoolLabel = prices?.nodeStats != null ? prices.nodeStats.mempoolTxs.toLocaleString('en-US') : null
+  const mempoolLabel = prices?.nodeStats?.mempoolTxs != null ? prices.nodeStats.mempoolTxs.toLocaleString('en-US') : null
 
   // Every figure here is real or absent — no period-change % yet for any of
   // them (needs price history we don't have until Phase B lands), so no

@@ -4,6 +4,7 @@ import { getChainTipHeight, getErgHoldersLastCheckedAt } from '../prices/ergHold
 import {
   getPoolRanking,
   getPoolHashrateLastCheckedAt,
+  getPoolHashrateTipHeight,
   getUnidentifiedPools,
   WINDOW_BLOCKS,
 } from '../prices/poolHashrate.js'
@@ -71,23 +72,35 @@ export async function chainMetricsRoutes(app: FastifyInstance) {
     const networkHashrateHs = stats?.networkHashrateHs ?? null
 
     const apiStats = await getPoolApiStats()
-    const onChain = getPoolRanking(50)
+    const onChain = getPoolRanking(Number.MAX_SAFE_INTEGER)
 
     // API-reported numbers win whenever a pool has one — only fall back to
-    // the on-chain estimate for a named pool with no known API, or an
-    // address that isn't identified at all ("Unknown").
+    // the on-chain estimate for a named pool with no known API. Unnamed
+    // addresses are not ranked as if they were pools: miningpoolstats (the
+    // reference this panel is meant to match) lists pools only, and an
+    // unidentified address is usually a solo miner or private farm.
     const apiNames = new Set(apiStats.map((s) => s.name))
     const pools: PoolHashrateRow[] = [
-      ...apiStats.map((s): PoolHashrateRow => ({ name: s.name, address: null, hashrateHs: s.hashrateHs, source: 'api' })),
+      ...apiStats
+        .filter((s) => s.hashrateHs > 0)
+        .map((s): PoolHashrateRow => ({ name: s.name, address: null, hashrateHs: s.hashrateHs, source: 'api' })),
       ...onChain
-        .filter((p) => p.name == null || !apiNames.has(p.name))
+        .filter((p) => p.name != null && !apiNames.has(p.name))
         .map((p): PoolHashrateRow => ({ name: p.name, address: p.address, hashrateHs: p.hashrateHs, source: 'onchain' })),
     ].sort((a, b) => (b.hashrateHs ?? 0) - (a.hashrateHs ?? 0))
 
+    // Network minus every listed pool — NOT the sum of unnamed on-chain
+    // addresses: Lithos is non-custodial, so each of its miners finds
+    // blocks under their own key, and those blocks would be counted once
+    // in Lithos' own figure and again as "unidentified" addresses. Noisy
+    // (pool figures are live, network is difficulty-implied), so clamped.
+    const listedHs = pools.reduce((s, p) => s + (p.hashrateHs ?? 0), 0)
     return {
-      pools: pools.slice(0, 10),
+      pools: pools.slice(0, 20),
+      otherHashrateHs: networkHashrateHs != null ? Math.max(0, networkHashrateHs - listedHs) : null,
       networkHashrateHs,
       windowBlocks: WINDOW_BLOCKS,
+      tipHeight: getPoolHashrateTipHeight(),
       lastCheckedAt: getPoolHashrateLastCheckedAt(),
     }
   })

@@ -1,4 +1,4 @@
-const BASE_URL = process.env.ERGO_EXPLORER_URL ?? 'https://api.ergoplatform.com'
+export const EXPLORER_URL = process.env.ERGO_EXPLORER_URL ?? 'https://api.ergoplatform.com'
 const REQUEST_TIMEOUT_MS = 30_000
 
 // Plain fetch() has no timeout — a stuck/degraded connection to the public
@@ -67,7 +67,7 @@ export interface AddressTxSummary {
 
 export class ExplorerClient {
   async getAddressBalance(address: string): Promise<AddressBalance> {
-    const res = await fetchWithTimeout(`${BASE_URL}/api/v1/addresses/${address}/balance/confirmed`)
+    const res = await fetchWithTimeout(`${EXPLORER_URL}/api/v1/addresses/${address}/balance/confirmed`)
     if (!res.ok) throw new Error(`Explorer API ${res.status}`)
     return res.json() as Promise<AddressBalance>
   }
@@ -82,7 +82,7 @@ export class ExplorerClient {
     limit = 100,
   ): Promise<{ items: TokenBoxHistoryItem[]; total: number }> {
     limit = Math.min(limit, 100) // API-enforced max
-    const res = await fetchWithTimeout(`${BASE_URL}/api/v1/boxes/byTokenId/${tokenId}?limit=${limit}&offset=${offset}`)
+    const res = await fetchWithTimeout(`${EXPLORER_URL}/api/v1/boxes/byTokenId/${tokenId}?limit=${limit}&offset=${offset}`)
     if (!res.ok) throw new Error(`Explorer API ${res.status}`)
     return res.json() as Promise<{ items: TokenBoxHistoryItem[]; total: number }>
   }
@@ -106,13 +106,13 @@ export class ExplorerClient {
   }
 
   async getTransaction(txId: string): Promise<ExplorerTx> {
-    const res = await fetchWithTimeout(`${BASE_URL}/api/v1/transactions/${txId}`)
+    const res = await fetchWithTimeout(`${EXPLORER_URL}/api/v1/transactions/${txId}`)
     if (!res.ok) throw new Error(`Explorer API ${res.status}`)
     return res.json() as Promise<ExplorerTx>
   }
 
   async getAddressTransactions(address: string, limit = 15): Promise<AddressTxSummary[]> {
-    const res = await fetchWithTimeout(`${BASE_URL}/api/v1/addresses/${address}/transactions?limit=${limit}`)
+    const res = await fetchWithTimeout(`${EXPLORER_URL}/api/v1/addresses/${address}/transactions?limit=${limit}`)
     if (!res.ok) throw new Error(`Explorer API ${res.status}`)
     // Explorer's real response items are full transactions (every
     // input/output, scripts included) — the `as` cast below used to claim
@@ -134,13 +134,13 @@ export class ExplorerClient {
   // (limit=1) is fetched only to learn `total`, then the real answer is
   // the single item at the far end, offset = total - 1.
   async getOldestAddressTx(address: string): Promise<{ id: string; timestamp: number } | null> {
-    const first = await fetchWithTimeout(`${BASE_URL}/api/v1/addresses/${address}/transactions?limit=1&offset=0`)
+    const first = await fetchWithTimeout(`${EXPLORER_URL}/api/v1/addresses/${address}/transactions?limit=1&offset=0`)
     if (!first.ok) throw new Error(`Explorer API ${first.status}`)
     const { total } = (await first.json()) as { total: number }
     if (total === 0) return null
 
     const last = await fetchWithTimeout(
-      `${BASE_URL}/api/v1/addresses/${address}/transactions?limit=1&offset=${total - 1}`,
+      `${EXPLORER_URL}/api/v1/addresses/${address}/transactions?limit=1&offset=${total - 1}`,
     )
     if (!last.ok) throw new Error(`Explorer API ${last.status}`)
     const { items } = (await last.json()) as { items: { id: string; timestamp: number }[] }
@@ -148,7 +148,7 @@ export class ExplorerClient {
   }
 
   async getTokenInfo(tokenId: string): Promise<TokenRegistrationInfo> {
-    const res = await fetchWithTimeout(`${BASE_URL}/api/v1/tokens/${tokenId}`)
+    const res = await fetchWithTimeout(`${EXPLORER_URL}/api/v1/tokens/${tokenId}`)
     if (!res.ok) throw new Error(`Explorer API ${res.status}`)
     return res.json() as Promise<TokenRegistrationInfo>
   }
@@ -169,7 +169,7 @@ export class ExplorerClient {
       total: number
     }
     const fetchPage = async (offset: number): Promise<Page> => {
-      const res = await fetchWithTimeout(`${BASE_URL}/api/v1/boxes/unspent/byTokenId/${tokenId}?limit=${limit}&offset=${offset}`)
+      const res = await fetchWithTimeout(`${EXPLORER_URL}/api/v1/boxes/unspent/byTokenId/${tokenId}?limit=${limit}&offset=${offset}`)
       if (!res.ok) throw new Error(`Explorer API ${res.status}`)
       return res.json() as Promise<Page>
     }

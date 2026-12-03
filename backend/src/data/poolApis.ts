@@ -112,6 +112,29 @@ export const POOL_API_SOURCES: PoolApiSource[] = [
       return typeof h === 'number' ? h : null
     },
   },
+  // HeroMiners' /api/stats reports its solo port separately (pool.
+  // soloHashrate, not included in pool.hashrate) — miningpoolstats lists
+  // it as its own row too, so it gets one here.
+  {
+    name: 'HeroMiners SOLO',
+    statsUrl: 'https://ergo.herominers.com/api/stats',
+    extractHashrateHs: (json) => {
+      const h = asRecord(asRecord(json)?.pool)?.soloHashrate
+      return typeof h === 'number' ? h : null
+    },
+  },
+  // MoneroOcean is a multi-coin auto-switching pool; ERG is its port 9053
+  // (its altBlocksFound/portCoinAlgo key for Ergo). Confirmed 2026-12-03
+  // against miningpoolstats' own figure for it (2.31 vs 2.38 GH/s).
+  {
+    name: 'MoneroOcean',
+    statsUrl: 'https://api.moneroocean.stream/pool/stats',
+    extractHashrateHs: (json) => {
+      const ports = asRecord(asRecord(asRecord(json)?.pool_statistics)?.portHash)
+      const h = ports?.['9053']
+      return typeof h === 'number' ? h : null
+    },
+  },
   {
     name: 'CruxPool',
     statsUrl: 'https://cruxpool.com/api/ergo/stats',

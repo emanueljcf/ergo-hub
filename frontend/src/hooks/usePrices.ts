@@ -93,7 +93,7 @@ export interface ErgMarketData {
 }
 
 export interface NodeStats {
-  mempoolTxs: number
+  mempoolTxs: number | null
   networkHashrateHs: number
 }
 

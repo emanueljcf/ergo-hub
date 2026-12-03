@@ -25,6 +25,8 @@ import {
 } from '../db/blockMiners.js'
 import { ergoTreeToAddress } from '../ergo/address.js'
 import { NODE_URL } from '../ergo/nodeClient.js'
+import { nodeIndexHealthy } from '../ergo/fallbackClient.js'
+import { EXPLORER_URL } from '../ergo/explorerClient.js'
 import { POOL_LABELS } from '../data/poolLabels.js'
 
 const REQUEST_TIMEOUT_MS = 10_000
@@ -49,15 +51,30 @@ async function fetchJson<T>(url: string): Promise<T | null> {
   }
 }
 
+interface HeaderFields {
+  powSolutions?: { pk: string }
+  timestamp: number
+  // The node reports difficulty as a numeric string, Explorer as a number.
+  difficulty: string | number
+}
+
+// Node-first, public Explorer fallback when the node is down or its chain
+// has stalled (see fallbackClient.ts's isChainCurrent) — Explorer serves
+// the same header, pk included, so attribution is identical either way.
 async function fetchBlockMiner(
   height: number,
+  useNode: boolean,
 ): Promise<{ height: number; address: string; timestamp: number; difficulty: number } | null> {
-  const ids = await fetchJson<string[]>(`${NODE_URL}/blocks/at/${height}`)
-  if (!ids || ids.length === 0) return null
-  // The node reports difficulty as a numeric string, unlike Explorer's number.
-  const header = await fetchJson<{ powSolutions?: { pk: string }; timestamp: number; difficulty: string }>(
-    `${NODE_URL}/blocks/${ids[0]}/header`,
-  )
+  let header: HeaderFields | null | undefined
+  if (useNode) {
+    const ids = await fetchJson<string[]>(`${NODE_URL}/blocks/at/${height}`)
+    if (!ids || ids.length === 0) return null
+    header = await fetchJson<HeaderFields>(`${NODE_URL}/blocks/${ids[0]}/header`)
+  } else {
+    const ids = await fetchJson<string[]>(`${EXPLORER_URL}/api/v0/blocks/at/${height}`)
+    if (!ids || ids.length === 0) return null
+    header = (await fetchJson<{ block: { header: HeaderFields } }>(`${EXPLORER_URL}/api/v1/blocks/${ids[0]}`))?.block.header
+  }
   const pk = header?.powSolutions?.pk
   if (!pk || !header) return null
   return {
@@ -68,15 +85,24 @@ async function fetchBlockMiner(
   }
 }
 
-async function getChainTipHeight(): Promise<number | null> {
-  const info = await fetchJson<{ fullHeight: number }>(`${NODE_URL}/info`)
-  return info?.fullHeight ?? null
+async function getChainTipHeight(useNode: boolean): Promise<number | null> {
+  if (useNode) {
+    const info = await fetchJson<{ fullHeight: number }>(`${NODE_URL}/info`)
+    return info?.fullHeight ?? null
+  }
+  const state = await fetchJson<{ height: number }>(`${EXPLORER_URL}/api/v1/networkState`)
+  return state?.height ?? null
 }
 
 let lastCheckedAt: number | null = null
+let lastTipHeight: number | null = null
 
 export function getPoolHashrateLastCheckedAt(): number | null {
   return lastCheckedAt
+}
+
+export function getPoolHashrateTipHeight(): number | null {
+  return lastTipHeight
 }
 
 let running = false
@@ -90,16 +116,19 @@ export async function runPoolHashrateSync(): Promise<void> {
   if (running) return
   running = true
   try {
-    const tip = await getChainTipHeight()
+    const useNode = await nodeIndexHealthy()
+    const fetchMiner = (h: number) => fetchBlockMiner(h, useNode)
+    const tip = await getChainTipHeight(useNode)
     if (tip == null) return
     lastCheckedAt = Date.now()
+    lastTipHeight = tip
 
     // One-time backfill for rows written before the difficulty column
     // existed — see its migration comment in db/database.ts. Harmless to
     // run every cycle: once every row has a difficulty, this is empty.
     const missing = getHeightsMissingDifficulty()
     for (let i = 0; i < missing.length; i += CONCURRENCY) {
-      const results = await Promise.all(missing.slice(i, i + CONCURRENCY).map(fetchBlockMiner))
+      const results = await Promise.all(missing.slice(i, i + CONCURRENCY).map(fetchMiner))
       for (const r of results) {
         if (r) recordBlockMiner(r.height, r.address, r.timestamp, r.difficulty)
       }
@@ -109,7 +138,7 @@ export async function runPoolHashrateSync(): Promise<void> {
     const startHeight = lastHeight != null ? lastHeight + 1 : Math.max(1, tip - WINDOW_BLOCKS)
     for (let height = startHeight; height <= tip; ) {
       const batchHeights = Array.from({ length: CONCURRENCY }, (_, i) => height + i).filter((h) => h <= tip)
-      const results = await Promise.all(batchHeights.map(fetchBlockMiner))
+      const results = await Promise.all(batchHeights.map(fetchMiner))
       for (const r of results) {
         if (r) {
           recordBlockMiner(r.height, r.address, r.timestamp, r.difficulty)

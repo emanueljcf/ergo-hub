@@ -12,8 +12,12 @@ export interface PoolHashrateRow {
 
 export interface PoolHashrateData {
   pools: PoolHashrateRow[]
+  // Network hashrate not accounted for by any listed pool — solo miners,
+  // private farms and unlisted pools, shown as one aggregate line.
+  otherHashrateHs?: number | null
   networkHashrateHs: number | null
   windowBlocks: number
+  tipHeight?: number | null
   lastCheckedAt: number | null
 }
 
