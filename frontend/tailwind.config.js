@@ -34,6 +34,8 @@ export default {
           muted: '#8B949E',
           up: '#3FB950',
           down: '#F85149',
+          // Degraded-but-working state (status indicator).
+          warn: '#D29922',
         },
       },
     },

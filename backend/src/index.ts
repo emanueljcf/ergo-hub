@@ -5,6 +5,8 @@ import { pricesRoutes } from './routes/prices.js'
 import { labelsRoutes } from './routes/labels.js'
 import { ergHistoryRoutes } from './routes/ergHistory.js'
 import { chainMetricsRoutes } from './routes/chainMetrics.js'
+import { statusRoutes } from './routes/status.js'
+import { statusMonitorLoop } from './statusMonitor.js'
 import { ergHoldersSyncLoop } from './prices/ergHolders.js'
 import { poolHashrateSyncLoop } from './prices/poolHashrate.js'
 import { startZmqFeed } from './prices/zmqFeed.js'
@@ -43,6 +45,7 @@ await app.register(pricesRoutes, { prefix: '/api/prices' })
 await app.register(labelsRoutes, { prefix: '/api/labels' })
 await app.register(ergHistoryRoutes, { prefix: '/api/erg-history' })
 await app.register(chainMetricsRoutes, { prefix: '/api/chain-metrics' })
+await app.register(statusRoutes, { prefix: '/api/status' })
 
 const port = Number(process.env.PORT ?? 3002)
 // Loopback by default: both the dev proxy and Caddy reach it locally, so
@@ -58,3 +61,4 @@ void startZmqFeed()
 void ergHoldersSyncLoop()
 void poolHashrateSyncLoop()
 void backupLoop(app.log)
+void statusMonitorLoop()

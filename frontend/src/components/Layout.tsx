@@ -10,6 +10,7 @@ import { getWalletTier } from '../lib/walletTiers.ts'
 import { formatFiat, formatCompactFiat, formatHashrate } from '../lib/tokens.ts'
 import { CurrencySelector } from './CurrencySelector.tsx'
 import { SearchBar } from './SearchBar.tsx'
+import { StatusIndicator } from './StatusIndicator.tsx'
 
 interface Props {
   children: React.ReactNode
@@ -121,11 +122,12 @@ export function Layout({ children }: Props) {
           ))}
         </nav>
 
-        <div className="p-3 border-t border-ergo-border flex justify-center">
+        <div className={`p-3 border-t border-ergo-border flex flex-col gap-1 ${collapsed ? 'items-center' : ''}`}>
+          <StatusIndicator compact={collapsed} />
           <button
             onClick={toggleCollapsed}
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="w-10 h-10 flex items-center justify-center rounded-md text-ergo-muted hover:text-ergo-text hover:bg-white/5 transition-colors"
+            className="w-10 h-10 self-center flex items-center justify-center rounded-md text-ergo-muted hover:text-ergo-text hover:bg-white/5 transition-colors"
           >
             {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
           </button>
@@ -134,7 +136,10 @@ export function Layout({ children }: Props) {
 
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="h-14 shrink-0 border-b border-ergo-border flex items-center justify-between gap-3 md:gap-4 px-3 md:px-5 sticky top-0 z-40 bg-ergo-dark/95 backdrop-blur md:static md:bg-transparent md:backdrop-blur-none">
-          <span className="md:hidden text-lg flex-none" aria-label="Ergo Hub">🔶</span>
+          <div className="md:hidden flex items-center flex-none -mr-2">
+            <span className="text-lg" aria-label="Ergo Hub">🔶</span>
+            <StatusIndicator compact />
+          </div>
           {/* Scrolls sideways when the stats don't fit; the right-edge fade
           shows there's more instead of cutting a label mid-word. */}
           <div className="hidden md:flex items-center gap-4 overflow-x-auto min-w-0 pr-6 [scrollbar-width:none] [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]">

@@ -1,5 +1,6 @@
 import { ExplorerClient, type TokenBoxHistoryItem, type ExplorerTx, type TokenRegistrationInfo } from './explorerClient.js'
-import { NodeClient, NODE_URL } from './nodeClient.js'
+import { NodeClient } from './nodeClient.js'
+import { getNodeHealth, MAX_LAG_BLOCKS } from './nodeHealth.js'
 
 // Shared node-first, public-Explorer-API-fallback client — found via code
 // review: swaps.ts and balanceSync.ts each independently defined their own
@@ -18,64 +19,28 @@ import { NodeClient, NODE_URL } from './nodeClient.js'
 // The node's /blockchain/* routes answer from its extraIndex, which can lag
 // far behind the chain — found 2026-10-28: after a node upgrade it was
 // reindexing ~240K blocks behind, and every "unspent"/"newest" answer was
-// a year-old state served as current, with no error. A lagging index is
-// treated exactly like the node being down.
-export const MAX_INDEX_LAG_BLOCKS = 5
-const INDEX_HEALTH_TTL_MS = 30_000
+// a year-old state served as current, with no error. A lagging index, a
+// syncing or stalled chain and an unreachable node are all treated the
+// same: read from the public Explorer instead. The state itself is decided
+// in nodeHealth.ts (which also backs /api/status).
+export const MAX_INDEX_LAG_BLOCKS = MAX_LAG_BLOCKS
 
 export function isIndexCaughtUp(h: { indexedHeight: number; fullHeight: number }): boolean {
   return h.fullHeight > 0 && h.fullHeight - h.indexedHeight <= MAX_INDEX_LAG_BLOCKS
 }
 
-let indexHealth: { ok: boolean; checkedAt: number } | null = null
-// Shared by every concurrent caller: hundreds of node reads can be in
-// flight at once, and without this each one ran its own check the moment
-// the cached result expired.
-let healthCheck: Promise<boolean> | null = null
-
-// The index can also be "caught up" with a node whose own chain has
-// stopped — found 2026-12-03: a LevelDB checksum error made the node mark
-// one block invalid and stop applying full blocks for ~9h while headers
-// kept syncing. indexedHeight == fullHeight the whole time, so every read
-// above passed and the site served 9h-old data as current. Comparing
-// fullHeight to the headers/peer height catches that.
-export const MAX_CHAIN_STALL_BLOCKS = 5
-
-export function isChainCurrent(info: { fullHeight: number | null; headersHeight: number | null; maxPeerHeight?: number | null }): boolean {
-  if (info.fullHeight == null || info.headersHeight == null) return false
-  const best = Math.max(info.headersHeight, info.maxPeerHeight ?? 0)
-  return best - info.fullHeight <= MAX_CHAIN_STALL_BLOCKS
-}
-
-async function checkIndexHealth(): Promise<boolean> {
-  let ok = false
-  try {
-    const [idxRes, infoRes] = await Promise.all([
-      fetch(`${NODE_URL}/blockchain/indexedHeight`, { signal: AbortSignal.timeout(5_000) }),
-      fetch(`${NODE_URL}/info`, { signal: AbortSignal.timeout(5_000) }),
-    ])
-    if (idxRes.ok && infoRes.ok) {
-      ok =
-        isIndexCaughtUp((await idxRes.json()) as { indexedHeight: number; fullHeight: number }) &&
-        isChainCurrent((await infoRes.json()) as { fullHeight: number | null; headersHeight: number | null; maxPeerHeight?: number | null })
-    }
-  } catch {
-    // unreachable node — same outcome as a lagging one
-  }
-  if (indexHealth && indexHealth.ok !== ok) {
-    console.warn(`[node] ${ok ? 'caught up — back to node-first' : 'index or chain lagging — using public Explorer'}`)
-  }
-  indexHealth = { ok, checkedAt: Date.now() }
-  return ok
-}
+let lastHealthy: boolean | null = null
 
 // Exported for the block-level readers (poolHashrate, nodeStats) that
 // talk to the node's /blocks and /info routes directly rather than
 // through this client.
-export function nodeIndexHealthy(): Promise<boolean> {
-  if (indexHealth && Date.now() - indexHealth.checkedAt < INDEX_HEALTH_TTL_MS) return Promise.resolve(indexHealth.ok)
-  healthCheck ??= checkIndexHealth().finally(() => (healthCheck = null))
-  return healthCheck
+export async function nodeIndexHealthy(): Promise<boolean> {
+  const ok = (await getNodeHealth()).state === 'ok'
+  if (lastHealthy !== null && lastHealthy !== ok) {
+    console.warn(`[node] ${ok ? 'caught up — back to node-first' : 'not usable — using public Explorer'}`)
+  }
+  lastHealthy = ok
+  return ok
 }
 
 // Global cap on concurrent node reads. Each caller bounds itself locally

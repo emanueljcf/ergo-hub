@@ -358,11 +358,19 @@ async function buildPricesPayload(log: FastifyBaseLogger) {
 // already accepted; this just moves who pays the computation cost from
 // "whichever visitor is unlucky" to "nobody, ever."
 let cachedPricesPayload: Awaited<ReturnType<typeof buildPricesPayload>> | null = null
+let pricesBuiltAt: number | null = null
+
+// For /api/status: a loop that has stopped succeeding keeps serving its
+// last snapshot, so its age is the only sign of trouble.
+export function getPricesBuiltAt(): number | null {
+  return pricesBuiltAt
+}
 
 async function pricesRefreshLoop(app: FastifyInstance): Promise<void> {
   for (;;) {
     try {
       cachedPricesPayload = await buildPricesPayload(app.log)
+      pricesBuiltAt = Date.now()
     } catch (err) {
       app.log.error(err, 'buildPricesPayload() failed during background refresh — keeping the last good snapshot')
     }

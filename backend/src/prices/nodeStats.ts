@@ -1,7 +1,7 @@
 import { memoizeWithTtl } from '../util/memoize.js'
 import { NODE_URL } from '../ergo/nodeClient.js'
 import { EXPLORER_URL } from '../ergo/explorerClient.js'
-import { isChainCurrent } from '../ergo/fallbackClient.js'
+import { getNodeHealth } from '../ergo/nodeHealth.js'
 
 // A hung node would otherwise stall the /api/prices refresh loop indefinitely.
 const REQUEST_TIMEOUT_MS = 10_000
@@ -36,18 +36,19 @@ async function fetchNodeStats(): Promise<NodeStats> {
   const data = (await res.json()) as {
     unconfirmedCount?: number
     difficulty?: number
-    fullHeight: number | null
-    headersHeight: number | null
-    maxPeerHeight?: number | null
   }
   // A stalled node keeps reporting the difficulty of the block it's stuck
   // on — after a retarget that's off by up to ~15% (seen 2026-12-03:
   // 66.0T stuck vs 75.6T live) — and a node still starting up reports no
   // difficulty at all. Either way, take the live tip's from Explorer.
+  // A lagging index doesn't affect either figure; a syncing/stalled chain
+  // affects both (a node that isn't at the tip has no real mempool).
+  const { state } = await getNodeHealth()
+  const current = state === 'ok' || state === 'indexing'
   const difficulty =
-    typeof data.difficulty === 'number' && isChainCurrent(data) ? data.difficulty : await fetchExplorerTipDifficulty()
+    typeof data.difficulty === 'number' && current ? data.difficulty : await fetchExplorerTipDifficulty()
   return {
-    mempoolTxs: typeof data.unconfirmedCount === 'number' ? data.unconfirmedCount : null,
+    mempoolTxs: current && typeof data.unconfirmedCount === 'number' ? data.unconfirmedCount : null,
     networkHashrateHs: difficulty / TARGET_BLOCK_TIME_SECONDS,
   }
 }
