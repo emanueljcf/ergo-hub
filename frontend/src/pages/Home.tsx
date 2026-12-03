@@ -474,7 +474,7 @@ export function Home() {
                 : '—'}
             </span>
           </div>
-          <div className="flex flex-col items-center gap-0.5 pr-4.5" style={{ width: COL.holders }}>
+          <div className="flex flex-col items-center gap-0.5 pr-[18px]" style={{ width: COL.holders }}>
             <span className="text-ergo-muted text-[0.65rem] uppercase tracking-wider">Holders</span>
             {(() => {
               // Real figure, but the genesis-to-tip replay must have

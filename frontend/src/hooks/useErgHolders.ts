@@ -46,11 +46,15 @@ export function ergHoldersIsStale(backfill: ErgHoldersResponse['backfill']): boo
 // static "loading" state for however many days the backfill takes.
 const POLL_MS = 30_000
 
-export function useErgHolders(): { data: ErgHoldersResponse | null; loading: boolean } {
+// `enabled` lets a page that only sometimes needs it (TokenDetail, on
+// ERG's own page) call the hook unconditionally without fetching the full
+// history on every other token page.
+export function useErgHolders(enabled = true): { data: ErgHoldersResponse | null; loading: boolean } {
   const [data, setData] = useState<ErgHoldersResponse | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(enabled)
 
   useEffect(() => {
+    if (!enabled) return
     let cancelled = false
     const fetchOnce = () => {
       fetchJson<ErgHoldersResponse>('/api/chain-metrics/erg-holders')
@@ -68,7 +72,7 @@ export function useErgHolders(): { data: ErgHoldersResponse | null; loading: boo
       cancelled = true
       clearInterval(id)
     }
-  }, [])
+  }, [enabled])
 
   return { data, loading }
 }

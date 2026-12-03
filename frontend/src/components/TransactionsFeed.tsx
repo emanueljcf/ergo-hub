@@ -20,14 +20,14 @@ export function TransactionsFeed({ tokenId, symbol }: { tokenId: string | undefi
 
   if (!tokenId) {
     return (
-      <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg mt-6 p-8 text-center text-ergo-muted text-sm">
+      <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-8 text-center text-ergo-muted text-sm">
         Recent transactions aren't available for this token yet.
       </section>
     )
   }
 
   return (
-    <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg mt-6">
+    <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg">
       <div className="px-5 py-3 border-b border-ergo-border flex items-center justify-between">
         <h2 className="font-semibold text-sm">Recent Transactions</h2>
         <span className="text-ergo-muted text-xs">Confirmed swaps, updates every 25s</span>

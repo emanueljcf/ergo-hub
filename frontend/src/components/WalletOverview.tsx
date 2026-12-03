@@ -200,11 +200,11 @@ export function WalletOverview({ addresses, fallbackTitle, showBackButton }: Pro
       ) : null}
 
       <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg mt-6">
-        <div className="px-4.5 py-3.5 border-b border-ergo-border">
+        <div className="px-5 py-3.5 border-b border-ergo-border">
           <h2 className="font-semibold text-sm">Recent Transactions</h2>
         </div>
         {transactions.length === 0 ? (
-          <p className="text-ergo-muted text-sm px-4.5 py-6 text-center">No recent transactions found.</p>
+          <p className="text-ergo-muted text-sm px-5 py-6 text-center">No recent transactions found.</p>
         ) : (
           <div className="divide-y divide-ergo-border">
             {transactions.map((tx) =>
@@ -217,7 +217,7 @@ export function WalletOverview({ addresses, fallbackTitle, showBackButton }: Pro
                 // sibling, not a parent, of the token link.
                 <div
                   key={tx.id}
-                  className="flex items-center justify-between px-4.5 py-2.5 text-sm hover:bg-white/[0.025] transition-colors gap-3"
+                  className="flex items-center justify-between px-5 py-2.5 text-sm hover:bg-white/[0.025] transition-colors gap-3"
                 >
                   <span
                     className={`text-xs font-bold px-2 py-0.5 rounded uppercase tracking-wide flex-none ${
@@ -255,7 +255,7 @@ export function WalletOverview({ addresses, fallbackTitle, showBackButton }: Pro
                   href={`https://explorer.ergoplatform.com/en/transactions/${tx.id}`}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex items-center justify-between px-4.5 py-2.5 text-sm hover:bg-white/[0.025] transition-colors"
+                  className="flex items-center justify-between px-5 py-2.5 text-sm hover:bg-white/[0.025] transition-colors"
                 >
                   <span className="font-mono text-xs text-ergo-muted">{truncateAddress(tx.id)}</span>
                   <span className="text-ergo-muted text-xs">{formatTime(tx.timestamp)}</span>

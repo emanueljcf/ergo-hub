@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import { recordTrades } from '../db/trades.js'
-import { getCandles } from './history.js'
+import { getCandles, recentPriceFrom } from './history.js'
 
 // Runs against the in-memory DB (ERGO_HUB_DB_PATH=:memory:, set by
 // `npm test` — see package.json) via the real recordTrades/getTradesSince
@@ -168,5 +168,19 @@ describe('getCandles — resolution bucketing', () => {
     assert.equal(getCandles(tokenId, '1w').length, 1)
     assert.equal(getCandles(tokenId, '1mo').length, 1)
     assert.equal(getCandles(tokenId, '1y').length, 1)
+  })
+})
+
+describe('recentPriceFrom', () => {
+  test('needs at least 3 trades', () => {
+    assert.equal(recentPriceFrom([5.2, 5.9]), null)
+  })
+  test('median of agreeing trades (SigUSD 2026-12-03)', () => {
+    assert.equal(recentPriceFrom([5.2, 6.27, 5.53, 5.99, 5.47]), 5.53)
+    assert.equal(recentPriceFrom([1, 2, 1.2, 1.4]), null) // spread 2× → disagree
+    assert.equal(recentPriceFrom([1, 1.2, 1.4, 1.3]), 1.25)
+  })
+  test('two pools at very different prices → no opinion', () => {
+    assert.equal(recentPriceFrom([9.9e-7, 9.1e-9, 9.4e-9]), null)
   })
 })

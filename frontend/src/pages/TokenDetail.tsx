@@ -21,6 +21,7 @@ import {
   formatCompactFiat,
   chartPricePrecision,
   convertCandlesToUsd,
+  type Candle,
   type CandleResolution,
 } from '../lib/tokens.ts'
 import { TokenIcon } from '../components/TokenIcon.tsx'
@@ -31,6 +32,7 @@ import { useFavorites } from '../hooks/useFavorites.tsx'
 import { usePrices } from '../hooks/usePrices.ts'
 import { useTokenHistory } from '../hooks/useTokenHistory.ts'
 import { useErgUsdHistory } from '../hooks/useErgUsdHistory.ts'
+import { useErgHolders, ergHoldersCaughtUp } from '../hooks/useErgHolders.ts'
 import { useCurrency } from '../hooks/useCurrency.tsx'
 import { truncateAddress } from '../lib/wallet.ts'
 import ergoLogo from '../assets/ergo-logo.svg'
@@ -68,6 +70,14 @@ const RANGE_OPTIONS: RangeOption[] = [
   { label: '90D', resolution: '1w', visibleDays: 90 },
   { label: '1Y', resolution: '1mo', visibleDays: 365 },
   { label: 'All', resolution: '1y', visibleDays: 0 },
+]
+
+// ERG's own chart is daily bars only (see ergCandles), so sub-day ranges
+// would show one bar; resolution is unused for it.
+const ERG_RANGE_OPTIONS: RangeOption[] = [
+  { label: '30D', resolution: '1d', visibleDays: 30 },
+  { label: '90D', resolution: '1d', visibleDays: 90 },
+  { label: '1Y', resolution: '1d', visibleDays: 365 },
 ]
 
 function formatCandleTime(unixSeconds: number, resolution: CandleResolution): string {
@@ -164,11 +174,41 @@ export function TokenDetail() {
   // switching to USD on a token with history older than that will
   // legitimately show less chart than ERG mode does, which is correct,
   // not a bug.
+  // ERG itself has no trade ledger (it's what everything is priced in),
+  // but it does have a real daily ERG/USD close (CoinGecko, ~1 year — see
+  // useErgUsdHistory): each day's bar opens at the previous day's close.
+  // Always plotted in USD; there's no volume pane data for it.
+  const ergCandles = useMemo<Candle[]>(() => {
+    if (!isErg || !dailyRates) return []
+    const days = Object.keys(dailyRates).sort()
+    return days.map((day, i) => {
+      const close = dailyRates[day]
+      const open = i > 0 ? dailyRates[days[i - 1]] : close
+      return {
+        time: Date.parse(`${day}T00:00:00Z`) / 1000,
+        open,
+        high: Math.max(open, close),
+        low: Math.min(open, close),
+        close,
+        volumeErg: 0,
+      }
+    })
+  }, [isErg, dailyRates])
+  const plotCurrency: 'ERG' | 'USD' = isErg ? 'USD' : chartCurrency
   const displayCandles = useMemo(
-    () => (chartCurrency === 'USD' ? convertCandlesToUsd(candles, dailyRates) : candles),
-    [candles, chartCurrency, dailyRates],
+    () => (isErg ? ergCandles : chartCurrency === 'USD' ? convertCandlesToUsd(candles, dailyRates) : candles),
+    [isErg, ergCandles, candles, chartCurrency, dailyRates],
   )
-  const formatChartPrice = (v: number) => (chartCurrency === 'USD' ? formatFiat(v, 'USD', null) : formatErgPrice(v))
+  const hasChartData = isErg ? ergCandles.length > 0 : candles.length > 0
+  const formatChartPrice = (v: number) => (plotCurrency === 'USD' ? formatFiat(v, 'USD', null) : formatErgPrice(v))
+  const { data: ergHolders } = useErgHolders(isErg)
+  const periods = isErg ? (prices?.ergMarketData?.periods ?? null) : (real?.periods ?? null)
+  const holders = isErg
+    ? ergHolders && ergHoldersCaughtUp(ergHolders.backfill)
+      ? ergHolders.current.totalHolders
+      : null
+    : (real?.holders ?? null)
+  const totalSupply = isErg ? (prices?.ergMarketData?.totalSupply ?? null) : (real?.totalSupply ?? null)
 
   // % change over exactly the selected range (1D/7D/30D/90D/1Y/All) —
   // computed straight from the already-loaded candles, no separate
@@ -236,11 +276,13 @@ export function TokenDetail() {
     // Y-axis even though the legend already shows it correctly.
     let minPrice = Infinity
     for (const c of displayCandles) {
-      for (const v of [c.open, c.high, c.low, c.close]) {
+      // Bodies only: a single dust-trade wick (a real but meaningless
+      // low) otherwise set the whole axis to 5+ decimals.
+      for (const v of [c.open, c.close]) {
         if (v > 0 && v < minPrice) minPrice = v
       }
     }
-    const precision = chartPricePrecision(Number.isFinite(minPrice) ? minPrice : 1, chartCurrency)
+    const precision = chartPricePrecision(Number.isFinite(minPrice) ? minPrice : 1, plotCurrency)
 
     const candleSeries = chart.addSeries(CandlestickSeries, {
       upColor: '#3FB950',
@@ -256,11 +298,13 @@ export function TokenDetail() {
     // Volume pane, TradingView-style — a second pane below price, same
     // time axis, bars colored to match that day's candle direction. Real
     // volume from our own trade ledger (Candle.volumeErg), not a guess.
+    // ERG's own chart has no volume data (see ergCandles) — no empty pane.
     const volumeSeries = chart.addSeries(
       HistogramSeries,
       { color: '#3FB950', priceFormat: { type: 'volume' } },
-      1, // pane index 1 — below the price pane (0)
+      isErg ? 0 : 1, // pane index 1 — below the price pane (0)
     )
+    if (isErg) volumeSeries.applyOptions({ visible: false, priceScaleId: 'erg-no-volume' })
     volumeSeries.setData(
       displayCandles.map((c) => ({
         time: c.time as Time,
@@ -312,7 +356,7 @@ export function TokenDetail() {
       volumeSeriesRef.current = null
       setCrosshairInfo(null)
     }
-  }, [displayCandles])
+  }, [displayCandles, isErg, plotCurrency])
 
   // Sets the chart's initial viewport for the selected range's
   // visibleDays — not what data exists, so scrolling/zooming out always
@@ -425,11 +469,15 @@ export function TokenDetail() {
         </div>
       </div>
 
+      {/* On xl the trades feed sits under the chart, beside the (taller)
+      info/swap/holders column, instead of after both — it used to leave a
+      ~400px empty gap under the chart. DOM order keeps phones reading
+      chart → info → trades. */}
       <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-6 items-start">
-        <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-4">
-          {candles.length > 0 ? (
+        <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-4 min-w-0 xl:col-start-1 xl:row-start-1">
+          {hasChartData ? (
             <>
-              <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
                 {/* OHLC/volume legend — populated on crosshair hover, hidden
                 otherwise (matches TradingView's own convention rather than
                 showing a stale "latest bar" value that could be mistaken
@@ -450,17 +498,20 @@ export function TokenDetail() {
                       <span>
                         C <span className="text-ergo-text">{formatChartPrice(crosshairInfo.close)}</span>
                       </span>
-                      <span>
-                        Vol <span className="text-ergo-text">{formatCompactErg(crosshairInfo.volumeErg)}</span>
-                      </span>
+                      {!isErg && (
+                        <span>
+                          Vol <span className="text-ergo-text">{formatCompactErg(crosshairInfo.volumeErg)}</span>
+                        </span>
+                      )}
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-2 flex-none">
+                <div className="flex items-center flex-wrap justify-end gap-x-2 gap-y-1.5 ml-auto">
                   {rangeChangePct != null && <ChangeChip value={rangeChangePct} />}
                   {/* Chart-only currency toggle — see chartCurrency's own
                   comment for why this is separate from the header's
                   global currency selector. */}
+                  {!isErg && (
                   <div className="flex rounded-md border border-ergo-chrome/20 overflow-hidden text-xs font-semibold">
                     {(['ERG', 'USD'] as const).map((c) => (
                       <button
@@ -475,7 +526,8 @@ export function TokenDetail() {
                       </button>
                     ))}
                   </div>
-                  {RANGE_OPTIONS.map((opt) => (
+                  )}
+                  {(isErg ? ERG_RANGE_OPTIONS : RANGE_OPTIONS).map((opt) => (
                     <button
                       key={opt.label}
                       onClick={() => setSelectedRange(opt)}
@@ -492,9 +544,11 @@ export function TokenDetail() {
               </div>
               {displayCandles.length > 0 ? (
                 <>
-                  <div ref={chartContainerRef} className="w-full h-[792px]" />
+                  <div ref={chartContainerRef} className="w-full h-[440px] sm:h-[600px] xl:h-[792px]" />
                   <p className="text-ergo-muted text-[0.65rem] text-center pt-1">
-                    {chartCurrency === 'USD'
+                    {isErg
+                      ? 'Daily ERG/USD close, via CoinGecko — each bar opens at the previous day\'s close.'
+                      : chartCurrency === 'USD'
                       ? 'Priced in USD — each candle converted using the real ERG/USD rate from its own day, not a single current rate.'
                       : 'Priced in ERG — built from real trades, still filling in as more history accumulates.'}
                   </p>
@@ -504,7 +558,7 @@ export function TokenDetail() {
                 // (the outer candles.length > 0 gate passed) but none of
                 // it falls within the last 365 days we have a real
                 // ERG/USD rate for — see useErgUsdHistory's own comment.
-                <div className="h-[792px] flex flex-col items-center justify-center gap-2 text-center px-6">
+                <div className="h-[440px] sm:h-[600px] xl:h-[792px] flex flex-col items-center justify-center gap-2 text-center px-6">
                   <p className="text-ergo-muted text-sm">No USD price data for this range yet.</p>
                   <p className="text-ergo-muted text-xs max-w-sm">
                     Real historical ERG/USD rates only go back about a year — this token's trade history is older
@@ -514,13 +568,13 @@ export function TokenDetail() {
               )}
             </>
           ) : (
-            <div className="h-[840px] flex items-center justify-center">
+            <div className="h-[480px] sm:h-[640px] xl:h-[840px] flex items-center justify-center">
               <p className="text-ergo-muted text-sm">No historical price data yet for this token.</p>
             </div>
           )}
         </section>
 
-        <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-6 xl:col-start-2 xl:row-start-1 xl:row-span-2">
           <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-5 flex flex-col gap-3">
             <h2 className="font-semibold text-sm pb-2.5 mb-0.5 border-b border-ergo-border">Token Info</h2>
             <div className="flex items-center justify-between text-sm">
@@ -528,7 +582,7 @@ export function TokenDetail() {
               <span className="font-mono font-semibold">{displayPrice}</span>
             </div>
             {(['h1', 'h24', 'd7', 'm1'] as const).map((period) => {
-              const changePct = real?.periods?.[period]
+              const changePct = periods?.[period]
               return (
                 <div key={period} className="flex items-center justify-between text-sm">
                   <span className="text-ergo-muted">{{ h1: '1h', h24: '24h', d7: '7d', m1: '1m' }[period]}</span>
@@ -575,7 +629,7 @@ export function TokenDetail() {
             <div className="flex items-center justify-between text-sm">
               <span className="text-ergo-muted">Holders</span>
               <span className="font-mono font-semibold">
-                {real?.holders != null ? real.holders.toLocaleString('en-US') : '—'}
+                {holders != null ? holders.toLocaleString('en-US') : '—'}
               </span>
             </div>
             <div className="flex items-center justify-between text-sm">
@@ -583,8 +637,8 @@ export function TokenDetail() {
                 Total Supply
               </span>
               <span className="font-mono font-semibold">
-                {real?.totalSupply != null
-                  ? `${real.totalSupply.toLocaleString('en-US', { maximumFractionDigits: 0 })} ${data.symbol}`
+                {totalSupply != null
+                  ? `${totalSupply.toLocaleString('en-US', { maximumFractionDigits: 0 })} ${data.symbol}`
                   : '—'}
               </span>
             </div>
@@ -622,6 +676,8 @@ export function TokenDetail() {
             </section>
           )}
 
+          {/* ERG's holder distribution lives on Chain Metrics. */}
+          {!isErg && (
           <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-5 flex flex-col gap-2">
             <h2 className="font-semibold text-sm pb-2.5 mb-0.5 border-b border-ergo-border">Top Holders</h2>
             {real?.topHolders?.length ? (
@@ -668,10 +724,15 @@ export function TokenDetail() {
               <span className="text-ergo-muted text-xs">Holder data not available for this token.</span>
             )}
           </section>
+          )}
         </div>
-      </div>
 
-      {!isErg && <TransactionsFeed tokenId={data.tokenId} symbol={data.symbol} />}
+        {!isErg && (
+          <div className="min-w-0 xl:col-start-1 xl:row-start-2">
+            <TransactionsFeed tokenId={data.tokenId} symbol={data.symbol} />
+          </div>
+        )}
+      </div>
 
       <footer className="pt-6 text-ergo-muted text-xs">
         {real || isErg || listEntry

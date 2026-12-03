@@ -1,4 +1,4 @@
-import { getTradesSince } from '../db/trades.js'
+import { getTradesSince, getTradeRevision } from '../db/trades.js'
 
 export interface PeriodChanges {
   h1: number | null
@@ -45,9 +45,13 @@ function markLocalSpikes(trades: TradeRow[]): boolean[] {
   for (let i = 0; i < trades.length; i++) {
     const before = trades.slice(Math.max(0, i - SPIKE_WINDOW), i).map((t) => t.price_erg)
     const after = trades.slice(i + 1, i + 1 + SPIKE_WINDOW).map((t) => t.price_erg)
-    // Not enough context to judge — near the very start/end of a token's
-    // history. Leave it as-is rather than guess.
-    if (before.length < 2 || after.length < 2) continue
+    // Not enough context to judge — a token's first trades. Leave as-is
+    // rather than guess. One-sided context is enough: requiring both sides
+    // left the newest trades — the ones price and % change are read from —
+    // never judged at all. Found 2026-12-03: a token/token swap valued
+    // Ergold ~3000× too low as its second-newest trade, and the 24h change
+    // showed +293,555%.
+    if (before.length + after.length < 3) continue
     const ref = median([...before, ...after])
     const cur = trades[i].price_erg
     if (cur > ref * 3 || cur < ref / 3) isSpike[i] = true
@@ -59,10 +63,22 @@ function markLocalSpikes(trades: TradeRow[]): boolean[] {
 // spike — the shared basis for both period-change and candle
 // calculations below, so "what counts as a clean price" stays one
 // definition instead of two that could drift apart.
+//
+// Cached per token until a new trade is recorded: /api/prices rebuilds
+// every 15s for every token, and re-reading + re-cleaning each full
+// history was ~10% of the backend's CPU (profiled 2026-12-03) while most
+// tokens go hours without a trade. Callers must not mutate the result.
+const cleanedCache = new Map<string, { rev: number; trades: (TradeRow & { isSpike: boolean })[] }>()
+
 function loadCleanedTrades(tokenId: string): (TradeRow & { isSpike: boolean })[] {
+  const rev = getTradeRevision(tokenId)
+  const hit = cleanedCache.get(tokenId)
+  if (hit && hit.rev === rev) return hit.trades
   const trades = getTradesSince(tokenId, 0)
   const spikes = markLocalSpikes(trades)
-  return trades.map((t, i) => ({ ...t, isSpike: spikes[i] }))
+  const cleaned = trades.map((t, i) => ({ ...t, isSpike: spikes[i] }))
+  cleanedCache.set(tokenId, { rev, trades: cleaned })
+  return cleaned
 }
 
 // Computed from real trade prices in the ledger (see db/trades.ts), never
@@ -114,6 +130,41 @@ export function getPeriodChanges(tokenId: string): PeriodChanges | null {
     changes[key] = before != null && before > 0 ? ((latest.price_erg - before) / before) * 100 : null
   }
   return changes
+}
+
+// The token's current price from our own ledger, when it can be trusted
+// more than the DEX API's. Spectrum's price-tracking `lastPrice` only moves
+// when its own pool trades — found 2026-12-03: SigUSD showed 3.39 ERG (its
+// Spectrum pool's last trade, 2026-11-04) while every swap that day, on
+// other pools, was 5.2–6.3 ERG (≈ the $1 peg). The ledger sees swaps on
+// every pool, so its recent trades are the live market.
+//
+// Conservative on purpose: needs at least RECENT_MIN_TRADES clean trades in
+// the last 24h, and those must agree (max ≤ RECENT_MAX_SPREAD × min) — a
+// token trading on two pools at very different prices (thin dust pools)
+// keeps the API price rather than flip between them. The median, not the
+// last print, so one odd trade can't move it.
+const RECENT_WINDOW_MS = 24 * 60 * 60 * 1000
+const RECENT_MIN_TRADES = 3
+const RECENT_MAX_SPREAD = 1.5
+
+export function getRecentTradePrice(tokenId: string, now = Date.now()): number | null {
+  const since = now - RECENT_WINDOW_MS
+  const prices: number[] = []
+  const trades = loadCleanedTrades(tokenId)
+  for (let i = trades.length - 1; i >= 0 && trades[i].timestamp >= since; i--) {
+    if (!trades[i].isSpike && trades[i].price_erg > 0) prices.push(trades[i].price_erg)
+  }
+  return recentPriceFrom(prices)
+}
+
+// Pure part, exported for tests.
+export function recentPriceFrom(prices: number[]): number | null {
+  if (prices.length < RECENT_MIN_TRADES) return null
+  const sorted = [...prices].sort((a, b) => a - b)
+  if (sorted[sorted.length - 1] > sorted[0] * RECENT_MAX_SPREAD) return null
+  const mid = sorted.length >> 1
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
 }
 
 // Genuinely time-windowed 24h volume, summed from our own real trade

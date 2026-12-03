@@ -136,10 +136,11 @@ export function colorForSymbol(symbol: string): string {
 // to 2 and rounds any sub-cent token price straight to 0.00/0.01, hiding
 // all real price action on the axis (though the OHLC legend, which calls
 // formatErgPrice/formatFiat directly, already showed it correctly).
-export function chartPricePrecision(n: number, currency: DisplayCurrency): number {
-  if (currency === 'ERG') return n >= 1 ? 4 : n >= 0.01 ? 6 : 8
-  if (currency === 'BTC') return n >= 1 ? 4 : n >= 0.001 ? 6 : 8
-  return n >= 0.1 ? 3 : n >= 0.01 ? 4 : 6
+// About 4 significant digits at the smallest price in view — fixed
+// per-currency steps gave a 1–12 ERG axis six decimals ("12.000000").
+export function chartPricePrecision(n: number, _currency: DisplayCurrency): number {
+  if (!(n > 0)) return 2
+  return Math.min(12, Math.max(2, 3 - Math.floor(Math.log10(n))))
 }
 
 const SUBSCRIPT_DIGITS = '₀₁₂₃₄₅₆₇₈₉'
@@ -177,7 +178,10 @@ export function formatCompactErg(n: number): string {
   if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(1)}B ERG`
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M ERG`
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K ERG`
-  return `${n.toLocaleString('en-US')} ERG`
+  // A real but tiny amount used to round to "0 ERG", indistinguishable
+  // from none; and three decimals on hundreds ("673.911 ERG") was noise.
+  if (n > 0 && n < 0.001) return '<0.001 ERG'
+  return `${n.toLocaleString('en-US', { maximumFractionDigits: n >= 100 ? 1 : n >= 1 ? 2 : 3 })} ERG`
 }
 
 // Global display currency, picked once in the header's CurrencySelector

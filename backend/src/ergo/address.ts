@@ -55,7 +55,23 @@ export type ErgoAddressType = 1 | 2 | 3
 // version ceiling that ruled out full script interpretation elsewhere in
 // this codebase. Returns null for malformed input rather than throwing,
 // since this runs over addresses pulled from box data we don't control.
+//
+// Memoized: /api/prices re-classifies every holder of every token each
+// 15s, and the base58 decode was ~9% of backend CPU (profiled 2026-12-03)
+// for the same few thousand addresses. Bounded so it can't grow forever.
+const addressTypeCache = new Map<string, ErgoAddressType | null>()
+const ADDRESS_TYPE_CACHE_MAX = 200_000
+
 export function decodeErgoAddressType(address: string): ErgoAddressType | null {
+  const hit = addressTypeCache.get(address)
+  if (hit !== undefined) return hit
+  const type = decodeAddressTypeUncached(address)
+  if (addressTypeCache.size >= ADDRESS_TYPE_CACHE_MAX) addressTypeCache.clear()
+  addressTypeCache.set(address, type)
+  return type
+}
+
+function decodeAddressTypeUncached(address: string): ErgoAddressType | null {
   try {
     const decoded = base58decode(address)
     if (decoded.length < 5) return null // prefix byte + at least 4-byte checksum

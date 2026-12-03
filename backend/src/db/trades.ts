@@ -27,6 +27,15 @@ const recentStmt = db.prepare<{ tokenId: string; limit: number }, TradeRow>(
    WHERE token_id = @tokenId ORDER BY timestamp DESC LIMIT @limit`,
 )
 
+// Bumped on every write for a token, so derived per-token data (see
+// prices/history.ts's loadCleanedTrades) can be cached until it changes.
+// recordTrades is the only writer of this table.
+const tradeRevisions = new Map<string, number>()
+
+export function getTradeRevision(tokenId: string): number {
+  return tradeRevisions.get(tokenId) ?? 0
+}
+
 export function recordTrades(tokenId: string, trades: SwapTrade[]): void {
   const insertMany = db.transaction((rows: SwapTrade[]) => {
     for (const t of rows) {
@@ -44,6 +53,7 @@ export function recordTrades(tokenId: string, trades: SwapTrade[]): void {
     }
   })
   insertMany(trades)
+  if (trades.length > 0) tradeRevisions.set(tokenId, getTradeRevision(tokenId) + 1)
 }
 
 export function getTradesSince(tokenId: string, sinceMs: number): TradeRow[] {

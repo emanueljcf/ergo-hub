@@ -7,7 +7,7 @@ import { MIN_ERG_LIQUIDITY } from '../prices/tokenSelection.js'
 import { getPoolReserves } from '../prices/swaps.js'
 import { isPlausiblePoolReserve } from '../prices/swapDetection.js'
 import { getNodeStats, type NodeStats } from '../prices/nodeStats.js'
-import { getPeriodChanges, get24hVolume, type PeriodChanges } from '../prices/history.js'
+import { getPeriodChanges, get24hVolume, getRecentTradePrice, type PeriodChanges } from '../prices/history.js'
 import { getTokenMeta, type TokenMeta } from '../prices/tokenMeta.js'
 import { ensureRosenAssetsLoaded, getRosenAssetTokenIds } from '../prices/rosenAssets.js'
 import { getTradeCounts } from '../db/trades.js'
@@ -112,9 +112,15 @@ async function buildPricesPayload(log: FastifyBaseLogger) {
   // Filtered once, here, so every downstream use (marketsByTokenId, list,
   // TVL) is automatically clean — see MANUALLY_HIDDEN_TOKEN_IDS and
   // computeAutoHiddenTokenIds above.
-  const allMarkets = allMarketsRaw.filter(
-    (m) => !MANUALLY_HIDDEN_TOKEN_IDS.has(m.tokenId) && !autoHiddenTokenIds.has(m.tokenId),
-  )
+  //
+  // Price: our own ledger's recent trades win over the DEX API's when they
+  // exist and agree — see getRecentTradePrice for why.
+  const allMarkets = allMarketsRaw
+    .filter((m) => !MANUALLY_HIDDEN_TOKEN_IDS.has(m.tokenId) && !autoHiddenTokenIds.has(m.tokenId))
+    .map((m) => {
+      const recent = getRecentTradePrice(m.tokenId)
+      return recent != null ? { ...m, priceErg: recent } : m
+    })
   // Synchronous now — a local SQL query, not a live public-API fetch (see
   // tokenStats.ts) — but still wrapped in try/catch: this used to be an
   // async call inside the Promise.all above with its own .catch(), and
