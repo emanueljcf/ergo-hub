@@ -55,4 +55,23 @@ export const POOL_API_SOURCES: PoolApiSource[] = [
       return parseHumanHashrate(data?.ergpoolHashrate)
     },
   },
+  // Lithos is a decentralized, non-custodial on-chain pool (no shared pool
+  // wallet, no stratum of its own) — confirmed by reading its contracts
+  // directly. It still publishes this figure itself: lithosprotocol.org
+  // indexes the chain for every block carrying a Lithos "genesis" and
+  // serves the count through a standard MiningCore-shaped API, the same
+  // format miningpoolstats reads from every other pool. So it's still a
+  // self-reported number, just computed from chain data rather than from
+  // live shares — real, but noisier than a share-based pool (block-luck
+  // variance over a 24h sample, roughly ±9% at Lithos's current rate).
+  {
+    name: 'Lithos',
+    statsUrl: 'https://lithosprotocol.org/api/pools',
+    extractHashrateHs: (json) => {
+      const pools = asRecord(json)?.pools
+      const pool = Array.isArray(pools) ? asRecord(pools[0]) : null
+      const h = asRecord(pool?.poolStats)?.poolHashrate
+      return typeof h === 'number' ? h : null
+    },
+  },
 ]

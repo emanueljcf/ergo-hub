@@ -44,9 +44,11 @@ export function PoolHashratePanel() {
                     )}
                     <span
                       title={
-                        p.source === 'api'
-                          ? 'Reported directly by the pool itself'
-                          : 'Estimated from this site\'s own recent-block attribution — no known public API for this one'
+                        p.source !== 'api'
+                          ? 'Estimated from this site\'s own recent-block attribution — no known public API for this one'
+                          : p.name === 'Lithos'
+                            ? 'Reported by Lithos itself, computed from its own chain index (blocks found × difficulty) rather than live shares — noisier, but self-reported'
+                            : 'Reported directly by the pool itself'
                       }
                       className={`flex-none text-[0.6rem] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full ${
                         p.source === 'api' ? 'bg-ergo-up/10 text-ergo-up' : 'bg-ergo-chrome/15 text-ergo-muted'
