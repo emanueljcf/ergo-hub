@@ -162,3 +162,17 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_block_miners_address ON block_miners (address);
 `)
+
+// Every address block_miners has ever seen mine a block, with when it was
+// first and last seen — kept forever (unlike block_miners itself, which
+// is pruned to a rolling window), so "is this a brand-new address, or one
+// we've watched for months without ever identifying" can still be
+// answered after its blocks have aged out of the window. See
+// prices/poolHashrate.ts's unidentified-pool surfacing.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS miner_addresses (
+    address TEXT PRIMARY KEY,
+    first_seen_height INTEGER NOT NULL,
+    last_seen_height INTEGER NOT NULL
+  )
+`)

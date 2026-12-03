@@ -74,4 +74,15 @@ export const POOL_API_SOURCES: PoolApiSource[] = [
       return typeof h === 'number' ? h : null
     },
   },
+  // Documented at pool.kryptex.com/openapi.yaml (GET /{coin}/api/v1/pool/info) —
+  // an earlier look only found an undocumented Nuxt page-data file and missed
+  // this proper endpoint.
+  {
+    name: 'Kryptex',
+    statsUrl: 'https://pool.kryptex.com/erg/api/v1/pool/info',
+    extractHashrateHs: (json) => {
+      const h = asRecord(json)?.hashrate
+      return typeof h === 'number' ? h : null
+    },
+  },
 ]

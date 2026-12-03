@@ -1,7 +1,12 @@
 import type { FastifyInstance } from 'fastify'
 import { getAllHolderSnapshots, getCurrentHolderCounts, getBackfillProgress } from '../db/ergBalances.js'
 import { getChainTipHeight, getErgHoldersLastCheckedAt } from '../prices/ergHolders.js'
-import { getPoolRanking, getPoolHashrateLastCheckedAt, WINDOW_BLOCKS } from '../prices/poolHashrate.js'
+import {
+  getPoolRanking,
+  getPoolHashrateLastCheckedAt,
+  getUnidentifiedPools,
+  WINDOW_BLOCKS,
+} from '../prices/poolHashrate.js'
 import { getPoolApiStats } from '../prices/poolApiStats.js'
 import { getNodeStats } from '../prices/nodeStats.js'
 
@@ -85,5 +90,17 @@ export async function chainMetricsRoutes(app: FastifyInstance) {
       windowBlocks: WINDOW_BLOCKS,
       lastCheckedAt: getPoolHashrateLastCheckedAt(),
     }
+  })
+
+  // Addresses with enough recent blocks to be a real, sustained operation
+  // (not luck) but not yet in data/poolLabels.ts or data/poolApis.ts —
+  // the manual step the research into this feature concluded isn't worth
+  // automating away (new pools are rare, and every aggregator, including
+  // miningpoolstats, identifies them by hand). This just makes that step
+  // fast: the heights are exactly what's needed to cross-check against a
+  // candidate pool's own publicly reported blocks.
+  app.get('/pool-hashrate/unidentified', async () => {
+    const tip = await getChainTipHeight()
+    return { pools: getUnidentifiedPools(tip ?? 0), windowBlocks: WINDOW_BLOCKS }
   })
 }

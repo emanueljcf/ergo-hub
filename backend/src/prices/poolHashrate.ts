@@ -17,6 +17,9 @@ import {
   getMaxMinerHeight,
   pruneBlockMinersBefore,
   getBlockMinerCounts,
+  touchMinerAddress,
+  getMinerFirstSeenHeights,
+  getRecentHeightsForAddress,
 } from '../db/blockMiners.js'
 import { ergoTreeToAddress } from '../ergo/address.js'
 import { NODE_URL } from '../ergo/nodeClient.js'
@@ -85,14 +88,36 @@ export async function runPoolHashrateSync(): Promise<void> {
       const batchHeights = Array.from({ length: CONCURRENCY }, (_, i) => height + i).filter((h) => h <= tip)
       const results = await Promise.all(batchHeights.map(fetchBlockMiner))
       for (const r of results) {
-        if (r) recordBlockMiner(r.height, r.address, r.timestamp)
+        if (r) {
+          recordBlockMiner(r.height, r.address, r.timestamp)
+          touchMinerAddress(r.address, r.height)
+        }
       }
       height += batchHeights.length
     }
 
     pruneBlockMinersBefore(tip - WINDOW_BLOCKS)
+    warnOnNewUnidentifiedPools(tip)
   } finally {
     running = false
+  }
+}
+
+// Logged once per address per process lifetime (not every 60s sync) so a
+// real new pool doesn't get buried in noise — this is the "surface it"
+// half of the unidentified-pool signal; data/poolLabels.ts is the manual
+// half, see getUnidentifiedPools below for what a human needs to act on it.
+const warnedAddresses = new Set<string>()
+
+function warnOnNewUnidentifiedPools(tip: number): void {
+  for (const p of getUnidentifiedPools(tip)) {
+    if (warnedAddresses.has(p.address)) continue
+    warnedAddresses.add(p.address)
+    console.warn(
+      `[pool-hashrate] unidentified miner ${p.address} — ${p.blocks} blocks (${(p.blockShare * 100).toFixed(1)}%)` +
+        (p.isNew ? ', first seen recently' : '') +
+        ` — recent heights: ${p.recentHeights.join(', ')}`,
+    )
   }
 }
 
@@ -134,4 +159,53 @@ export function getPoolRanking(networkHashrateHs: number | null, limit = 10): Po
   })
   rows.sort((a, b) => b.blocks - a.blocks)
   return rows.slice(0, limit)
+}
+
+// A pool only needs manual identification (data/poolLabels.ts or
+// data/poolApis.ts) once it's clearly a real, sustained operation rather
+// than luck — 15 of the last 720 blocks (~2% of the network) over ~24h
+// can't be explained by variance the way 1-2 blocks can. Below that, an
+// address is far more likely a solo miner or one participant of a
+// decentralized pool like Lithos (see its own entry in poolApis.ts),
+// where many addresses each find a handful of blocks and none of them
+// individually represents a "pool" worth naming.
+const UNIDENTIFIED_BLOCK_THRESHOLD = 15
+// ~7 days at Ergo's ~2min average block time — how recently an address
+// must have *first* appeared to count as "new" rather than just "still
+// unidentified".
+const NEW_ADDRESS_WINDOW_BLOCKS = 5040
+
+export interface UnidentifiedPool {
+  address: string
+  blocks: number
+  blockShare: number
+  firstSeenHeight: number | null
+  isNew: boolean
+  recentHeights: number[]
+}
+
+// Surfaces exactly what a human (or an AI assistant) needs to go find and
+// name a pool the same way every entry in poolLabels.ts was confirmed:
+// the address, its real share, and a handful of real heights to cross-
+// reference against that pool's own publicly reported blocks. Nothing
+// here guesses a name — see the research behind this feature for why
+// that's deliberately left as the one manual step.
+export function getUnidentifiedPools(tipHeight: number): UnidentifiedPool[] {
+  const counts = getBlockMinerCounts()
+  const total = counts.reduce((s, c) => s + c.count, 0)
+  const firstSeen = getMinerFirstSeenHeights()
+  return counts
+    .filter((c) => c.count >= UNIDENTIFIED_BLOCK_THRESHOLD && !poolNameByAddress.has(c.address))
+    .map((c) => {
+      const firstSeenHeight = firstSeen.get(c.address) ?? null
+      return {
+        address: c.address,
+        blocks: c.count,
+        blockShare: total > 0 ? c.count / total : 0,
+        firstSeenHeight,
+        isNew: firstSeenHeight != null && tipHeight - firstSeenHeight <= NEW_ADDRESS_WINDOW_BLOCKS,
+        recentHeights: getRecentHeightsForAddress(c.address, 5),
+      }
+    })
+    .sort((a, b) => b.blocks - a.blocks)
 }

@@ -31,3 +31,34 @@ const countsStmt = db.prepare<[], { address: string; count: number }>(
 export function getBlockMinerCounts(): { address: string; count: number }[] {
   return countsStmt.all()
 }
+
+const touchMinerAddressStmt = db.prepare(`
+  INSERT INTO miner_addresses (address, first_seen_height, last_seen_height)
+  VALUES (@address, @height, @height)
+  ON CONFLICT (address) DO UPDATE SET last_seen_height = excluded.last_seen_height
+`)
+
+// Called for every block recorded, so an address's first_seen_height
+// survives long after its actual blocks have aged out of block_miners.
+export function touchMinerAddress(address: string, height: number): void {
+  touchMinerAddressStmt.run({ address, height })
+}
+
+const firstSeenStmt = db.prepare<[], { address: string; first_seen_height: number }>(
+  'SELECT address, first_seen_height FROM miner_addresses',
+)
+
+export function getMinerFirstSeenHeights(): Map<string, number> {
+  return new Map(firstSeenStmt.all().map((r) => [r.address, r.first_seen_height]))
+}
+
+const recentHeightsStmt = db.prepare<{ address: string; limit: number }, { height: number }>(
+  'SELECT height FROM block_miners WHERE address = @address ORDER BY height DESC LIMIT @limit',
+)
+
+// For investigating an unidentified address: exactly the heights needed
+// to cross-check against a pool's own publicly reported block list, the
+// same way every entry in data/poolLabels.ts was confirmed.
+export function getRecentHeightsForAddress(address: string, limit = 5): number[] {
+  return recentHeightsStmt.all({ address, limit }).map((r) => r.height)
+}
