@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { fetchJson } from '../lib/api.ts'
 
 export interface SwapTrade {
   txId: string
@@ -23,8 +24,7 @@ export function useTokenTrades(tokenId: string | undefined) {
     let cancelled = false
 
     const load = () => {
-      fetch(`/api/tokens/${tokenId}/trades`)
-        .then((res) => res.json() as Promise<{ trades: SwapTrade[] }>)
+      fetchJson<{ trades: SwapTrade[] }>(`/api/tokens/${tokenId}/trades`)
         .then((data) => {
           if (!cancelled) setTrades(data.trades)
         })

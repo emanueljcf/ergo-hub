@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { fetchJson } from '../lib/api.ts'
 
 // Present only when this transaction is a real, detected swap by this
 // address — same ledger TokenDetail's own trade feed reads (see
@@ -28,8 +29,7 @@ export function useAddressTransactions(address: string | undefined) {
     // Guards against a stale response landing after `address` has already
     // changed (found via code review — same fix as useTokenHistory.ts).
     let cancelled = false
-    fetch(`/api/portfolio/${address}/transactions`)
-      .then((res) => res.json() as Promise<{ transactions: AddressTxSummary[] }>)
+    fetchJson<{ transactions: AddressTxSummary[] }>(`/api/portfolio/${address}/transactions`)
       .then((data) => {
         if (!cancelled) setTransactions(data.transactions)
       })

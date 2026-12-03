@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { fetchJson } from '../lib/api.ts'
 
 export interface PoolHashrateRow {
   name: string | null
@@ -33,8 +34,7 @@ export function usePoolHashrate() {
     let cancelled = false
     const load = () => {
       setLoading(true)
-      fetch('/api/chain-metrics/pool-hashrate')
-        .then((res) => res.json() as Promise<PoolHashrateData>)
+      fetchJson<PoolHashrateData>('/api/chain-metrics/pool-hashrate')
         .then((d) => {
           if (!cancelled) setData(d)
         })

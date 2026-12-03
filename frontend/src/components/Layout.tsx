@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { storageGet, storageSet } from '../lib/storage.ts'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { Wallet, Loader2, LayoutGrid, Briefcase, Activity, PanelLeftClose, PanelLeftOpen, LogOut } from 'lucide-react'
 import { useWallet } from '../hooks/useWallet.tsx'
@@ -32,7 +33,7 @@ export function Layout({ children }: Props) {
   const wallet = useWallet()
   const { currency } = useCurrency()
   const { data: prices } = usePrices()
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('ergo-hub:sidebar-collapsed') === '1')
+  const [collapsed, setCollapsed] = useState(() => storageGet('ergo-hub:sidebar-collapsed') === '1')
 
   const fx = prices?.fxPerUsd ?? null
   // "ERG priced/valued in ERG" is a meaningless tautology (price is
@@ -80,7 +81,7 @@ export function Layout({ children }: Props) {
 
   const toggleCollapsed = () => {
     setCollapsed((c) => {
-      localStorage.setItem('ergo-hub:sidebar-collapsed', c ? '0' : '1')
+      storageSet('ergo-hub:sidebar-collapsed', c ? '0' : '1')
       return !c
     })
   }
@@ -88,7 +89,7 @@ export function Layout({ children }: Props) {
   return (
     <div className="min-h-screen flex bg-ergo-dark">
       <aside
-        className={`shrink-0 border-r border-ergo-border flex flex-col sticky top-0 h-screen transition-all ${
+        className={`hidden md:flex shrink-0 border-r border-ergo-border flex-col sticky top-0 h-screen transition-all ${
           collapsed ? 'w-16' : 'w-56'
         }`}
       >
@@ -132,8 +133,11 @@ export function Layout({ children }: Props) {
       </aside>
 
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="h-14 shrink-0 border-b border-ergo-border flex items-center justify-between gap-4 px-5">
-          <div className="flex items-center gap-4 overflow-x-auto">
+        <header className="h-14 shrink-0 border-b border-ergo-border flex items-center justify-between gap-3 md:gap-4 px-3 md:px-5 sticky top-0 z-40 bg-ergo-dark/95 backdrop-blur md:static md:bg-transparent md:backdrop-blur-none">
+          <span className="md:hidden text-lg flex-none" aria-label="Ergo Hub">🔶</span>
+          {/* Scrolls sideways when the stats don't fit; the right-edge fade
+          shows there's more instead of cutting a label mid-word. */}
+          <div className="hidden md:flex items-center gap-4 overflow-x-auto min-w-0 pr-6 [scrollbar-width:none] [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]">
             {headerStats.map((s) => (
               <div
                 key={s.label}
@@ -146,7 +150,7 @@ export function Layout({ children }: Props) {
             ))}
           </div>
 
-          <div className="flex items-center gap-3 flex-none">
+          <div className="flex items-center gap-2 md:gap-3 flex-1 md:flex-none justify-end min-w-0">
             <CurrencySelector />
             <SearchBar markets={prices?.list ?? []} />
             {wallet.status === 'connected' && wallet.address ? (
@@ -164,8 +168,8 @@ export function Layout({ children }: Props) {
                 className="relative flex items-center gap-1.5 bg-ergo-orange hover:bg-ergo-orange/90 text-white text-sm font-semibold pl-3.5 pr-5 py-2 rounded-md transition-colors font-mono cursor-pointer"
               >
                 <Wallet size={14} />
-                {truncateAddress(wallet.address)}
-                {wallet.balanceErg && <span className="text-white/70">· {wallet.balanceErg} ERG</span>}
+                <span className="hidden sm:inline">{truncateAddress(wallet.address)}</span>
+                {wallet.balanceErg && <span className="hidden lg:inline text-white/70">· {wallet.balanceErg} ERG</span>}
                 {wallet.balanceErgNum != null && (
                   <span title={`${getWalletTier(wallet.balanceErgNum).name} tier`}>
                     {getWalletTier(wallet.balanceErgNum).emoji}
@@ -186,6 +190,7 @@ export function Layout({ children }: Props) {
             ) : (
               <button
                 onClick={() => wallet.connect()}
+                aria-label="Connect wallet"
                 disabled={wallet.status === 'connecting'}
                 title={wallet.status === 'error' ? wallet.error : undefined}
                 className="flex items-center gap-1.5 bg-ergo-orange hover:bg-ergo-orange/90 disabled:opacity-70 text-white text-sm font-semibold px-3.5 py-2 rounded-md transition-colors font-mono"
@@ -193,12 +198,12 @@ export function Layout({ children }: Props) {
                 {wallet.status === 'connecting' ? (
                   <>
                     <Loader2 size={14} className="animate-spin" />
-                    Connecting…
+                    <span className="hidden sm:inline">Connecting…</span>
                   </>
                 ) : (
                   <>
                     <Wallet size={14} />
-                    Connect Wallet
+                    <span className="hidden sm:inline">Connect Wallet</span>
                   </>
                 )}
               </button>
@@ -206,8 +211,28 @@ export function Layout({ children }: Props) {
           </div>
         </header>
 
-        <main className="flex-1 min-w-0">{children}</main>
+        <main className="flex-1 min-w-0 pb-16 md:pb-0">{children}</main>
       </div>
+
+      {/* Phones: the sidebar would take most of a 390px screen, so the
+      same nav moves to a bottom bar below md. */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-50 h-14 bg-ergo-panel/95 backdrop-blur border-t border-ergo-border flex">
+        {nav.map(({ to, label, icon: Icon }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={to === '/'}
+            className={({ isActive }) =>
+              `flex-1 flex flex-col items-center justify-center gap-0.5 text-[0.65rem] font-medium transition-colors ${
+                isActive ? 'text-ergo-orange' : 'text-ergo-muted'
+              }`
+            }
+          >
+            <Icon size={18} />
+            {label}
+          </NavLink>
+        ))}
+      </nav>
     </div>
   )
 }

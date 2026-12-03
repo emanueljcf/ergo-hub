@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { fetchJson } from '../lib/api.ts'
 
 export interface ContractLabelEntry {
   address: string
@@ -14,8 +15,7 @@ export function useContractLabels(): ContractLabelEntry[] {
   const [labels, setLabels] = useState<ContractLabelEntry[]>([])
 
   useEffect(() => {
-    fetch('/api/labels')
-      .then((res) => res.json() as Promise<{ labels: ContractLabelEntry[] }>)
+    fetchJson<{ labels: ContractLabelEntry[] }>('/api/labels')
       .then((data) => setLabels(data.labels))
       .catch(() => {})
   }, [])

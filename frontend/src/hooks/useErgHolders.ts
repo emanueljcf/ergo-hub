@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { fetchJson } from '../lib/api.ts'
 
 export interface HolderCounts {
   totalHolders: number
@@ -52,8 +53,7 @@ export function useErgHolders(): { data: ErgHoldersResponse | null; loading: boo
   useEffect(() => {
     let cancelled = false
     const fetchOnce = () => {
-      fetch('/api/chain-metrics/erg-holders')
-        .then((res) => res.json() as Promise<ErgHoldersResponse>)
+      fetchJson<ErgHoldersResponse>('/api/chain-metrics/erg-holders')
         .then((d) => {
           if (!cancelled) setData(d)
         })

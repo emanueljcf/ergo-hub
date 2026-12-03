@@ -32,7 +32,6 @@ const findByTokenIdStmt = db.prepare<{ tokenId: string }, { symbol: string }>(
 const allStmt = db.prepare<[], TrackedTokenRow>(
   `SELECT symbol, token_id, rank, added_at FROM tracked_tokens ORDER BY rank ASC`,
 )
-const countStmt = db.prepare<[], { n: number }>(`SELECT COUNT(*) as n FROM tracked_tokens`)
 
 export function getTrackedTokens(): TrackedToken[] {
   return allStmt.all().map((r) => ({ symbol: r.symbol, tokenId: r.token_id, rank: r.rank, addedAt: r.added_at }))
@@ -45,10 +44,6 @@ export function getTrackedTokenIds(): Record<string, string> {
   const out: Record<string, string> = {}
   for (const t of getTrackedTokens()) out[t.symbol] = t.tokenId
   return out
-}
-
-export function countTrackedTokens(): number {
-  return countStmt.get()!.n
 }
 
 // Ticker symbols aren't unique on a permissionless DEX — with only a

@@ -72,9 +72,14 @@ ergohub.example.com {
 		# new external API directly, add it here explicitly — don't
 		# widen this to a wildcard.
 		#
+		# img-src allows any https: host for one reason only: NFT images
+		# (NftModal.tsx), whose URLs are whatever the minter put on-chain.
+		# They load only after an explicit "Load image" click, with
+		# referrerPolicy no-referrer.
+		#
 		# object-src 'none' + base-uri 'self' close the two classic paths
 		# an otherwise-blocked injection could still use to escalate.
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://api.ergoplatform.com; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://api.ergoplatform.com; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
 
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "SAMEORIGIN"

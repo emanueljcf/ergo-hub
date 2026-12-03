@@ -385,7 +385,7 @@ export function TokenDetail() {
       : '—'
 
   return (
-    <div className="px-6 py-6">
+    <div className="px-3 py-4 md:px-6 md:py-6">
       <button
         onClick={() => navigate(-1)}
         className="flex items-center gap-1.5 text-ergo-muted hover:text-ergo-text text-sm mb-4 transition-colors"

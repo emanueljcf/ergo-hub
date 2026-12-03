@@ -60,7 +60,7 @@ export function SearchBar({ markets }: Props) {
   }
 
   return (
-    <div ref={containerRef} onBlurCapture={handleBlurCapture} className="relative hidden md:block w-64">
+    <div ref={containerRef} onBlurCapture={handleBlurCapture} className="relative flex-1 min-w-0 max-w-64 md:flex-none md:w-64">
       <div className="flex items-center gap-2 bg-ergo-panel border border-ergo-border rounded-md px-3 py-1.5 text-sm focus-within:border-ergo-orange/40 transition-colors">
         <Search size={14} className="text-ergo-muted shrink-0" />
         <input

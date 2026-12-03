@@ -21,8 +21,8 @@ import {
   formatCompactFiat,
 } from '../lib/tokens.ts'
 import ergoLogo from '../assets/ergo-logo.svg'
-import rosenImg from '../assets/spotlight/rosen.png'
-import mewImg from '../assets/spotlight/mew.png'
+import rosenImg from '../assets/spotlight/rosen.webp'
+import mewImg from '../assets/spotlight/mew.webp'
 import useLogo from '../assets/spotlight/use-logo.jpg'
 import lithosLogo from '../assets/spotlight/lithos-logo.jpg'
 
@@ -384,7 +384,7 @@ export function Home() {
   }, [rows, sortKey, sortDir, activeTab, rosenAssetTokenIds, categoryFilter])
 
   return (
-    <div className="px-6 py-6">
+    <div className="px-3 py-4 md:px-6 md:py-6">
       <EcosystemSpotlight projects={spotlightProjects} />
 
       <section
@@ -631,7 +631,7 @@ export function Home() {
                       </div>
                     </div>
                   </td>
-                  <td className="text-center font-mono py-2.5 border-b border-ergo-border">{renderPrice(t)}</td>
+                  <td className="text-center font-mono whitespace-nowrap px-2 py-2.5 border-b border-ergo-border">{renderPrice(t)}</td>
                   <td className="py-2.5 border-b border-ergo-border">
                     <PeriodCell changePct={t.periods?.h1 ?? null} />
                   </td>

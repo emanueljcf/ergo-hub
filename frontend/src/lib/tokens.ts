@@ -142,8 +142,34 @@ export function chartPricePrecision(n: number, currency: DisplayCurrency): numbe
   return n >= 0.1 ? 3 : n >= 0.01 ? 4 : 6
 }
 
+const SUBSCRIPT_DIGITS = '₀₁₂₃₄₅₆₇₈₉'
+
+// Below 0.0001 a fixed-decimals format either rounds to "0.00000000" (a
+// real, tradeable price shown as zero) or becomes an unreadable run of
+// zeros. Collapses the leading zeros into a subscript count instead —
+// 0.0000000523 -> "0.0₇523", the convention DEX screeners use — keeping
+// 4 significant digits.
+function formatTinyAmount(n: number): string | null {
+  if (!(n > 0 && n < 0.0001)) return null
+  let zeros = -Math.floor(Math.log10(n)) - 1 // zeros between "0." and the first significant digit
+  let scaled = Math.round(n * 10 ** (zeros + 4))
+  if (scaled >= 10_000) {
+    // rounding carried into a new digit (0.000099999 -> 0.0001000)
+    zeros -= 1
+    scaled = Math.round(scaled / 10)
+  }
+  if (zeros < 4) return null
+  const digits = scaled.toString().replace(/0+$/, '') || '0'
+  const sub = String(zeros).split('').map((d) => SUBSCRIPT_DIGITS[Number(d)]).join('')
+  return `0.0${sub}${digits}`
+}
+
 export function formatErgPrice(n: number): string {
-  const decimals = n >= 1 ? 4 : n >= 0.01 ? 6 : 8
+  const tiny = formatTinyAmount(n)
+  if (tiny) return `${tiny} ERG`
+  // Fewer decimals as the integer part grows, so a wrapped-BTC price
+  // ("250,000 ERG") stays one table-cell wide instead of "250,000.0000".
+  const decimals = n >= 10_000 ? 0 : n >= 1_000 ? 2 : n >= 1 ? 4 : n >= 0.01 ? 6 : 8
   return `${n.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })} ERG`
 }
 
@@ -183,6 +209,8 @@ export function formatFiat(usdAmount: number, currency: DisplayCurrency, fx: FxR
   const amount = convertFromUsd(usdAmount, currency, fx)
   if (currency === 'ERG') return formatErgPrice(amount)
   const symbol = CURRENCY_SYMBOL[currency]
+  const tiny = formatTinyAmount(amount)
+  if (tiny) return `${symbol}${tiny}`
   const decimals =
     currency === 'BTC'
       ? amount >= 1

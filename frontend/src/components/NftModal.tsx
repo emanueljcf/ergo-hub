@@ -10,6 +10,19 @@ interface Props {
   onClose: () => void
 }
 
+// https only (plain http would be mixed content and is blocked anyway);
+// ipfs:// is mapped to a public gateway. Anything else (data:, javascript:,
+// relative paths) is dropped.
+function safeImageUrl(raw: string | null): string | null {
+  if (!raw) return null
+  const url = raw.startsWith('ipfs://') ? `https://ipfs.io/ipfs/${raw.slice('ipfs://'.length).replace(/^ipfs\//, '')}` : raw
+  try {
+    return new URL(url).protocol === 'https:' ? url : null
+  } catch {
+    return null
+  }
+}
+
 // Opened by clicking an NFT tile in PortfolioPanels' grid — a zoomed-in
 // look at that one NFT (image, collection/number if we found them,
 // description, token id) instead of the small placeholder tile alone.
@@ -27,6 +40,10 @@ export function NftModal({ tokenId, fallbackName, amount, onClose }: Props) {
 
   const name = data?.name ?? fallbackName
   const color = colorForSymbol(name)
+  const imageUrl = safeImageUrl(data?.image ?? null)
+  // The image URL is whatever the NFT's minter wrote on-chain — loading it
+  // tells that host the visitor's IP. Only on an explicit click.
+  const [showImage, setShowImage] = useState(false)
 
   const copyTokenId = () => {
     navigator.clipboard.writeText(tokenId).then(() => {
@@ -54,8 +71,19 @@ export function NftModal({ tokenId, fallbackName, amount, onClose }: Props) {
         </div>
 
         <div className="aspect-square bg-ergo-raised flex items-center justify-center overflow-hidden">
-          {data?.image ? (
-            <img src={data.image} alt={name} className="w-full h-full object-contain" />
+          {imageUrl && showImage ? (
+            <img src={imageUrl} alt={name} referrerPolicy="no-referrer" className="w-full h-full object-contain" />
+          ) : imageUrl ? (
+            <button
+              type="button"
+              onClick={() => setShowImage(true)}
+              className="w-full h-full flex flex-col items-center justify-center gap-2 text-ergo-muted hover:text-ergo-text transition-colors"
+              style={{ background: `linear-gradient(135deg, ${color}33, ${color}11)` }}
+            >
+              <ImageIcon size={40} />
+              <span className="text-xs font-medium">Load image</span>
+              <span className="text-[0.65rem] font-mono max-w-[80%] truncate">from {new URL(imageUrl).host}</span>
+            </button>
           ) : (
             <div
               className="w-full h-full flex items-center justify-center text-white/70"

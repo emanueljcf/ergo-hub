@@ -28,7 +28,7 @@ const app = Fastify({
   // Default is 100 — too short for a P2S contract address (hundreds of
   // chars) or a comma-joined wallet: routes/portfolio.ts allows up to 100
   // P2PK addresses (~52 chars each, ~5.2K).
-  maxParamLength: 8192,
+  routerOptions: { maxParamLength: 8192 },
 })
 
 // Fastify's default 404 logs "Route GET:<full url> not found", bypassing

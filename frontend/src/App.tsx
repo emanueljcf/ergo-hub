@@ -3,10 +3,18 @@ import { Routes, Route } from 'react-router-dom'
 import { Layout } from './components/Layout.tsx'
 import { ErrorBoundary } from './components/ErrorBoundary.tsx'
 import { Home } from './pages/Home.tsx'
-import { Portfolio } from './pages/Portfolio.tsx'
-import { TokenDetail } from './pages/TokenDetail.tsx'
-import { AddressView } from './pages/AddressView.tsx'
-import { ChainMetrics } from './pages/ChainMetrics.tsx'
+
+// Route-level code splitting: Home is the landing page and stays in the
+// initial bundle; everything else (and lightweight-charts, which only
+// TokenDetail/ChainMetrics use) loads on first visit to that route.
+const TokenDetail = lazy(() => import('./pages/TokenDetail.tsx').then((m) => ({ default: m.TokenDetail })))
+const Portfolio = lazy(() => import('./pages/Portfolio.tsx').then((m) => ({ default: m.Portfolio })))
+const AddressView = lazy(() => import('./pages/AddressView.tsx').then((m) => ({ default: m.AddressView })))
+const ChainMetrics = lazy(() => import('./pages/ChainMetrics.tsx').then((m) => ({ default: m.ChainMetrics })))
+
+function PageFallback() {
+  return <div className="p-6 text-ergo-muted text-sm">Loading…</div>
+}
 
 // Lazy, same reasoning as TokenDetail.tsx's SwapCard import (see that
 // file's comment): pulls in the same heavy WASM-backed dependency, and
@@ -23,6 +31,7 @@ const SwapTest = import.meta.env.DEV
 export default function App() {
   return (
     <Layout>
+      <Suspense fallback={<PageFallback />}>
       <Routes>
         <Route path="/" element={<Home />} />
         {/* Routed by tokenId, not symbol — ticker symbols aren't unique on
@@ -54,6 +63,7 @@ export default function App() {
           />
         )}
       </Routes>
+      </Suspense>
     </Layout>
   )
 }

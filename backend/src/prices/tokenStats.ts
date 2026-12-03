@@ -55,7 +55,14 @@ export function getTokenStats(): Record<string, TokenStats> {
   const data: Record<string, TokenStats> = {}
 
   for (const [symbol, tokenId] of Object.entries(getTrackedTokenIds())) {
-    const rows = getHolderSummary(tokenId)
+    let rows: ReturnType<typeof getHolderSummary>
+    try {
+      rows = getHolderSummary(tokenId)
+    } catch (err) {
+      // One token's bad row shouldn't blank holder stats for every token.
+      console.warn(`[tokenStats] ${symbol} holder summary failed`, err)
+      continue
+    }
     if (rows.length === 0) continue
 
     const decimals = rows[0].decimals

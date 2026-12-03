@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { createChart, LineSeries, ColorType, type IChartApi, type ISeriesApi, type Time } from 'lightweight-charts'
 import { useErgHolders, ergHoldersCaughtUp, ergHoldersIsStale, type HolderCounts } from '../hooks/useErgHolders.ts'
 import { PoolHashratePanel } from '../components/PoolHashratePanel.tsx'
@@ -23,7 +24,11 @@ const SERIES = [
 
 export function ChainMetrics() {
   const { data, loading } = useErgHolders()
-  const [tab, setTab] = useState<(typeof TABS)[number]['key']>('holders')
+  // In the URL (?tab=pools) so a tab can be linked to and survives reload.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const tab: (typeof TABS)[number]['key'] = searchParams.get('tab') === 'pools' ? 'pools' : 'holders'
+  const setTab = (key: (typeof TABS)[number]['key']) =>
+    setSearchParams(key === 'holders' ? {} : { tab: key }, { replace: true })
   const [activeSeries, setActiveSeries] = useState<(typeof SERIES)[number]>(SERIES[0])
   const chartContainerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
@@ -61,7 +66,15 @@ export function ChainMetrics() {
       color: activeSeries.color,
       lineWidth: 2,
       priceFormat: { type: 'volume', precision: 0 },
+      // A holder count can't be negative — without this the default
+      // autoscale margin drew a -25K gridline under the 2021 lows.
+      autoscaleInfoProvider: (original: () => { priceRange: { minValue: number; maxValue: number } } | null) => {
+        const res = original()
+        if (res) res.priceRange.minValue = Math.max(0, res.priceRange.minValue)
+        return res
+      },
     })
+    chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.1, bottom: 0 } })
     seriesRef.current = series
 
     const onResize = () => chart.applyOptions({ width: container.clientWidth })
@@ -89,7 +102,7 @@ export function ChainMetrics() {
   const currentCounts = useMemo(() => data?.current ?? null, [data])
 
   return (
-    <div className="px-6 py-6">
+    <div className="px-3 py-4 md:px-6 md:py-6">
       <div className="mb-1">
         <h1 className="text-xl font-bold tracking-tight">Chain Metrics</h1>
         <p className="text-ergo-muted text-sm mt-1 max-w-2xl">

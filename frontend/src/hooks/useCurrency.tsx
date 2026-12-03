@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type PropsWithChildren } from 'react'
+import { storageGet, storageSet } from '../lib/storage.ts'
 import type { DisplayCurrency } from '../lib/tokens.ts'
 
 export type { DisplayCurrency }
@@ -13,7 +14,7 @@ interface CurrencyContextValue {
 const CurrencyContext = createContext<CurrencyContextValue | null>(null)
 
 function readStored(): DisplayCurrency {
-  const stored = localStorage.getItem(STORAGE_KEY)
+  const stored = storageGet(STORAGE_KEY)
   // Default to ERG for a first-time visitor — everything on this site is
   // fundamentally an Ergo-ecosystem number, USD/EUR/BTC are the opt-in,
   // not the other way round. Only actually used before anything's ever
@@ -25,7 +26,7 @@ export function CurrencyProvider({ children }: PropsWithChildren) {
   const [currency, setCurrencyState] = useState<DisplayCurrency>(readStored)
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, currency)
+    storageSet(STORAGE_KEY, currency)
   }, [currency])
 
   const value = useMemo(() => ({ currency, setCurrency: setCurrencyState }), [currency])

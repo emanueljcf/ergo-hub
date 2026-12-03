@@ -79,7 +79,7 @@ export function WalletOverview({ addresses, fallbackTitle, showBackButton }: Pro
   const { currency } = useCurrency()
 
   return (
-    <div className="px-6 py-6">
+    <div className="px-3 py-4 md:px-6 md:py-6">
       {showBackButton && (
         <button
           onClick={() => navigate(-1)}

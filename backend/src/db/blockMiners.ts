@@ -76,7 +76,7 @@ export function getHeightsMissingDifficulty(): number[] {
 }
 
 const windowWorkStmt = db.prepare<[], { difficultySum: number | null; minTs: number | null; maxTs: number | null }>(
-  `SELECT SUM(difficulty) as difficultySum, MIN(timestamp) as minTs, MAX(timestamp) as maxTs
+  `SELECT TOTAL(difficulty) as difficultySum, MIN(timestamp) as minTs, MAX(timestamp) as maxTs
    FROM block_miners WHERE difficulty IS NOT NULL`,
 )
 

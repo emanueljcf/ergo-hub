@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useSyncExternalStore } from 'react'
+import { fetchJson } from '../lib/api.ts'
 import type { FxRates } from '../lib/tokens.ts'
 
 export interface HolderEntry {
@@ -123,17 +124,50 @@ export interface PricesResponse {
 // on every single page load — a real, reported bug (looked like "only 5
 // tokens, then a few seconds later the real ~180" even after the backend
 // fix made the actual wait imperceptible).
+//
+// One shared store, not one fetch per caller: ~8 components on a page call
+// usePrices(), and each used to fetch the whole /api/prices payload itself
+// — once, on mount, and never again, so a tab left open showed prices
+// frozen at load time. Now: one request shared by every subscriber,
+// refreshed every POLL_MS while anything is subscribed (the backend
+// rebuilds the snapshot every 15s; see routes/prices.ts).
+const POLL_MS = 30_000
+
+let shared: { data: PricesResponse | null; loading: boolean } = { data: null, loading: true }
+const listeners = new Set<() => void>()
+let timer: ReturnType<typeof setInterval> | null = null
+let inFlight = false
+
+function emit(next: typeof shared) {
+  shared = next
+  for (const l of listeners) l()
+}
+
+function load() {
+  if (inFlight) return
+  inFlight = true
+  fetchJson<PricesResponse>('/api/prices')
+    .then((data) => emit({ data, loading: false }))
+    // Keep the last good snapshot on a failed refresh.
+    .catch(() => shared.loading && emit({ ...shared, loading: false }))
+    .finally(() => (inFlight = false))
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener)
+  if (listeners.size === 1) {
+    load()
+    timer = setInterval(load, POLL_MS)
+  }
+  return () => {
+    listeners.delete(listener)
+    if (listeners.size === 0 && timer) {
+      clearInterval(timer)
+      timer = null
+    }
+  }
+}
+
 export function usePrices(): { data: PricesResponse | null; loading: boolean } {
-  const [data, setData] = useState<PricesResponse | null>(null)
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    fetch('/api/prices')
-      .then((res) => res.json() as Promise<PricesResponse>)
-      .then(setData)
-      .catch(() => {})
-      .finally(() => setLoading(false))
-  }, [])
-
-  return { data, loading }
+  return useSyncExternalStore(subscribe, () => shared)
 }

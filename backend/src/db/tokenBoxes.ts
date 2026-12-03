@@ -20,8 +20,12 @@ const existsStmt = db.prepare<{ tokenId: string; boxId: string }, { spent: numbe
   `SELECT spent FROM token_boxes WHERE token_id = @tokenId AND box_id = @boxId`,
 )
 
+// TOTAL, not SUM: SUM raises "integer overflow" once one address's raw
+// balance passes int64 (some tokens mint ~1e19+ raw units), and that one
+// error used to fail getTokenStats for every token in the same refresh.
+// TOTAL returns a float, which is what JS reads it as anyway.
 const holderSummaryStmt = db.prepare<{ tokenId: string }, HolderRow>(
-  `SELECT address, SUM(amount_raw) as amount_raw, MAX(decimals) as decimals FROM token_boxes
+  `SELECT address, TOTAL(amount_raw) as amount_raw, MAX(decimals) as decimals FROM token_boxes
    WHERE token_id = @tokenId AND spent = 0
    GROUP BY address ORDER BY amount_raw DESC`,
 )

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { fetchJson } from '../lib/api.ts'
 
 // Real historical ERG/USD rates, one per UTC calendar day — fetched once
 // (small, daily-granularity dataset, doesn't need the 15s cadence
@@ -11,8 +12,7 @@ export function useErgUsdHistory(): Record<string, number> {
   const [dailyRates, setDailyRates] = useState<Record<string, number>>({})
 
   useEffect(() => {
-    fetch('/api/erg-history')
-      .then((res) => res.json() as Promise<{ dailyRates: Record<string, number> }>)
+    fetchJson<{ dailyRates: Record<string, number> }>('/api/erg-history')
       .then((data) => setDailyRates(data.dailyRates))
       .catch(() => {})
   }, [])

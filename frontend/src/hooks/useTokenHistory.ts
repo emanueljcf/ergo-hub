@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { fetchJson } from '../lib/api.ts'
 import type { PeriodChanges } from './usePrices.ts'
 import type { Candle, CandleResolution } from '../lib/tokens.ts'
 
@@ -28,8 +29,7 @@ export function useTokenHistory(tokenId: string | undefined, resolution: CandleR
     // correct chart/period data with stale data). Same pattern
     // useTokenTrades.ts already uses.
     let cancelled = false
-    fetch(`/api/tokens/${tokenId}/history?resolution=${resolution}`)
-      .then((res) => res.json() as Promise<TokenHistory>)
+    fetchJson<TokenHistory>(`/api/tokens/${tokenId}/history?resolution=${resolution}`)
       .then((history) => {
         if (!cancelled) setData(history)
       })
