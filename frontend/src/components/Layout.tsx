@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { storageGet, storageSet } from '../lib/storage.ts'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { RosenIcon } from './RosenIcon.tsx'
-import { Gem, Wallet, Loader2, LayoutGrid, Briefcase, Activity, PanelLeftClose, PanelLeftOpen, LogOut } from 'lucide-react'
+import { Gem, Sparkles, Wallet, Loader2, LayoutGrid, Briefcase, Activity, PanelLeftClose, PanelLeftOpen, LogOut } from 'lucide-react'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { useCurrency } from '../hooks/useCurrency.tsx'
 import { usePrices } from '../hooks/usePrices.ts'
@@ -30,6 +30,7 @@ const nav = [
   { to: '/chain-metrics', label: 'Chain Metrics', icon: Activity },
   { to: '/rosen', label: 'Rosen Bridge', icon: RosenIcon },
   { to: '/nfts', label: 'NFT Market', icon: Gem },
+  { to: '/create', label: 'Create', icon: Sparkles },
 ]
 
 export function Layout({ children }: Props) {

@@ -1,0 +1,124 @@
+// Minting tokens and NFTs (EIP-4) in the visitor's wallet, plus where an
+// NFT's media goes: the creator's own link (free), Arweave's free tier
+// (uploaded straight from this browser), or hosted on Ergo Hub's IPFS node
+// for a flat fee per NFT paid inside the mint transaction itself.
+import { assembleTx, encodeBytes, MIN_BOX, type OutputSpec } from './ergoTx.ts'
+import type { Wallet } from './nftMarket.ts'
+import { addressToErgoTree } from './rosenBridge.ts'
+
+const utf8Hex = (s: string) => [...new TextEncoder().encode(s)].map((b) => b.toString(16).padStart(2, '0')).join('')
+const vlqHex = (n: number) => {
+  const out: number[] = []
+  do {
+    let b = n & 0x7f
+    n = Math.floor(n / 128)
+    if (n) b |= 0x80
+    out.push(b)
+  } while (n)
+  return out.map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+const encodeText = (s: string) => encodeBytes(utf8Hex(s))
+// (Coll[Byte], Coll[Byte]): an audio NFT's (audio link, cover image link).
+const encodeTextPair = (a: string, b: string) => {
+  const ha = utf8Hex(a)
+  const hb = utf8Hex(b)
+  return `3c0e0e${vlqHex(ha.length / 2)}${ha}${vlqHex(hb.length / 2)}${hb}`
+}
+
+export type NftKind = 'image' | 'audio' | 'video'
+// EIP-4 artwork types (R7).
+const ARTWORK_TYPE: Record<NftKind, string> = { image: '0101', audio: '0102', video: '0103' }
+
+export interface NftMedia {
+  kind: NftKind
+  url: string // ipfs://…, https://arweave.net/…, or any https link
+  sha256: string | null // hex of the media file, when known
+  coverUrl?: string // audio only: a picture shown with it
+}
+
+export interface HostingFee {
+  address: string
+  nano: bigint
+  batchId: string
+}
+
+export interface MintParams {
+  wallet: Wallet
+  name: string
+  description: string
+  decimals: number
+  amount: bigint // smallest units (supply × 10^decimals)
+  nft?: NftMedia
+  hosting?: HostingFee
+}
+
+// A new token's id is its transaction's first input's box id, known only
+// once the inputs are chosen: the minted output is filled in after.
+export function mintTx(p: MintParams) {
+  const registers: Record<string, string> = {
+    R4: encodeText(p.name),
+    R5: encodeText(p.description),
+    R6: encodeText(String(p.decimals)),
+  }
+  if (p.nft) {
+    registers.R7 = encodeBytes(ARTWORK_TYPE[p.nft.kind])
+    registers.R8 = encodeBytes(p.nft.sha256 ?? '')
+    registers.R9 = p.nft.kind === 'audio' && p.nft.coverUrl ? encodeTextPair(p.nft.url, p.nft.coverUrl) : encodeText(p.nft.url)
+  }
+  const outputs: OutputSpec[] = [{ value: MIN_BOX, ergoTree: p.wallet.changeErgoTree, registers }]
+  if (p.hosting) {
+    const tree = addressToErgoTree(p.hosting.address)
+    outputs.push({ value: p.hosting.nano, ergoTree: tree, registers: { R4: encodeBytes(p.hosting.batchId) } })
+  }
+  const tx = assembleTx({ forcedInputs: [], outputs, utxos: p.wallet.utxos, changeErgoTree: p.wallet.changeErgoTree, height: p.wallet.height })
+  const tokenId = tx.inputs[0].boxId
+  tx.outputs[0].assets = [{ tokenId, amount: p.amount.toString() }]
+  return { tx, tokenId }
+}
+
+export async function sha256Hex(data: ArrayBuffer): Promise<string> {
+  const d = await crypto.subtle.digest('SHA-256', data)
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+export function kindOfFile(f: File): NftKind | null {
+  if (f.type.startsWith('image/')) return 'image'
+  if (f.type.startsWith('audio/')) return 'audio'
+  if (f.type.startsWith('video/')) return 'video'
+  return null
+}
+
+// ---- Ergo Hub hosting ----
+
+export interface MintConfig {
+  hosting: { enabled: boolean; feeAddress: string | null; feePerNftNano: string; maxBytes: number }
+}
+
+export async function newHostingBatch(): Promise<{ batchId: string; feeAddress: string }> {
+  const res = await fetch('/api/mint/batch', { method: 'POST' })
+  const out = await res.json()
+  if (!res.ok) throw new Error(out.error ?? 'Hosting is not available right now')
+  return out
+}
+
+export async function hostFile(batchId: string, file: File, role: 'media' | 'cover'): Promise<{ uri: string; sha256: string }> {
+  const res = await fetch(`/api/mint/upload/${batchId}?role=${role}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/octet-stream' },
+    body: file,
+  })
+  const out = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(out.error ?? 'Upload failed, try again')
+  return out
+}
+
+// ---- Arweave, free tier (lib/arweave.ts) ----
+// Turbo's free limit (107,520 bytes) counts the whole signed item, whose
+// header with an RSA key and a Content-Type tag is ~1.1 KB.
+export const ARWEAVE_FREE_BYTES = 105_000
+
+export async function uploadArweaveFree(file: File): Promise<{ url: string }> {
+  if (file.size > ARWEAVE_FREE_BYTES) throw new Error('Arweave’s free tier takes files up to 105 KB')
+  const { uploadToTurboFree } = await import('./arweave.ts')
+  return uploadToTurboFree(new Uint8Array(await file.arrayBuffer()), file.type || 'application/octet-stream')
+}

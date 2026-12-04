@@ -185,3 +185,52 @@ describe('frontend builder against SkyHarbor’s deployed sale contract', () => 
     sign(tx, [buyer])
   })
 })
+
+// Minting (frontend/src/lib/mint.ts): tokens and NFTs signed by ergo-lib,
+// with the EIP-4 registers decoded back.
+const mintPath = new URL('../../../frontend/src/lib/mint.ts', import.meta.url).href
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const mint = (await import(mintPath)) as { mintTx: (p: any) => { tx: BuiltTx & { outputs: { assets: { tokenId: string; amount: string }[]; additionalRegisters: Record<string, string> }[] }; tokenId: string } }
+const text = (hex: string) => Buffer.from(w.Constant.decode_from_base16(hex).to_js() as Uint8Array).toString('utf8')
+
+describe('mint builders', () => {
+  test('a fungible token: whole supply to the creator, id = first input', () => {
+    const creator = new Party()
+    const { tx, tokenId } = mint.mintTx({ wallet: wallet(creator, ERG), name: 'Hub Coin', description: 'test', decimals: 2, amount: 100_000n })
+    assert.equal(tokenId, tx.inputs[0].boxId)
+    const signed = sign(tx, [creator])
+    const out = outBox(signed, 0)
+    assert.deepEqual(out.assets, [{ tokenId, amount: '100000' }])
+    assert.equal(text(out.additionalRegisters.R4), 'Hub Coin')
+    assert.equal(text(out.additionalRegisters.R6), '2')
+    assert.equal(out.additionalRegisters.R7, undefined)
+  })
+
+  test('an audio NFT hosted with Ergo Hub pays the fee, tagged with its batch', () => {
+    const creator = new Party()
+    const hub = new Party()
+    const hubAddress = hub.sk.get_address().to_base58(w.NetworkPrefix.Mainnet)
+    const batchId = '00112233445566778899aabbccddeeff'
+    const sha = 'ab'.repeat(32)
+    const { tx, tokenId } = mint.mintTx({
+      wallet: wallet(creator, ERG, [['11'.repeat(32), 5n]]),
+      name: 'Song',
+      description: '',
+      decimals: 0,
+      amount: 1n,
+      nft: { kind: 'audio', url: 'ipfs://bafyaudio', sha256: sha, coverUrl: 'ipfs://bafycover' },
+      hosting: { address: hubAddress, nano: 200_000_000n, batchId },
+    })
+    const signed = sign(tx, [creator])
+    const nftBox = outBox(signed, 0)
+    assert.deepEqual(nftBox.assets, [{ tokenId, amount: '1' }])
+    assert.equal(nftBox.additionalRegisters.R7, '0e020102')
+    assert.equal(Buffer.from(w.Constant.decode_from_base16(nftBox.additionalRegisters.R8).to_js() as Uint8Array).toString('hex'), sha)
+    const pair = w.Constant.decode_from_base16(nftBox.additionalRegisters.R9).to_js() as Uint8Array[]
+    assert.deepEqual(pair.map((b) => Buffer.from(b).toString()), ['ipfs://bafyaudio', 'ipfs://bafycover'])
+    const fee = outBox(signed, 1)
+    assert.equal(fee.ergoTree, hub.tree)
+    assert.equal(fee.value, '200000000')
+    assert.equal(fee.additionalRegisters.R4, `0e10${batchId}`)
+  })
+})
