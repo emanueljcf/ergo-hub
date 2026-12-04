@@ -64,7 +64,7 @@ export function Layout({ children }: Props) {
     {
       label: '24h DEX Volume',
       value: volumeLabel,
-      title: 'Real, from our own trade ledger — every token we actively track',
+      title: 'Real, from our own swap ledger: every pair on every DEX pool we detect plus SigmaUSD bank mints/redeems, each swap counted once.',
     },
     {
       label: '24h CEX Volume',

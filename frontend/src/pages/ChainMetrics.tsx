@@ -5,6 +5,7 @@ import { SupplyTab } from './chainMetrics/SupplyTab.tsx'
 import { HoldersTab } from './chainMetrics/HoldersTab.tsx'
 import { ActivityTab } from './chainMetrics/ActivityTab.tsx'
 import { DexTab } from './chainMetrics/DexTab.tsx'
+import { SigmaUsdTab } from './chainMetrics/SigmaUsdTab.tsx'
 
 const TABS = [
   { key: 'network', label: 'Network' },
@@ -13,6 +14,7 @@ const TABS = [
   { key: 'holders', label: 'Holders' },
   { key: 'activity', label: 'Activity' },
   { key: 'dex', label: 'DEX' },
+  { key: 'sigmausd', label: 'SigmaUSD' },
 ] as const
 type TabKey = (typeof TABS)[number]['key']
 
@@ -54,6 +56,7 @@ export function ChainMetrics() {
       {tab === 'holders' && <HoldersTab />}
       {tab === 'activity' && <ActivityTab />}
       {tab === 'dex' && <DexTab />}
+      {tab === 'sigmausd' && <SigmaUsdTab />}
     </div>
   )
 }

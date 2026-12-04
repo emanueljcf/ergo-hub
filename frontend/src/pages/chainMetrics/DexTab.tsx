@@ -29,22 +29,32 @@ export function DexTab() {
       const cutoff = new Date(Date.now() - Number(range) * 86_400_000).toISOString().slice(0, 10)
       days = days.filter((d) => d.date >= cutoff)
     }
-    return [
-      {
-        data: days.map((d) => ({
-          time: d.date,
-          value: metric === 'volume' ? d.volumeErg : metric === 'trades' ? d.trades : d.traders,
-        })),
-        color: metric === 'volume' ? '#FF5722' : metric === 'trades' ? '#58A6FF' : '#3FB950',
-        type: 'histogram' as const,
-      },
-    ]
+    const main = {
+      data: days.map((d) => ({
+        time: d.date,
+        value: metric === 'volume' ? d.volumeErg : metric === 'trades' ? d.trades : d.traders,
+      })),
+      color: metric === 'volume' ? '#FF5722' : metric === 'trades' ? '#58A6FF' : '#3FB950',
+      type: 'histogram' as const,
+    }
+    if (metric !== 'volume') return [main]
+    // Drawn over the total, so each bar reads as DEX pools (orange) on top
+    // of the SigmaUSD bank's part (blue).
+    return [main, { data: days.map((d) => ({ time: d.date, value: d.bankVolumeErg })), color: '#58A6FF', type: 'histogram' as const }]
   }, [data, metric, range])
 
   return (
     <>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 my-6">
-        <StatCard label="Volume (24h)" value={data ? formatCompactErg(data.last24h.volumeErg) : '—'} sub={data ? `${formatCompactErg(data.last7d.volumeErg)} over 7 days` : undefined} />
+        <StatCard
+          label="Volume (24h)"
+          value={data ? formatCompactErg(data.last24h.volumeErg) : '—'}
+          sub={
+            data
+              ? `${formatCompactErg(data.last24h.bankVolumeErg)} of it via the SigmaUSD bank · ${formatCompactErg(data.last7d.volumeErg)} over 7 days`
+              : undefined
+          }
+        />
         <StatCard label="Trades (24h)" value={data ? data.last24h.trades.toLocaleString('en-US') : '—'} sub={data ? `${data.last7d.trades.toLocaleString('en-US')} over 7 days` : undefined} />
         <StatCard label="Traders (24h)" value={data ? data.last24h.traders.toLocaleString('en-US') : '—'} sub={data ? `${data.last7d.traders.toLocaleString('en-US')} distinct over 7 days` : undefined} />
         <StatCard
@@ -63,7 +73,11 @@ export function DexTab() {
             <Pills options={RANGES} value={range} onChange={setRange} />
           </div>
         }
-        footnote="From this site’s own swap ledger: ERG-paired swaps on every DEX pool we detect, for every token we track. Token-to-token swaps aren’t counted, because their ERG value is only an estimate."
+        footnote={
+          metric === 'volume'
+            ? 'From this site’s own swap ledger: every pair on every DEX pool we detect, for every token we track, each swap counted once, plus SigUSD/SigRSV minted and redeemed through the SigmaUSD bank (blue part of each bar). Token-to-token swaps (RSN → rsFIRO) are valued at their tokens’ own ERG-market prices.'
+            : 'From this site’s own swap ledger: DEX pools and the SigmaUSD bank, each swap counted once.'
+        }
       >
         {series[0].data.length > 0 ? (
           <MetricChart series={series} format={(v) => compactNumber(v, 1)} />
@@ -74,6 +88,7 @@ export function DexTab() {
 
       <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-4 mt-4">
         <h2 className="font-semibold text-sm mb-2">Most traded tokens (7 days)</h2>
+        <p className="text-ergo-muted text-[0.7rem] mb-2">A token-to-token swap counts toward both of its tokens, so shares can add up to more than 100%.</p>
         {data && data.topTokens7d.length > 0 ? (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">

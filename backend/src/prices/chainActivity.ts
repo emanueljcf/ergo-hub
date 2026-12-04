@@ -2,7 +2,7 @@
 // fees paid and active addresses per day. Needs full blocks, so it can
 // only go as far as the node's own fullHeight. While the node is still
 // syncing, the history fills in behind it.
-import { dayKey, getMetricProgress, recordActivityDay, type ActivityDay } from '../db/chainDaily.js'
+import { dayKey, getMetricProgress, recordActivityDay, recordBankTxs, type ActivityDay } from '../db/chainDaily.js'
 import { fullBlocks, headersInRange, nodeHeights } from '../ergo/nodeBlocks.js'
 import { CONFIRMATIONS } from './chainNetwork.js'
 
@@ -14,6 +14,10 @@ const POLL_MS = 2 * 60_000
 // outputs at heights 185,000–185,400).
 const FEE_ERGO_TREE =
   '1005040004000e36100204a00b08cd0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798ea02d192a39a8cc7a701730073011001020402d19683030193a38cc7b2a57300000193c2b2a57301007473027303830108cdeeac93b1a57304'
+
+// "SUSD Bank V2 NFT", held by the SigmaUSD bank box. Confirmed on the bank
+// transaction 88cdc45e… (2021-05-10). See sigmausd_bank_txs in database.ts.
+const SIGMAUSD_BANK_NFT = '7d672d1def471720ca5782fd6473e47e796d9ac0c138d9911346f118b2f6d9d9'
 
 // A P2PK ErgoTree: one fixed shape, so a wallet address is recognizable
 // without decoding it (same rule as prices/ergHolders.ts).
@@ -51,6 +55,16 @@ async function syncOnce(): Promise<void> {
     if (!headers) return
     const blocks = await fullBlocks(headers)
     if (!blocks) return
+
+    // SigmaUSD bank transactions: each one outputs the new bank box, which
+    // carries the bank NFT. Idempotent, so recorded per batch.
+    const bankTxs: string[] = []
+    for (const block of blocks) {
+      for (const tx of block.blockTransactions.transactions) {
+        if (tx.outputs.some((o) => o.assets?.some((a) => a.tokenId === SIGMAUSD_BANK_NFT))) bankTxs.push(tx.id)
+      }
+    }
+    if (bankTxs.length) recordBankTxs(bankTxs)
 
     for (const block of blocks) {
       const { height, timestamp } = block.header

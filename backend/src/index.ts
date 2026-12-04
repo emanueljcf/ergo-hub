@@ -11,6 +11,7 @@ import { ergHoldersSyncLoop } from './prices/ergHolders.js'
 import { poolHashrateSyncLoop } from './prices/poolHashrate.js'
 import { chainNetworkSyncLoop } from './prices/chainNetwork.js'
 import { chainActivitySyncLoop } from './prices/chainActivity.js'
+import { refreshSigmaUsdState } from './prices/sigmausd.js'
 import { startZmqFeed } from './prices/zmqFeed.js'
 import { backupLoop } from './db/backup.js'
 
@@ -66,3 +67,4 @@ void chainNetworkSyncLoop()
 void chainActivitySyncLoop()
 void backupLoop(app.log)
 void statusMonitorLoop()
+refreshSigmaUsdState() // first Explorer lookup takes ~20s; start it before anyone asks

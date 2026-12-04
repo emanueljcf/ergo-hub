@@ -217,6 +217,14 @@ db.exec(`
     active_addresses INTEGER NOT NULL
   );
 
+  -- Transactions that went through the SigmaUSD bank (mint/redeem), seen by
+  -- the activity walker. Swap detection records them as SigUSD/SigRSV trades
+  -- (a real price). Site-wide volume counts them, but also reports the
+  -- bank's share on its own, since it isn't a DEX (prices/dexVolume.ts).
+  CREATE TABLE IF NOT EXISTS sigmausd_bank_txs (
+    tx_id TEXT PRIMARY KEY
+  );
+
   CREATE TABLE IF NOT EXISTS chain_metric_progress (
     key TEXT PRIMARY KEY,
     height INTEGER NOT NULL

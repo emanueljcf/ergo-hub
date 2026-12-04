@@ -13,7 +13,8 @@ import { getNodeStats } from '../prices/nodeStats.js'
 import { memoizeWithTtl } from '../util/memoize.js'
 import { dayKey, getActivityDays, getMetricProgress, getNetworkDays } from '../db/chainDaily.js'
 import { getConcentrationHistory, getP2pkTotals, getTierDistribution } from '../db/ergBalances.js'
-import { getDexDaily, getDexTopTokens, getDexTotalsSince } from '../db/trades.js'
+import { getDexVolume } from '../prices/dexVolume.js'
+import { getSigmaUsd } from '../prices/sigmausd.js'
 import { headersInRange, nodeHeights } from '../ergo/nodeBlocks.js'
 import {
   NANOERG,
@@ -208,26 +209,10 @@ const getActivity = memoizeWithTtl(async () => {
   }
 }, 60_000)
 
-const getDex = memoizeWithTtl(async () => {
-  const now = Date.now()
-  return {
-    days: completedDays(getDexDaily()).map((d) => ({
-      date: d.date,
-      volumeErg: d.volume_erg,
-      trades: d.trades,
-      traders: d.traders,
-    })),
-    last24h: getDexTotalsSince(now - DAY_MS),
-    last7d: getDexTotalsSince(now - 7 * DAY_MS),
-    topTokens7d: getDexTopTokens(now - 7 * DAY_MS, 15).map((t) => ({
-      tokenId: t.token_id,
-      symbol: t.symbol,
-      volumeErg: t.volume_erg,
-      trades: t.trades,
-      traders: t.traders,
-    })),
-  }
-}, 5 * 60_000)
+const getDex = async () => {
+  const dex = await getDexVolume()
+  return { ...dex, days: completedDays(dex.days) }
+}
 
 export interface PoolHashrateRow {
   name: string | null
@@ -328,6 +313,10 @@ export async function chainMetricsRoutes(app: FastifyInstance) {
   app.get('/distribution', () => getDistribution())
   app.get('/activity', () => getActivity())
   app.get('/dex', () => getDex())
+  app.get('/sigmausd', async () => {
+    const s = await getSigmaUsd()
+    return { ...s, days: completedDays(s.days) }
+  })
 
   // Addresses with enough recent blocks to be a real, sustained operation
   // (not luck) but not yet in data/poolLabels.ts or data/poolApis.ts —

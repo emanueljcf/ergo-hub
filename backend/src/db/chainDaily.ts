@@ -105,6 +105,12 @@ export function getActivityDays(): ActivityDayRow[] {
   return allActivityStmt.all()
 }
 
+const insertBankTxStmt = db.prepare('INSERT OR IGNORE INTO sigmausd_bank_txs (tx_id) VALUES (?)')
+
+export const recordBankTxs = db.transaction((txIds: string[]) => {
+  for (const id of txIds) insertBankTxStmt.run(id)
+})
+
 export function dayKey(timestampMs: number): string {
   return new Date(timestampMs).toISOString().slice(0, 10)
 }

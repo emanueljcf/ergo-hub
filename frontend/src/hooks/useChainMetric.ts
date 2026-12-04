@@ -84,8 +84,47 @@ export interface ActivityResponse {
 }
 
 export interface DexResponse {
-  days: { date: string; volumeErg: number; trades: number; traders: number }[]
-  last24h: { volumeErg: number; trades: number; traders: number }
-  last7d: { volumeErg: number; trades: number; traders: number }
+  // volumeErg includes bankVolumeErg (SigmaUSD bank mints/redeems).
+  days: { date: string; volumeErg: number; bankVolumeErg: number; trades: number; traders: number }[]
+  last24h: { volumeErg: number; bankVolumeErg: number; trades: number; traders: number }
+  last7d: { volumeErg: number; bankVolumeErg: number; trades: number; traders: number }
   topTokens7d: { tokenId: string; symbol: string; volumeErg: number; trades: number; traders: number }[]
+}
+
+export interface SigmaUsdFlows {
+  sigusdMinted: number
+  sigusdRedeemed: number
+  sigrsvMinted: number
+  sigrsvRedeemed: number
+  ergIn: number
+  ergOut: number
+  txs: number
+}
+
+export interface SigmaUsdResponse {
+  state: {
+    reservesErg: number
+    sigusdCirculating: number
+    sigrsvCirculating: number
+    ergUsd: number
+    sigusdPriceErg: number
+    sigrsvPriceErg: number
+    liabilitiesErg: number
+    equityErg: number
+    reserveRatioPct: number | null
+    canMintSigUsd: boolean
+    canRedeemSigRsv: boolean
+    canMintSigRsv: boolean
+    height: number
+  } | null
+  days: (SigmaUsdFlows & {
+    date: string
+    reservesErg: number
+    sigusdCirculating: number
+    sigrsvCirculating: number
+    reserveRatioPct: number | null
+  })[]
+  last24h: SigmaUsdFlows
+  last7d: SigmaUsdFlows
+  rules: { minReserveRatioPct: number; maxReserveRatioPct: number }
 }
