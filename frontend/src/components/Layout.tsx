@@ -140,9 +140,10 @@ export function Layout({ children }: Props) {
             <span className="text-lg" aria-label="Ergo Hub">🔶</span>
             <StatusIndicator compact />
           </div>
-          {/* Scrolls sideways when the stats don't fit; the right-edge fade
-          shows there's more instead of cutting a label mid-word. */}
-          <div className="hidden md:flex items-center gap-4 overflow-x-auto min-w-0 pr-6 [scrollbar-width:none] [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]">
+          {/* Scrolls sideways when the stats don't fit: a thin scrollbar
+          appears only then, and the right-edge fade shows there's more
+          instead of cutting a label mid-word. */}
+          <div className="hidden md:flex items-center gap-4 overflow-x-auto min-w-0 pr-6 [scrollbar-width:thin] [scrollbar-color:#30363D_transparent] [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]">
             {headerStats.map((s) => (
               <div
                 key={s.label}
