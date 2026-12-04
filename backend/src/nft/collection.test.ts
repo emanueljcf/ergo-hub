@@ -99,7 +99,7 @@ describe('collection drop: opening', () => {
     const s1 = sign(c.collectionIssuerTx({ wallet: w1, info }), [creator])
     const issuer = out(s1, 0)
     const state = { payoutTree: creator.tree, creatorPk: creator.pk, params: { price: ERG, mode: 'pick', left: 0, start: 0, end: -1 } }
-    const { tx, collectionId, root } = c.openDropTx({ wallet: w1, issuerBox: issuer, info, dropErgoTree: DROP, royalties: [{ ergoTree: creator.tree, perMille: 50 }], state, items })
+    const { tx, collectionId, root } = c.openDropTx({ wallet: w1, issuerBox: issuer, info, dropErgoTree: DROP, royalties: [{ ergoTree: creator.tree, perMille: 50 }], state, items, itemsUri: 'ipfs://bafyitems' })
     const s2 = sign(tx, [creator])
     assert.equal(collectionId, issuer.boxId)
     assert.equal(Buffer.from(w.Constant.decode_from_base16(out(s2, 0).additionalRegisters.R4).to_js() as Uint8Array).toString(), 'Hub Heroes')

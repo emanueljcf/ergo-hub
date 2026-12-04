@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify'
 import { MAX_MEDIA_BYTES } from '../mint/media.js'
 import { getLocks } from '../mint/locks.js'
+import { dropDetail, DropError, listDrops, registerItems, requestStatus } from '../mint/drops.js'
+import { getServableMedia, isMediaLink } from '../nft/image.js'
 import { TOKEN_LOCK_CONTRACT } from '../nft/contractTrees.js'
 import { batchStatus, FEE_ADDRESS, FEE_PER_NFT_NANO, hostingEnabled, isBatchId, newBatch, upload, UploadError } from '../mint/hosting.js'
 
@@ -45,6 +47,60 @@ export async function mintRoutes(app: FastifyInstance) {
     } catch {
       return reply.code(503).send({ error: 'Couldn’t read locks right now' })
     }
+  })
+
+  // ---- collection drops ----
+
+  // Publish a drop's item list (before opening it): IPFS link + Merkle root.
+  app.post<{ Body: { items?: unknown } }>('/drops/items', { bodyLimit: 4 * 1024 * 1024 }, async (req, reply) => {
+    if (!charge(req.ip, JSON.stringify(req.body ?? {}).length)) return reply.code(429).send({ error: 'Daily upload limit reached; try again tomorrow' })
+    try {
+      return await registerItems(req.body?.items)
+    } catch (err) {
+      if (err instanceof DropError) return reply.code(400).send({ error: err.message })
+      req.log.error({ err }, 'drop items failed')
+      return reply.code(500).send({ error: 'Couldn’t publish the item list; try again' })
+    }
+  })
+
+  app.get('/drops', async () =>
+    listDrops().map((d) => ({
+      collectionId: d.collectionId,
+      name: d.name,
+      mode: d.state.params.mode,
+      price: d.state.params.price,
+      left: d.state.params.left,
+      start: d.state.params.start,
+      end: d.state.params.end,
+      itemsUri: d.itemsUri,
+    })),
+  )
+
+  app.get<{ Params: { collectionId: string } }>('/drops/:collectionId', async (req, reply) => {
+    if (!/^[0-9a-f]{64}$/.test(req.params.collectionId)) return reply.code(400).send({ error: 'Invalid collection id' })
+    const d = await dropDetail(req.params.collectionId)
+    return d ?? reply.code(404).send({ error: 'No open drop for this collection' })
+  })
+
+  app.get<{ Params: { boxId: string } }>('/requests/:boxId', async (req, reply) => {
+    if (!/^[0-9a-f]{64}$/.test(req.params.boxId)) return reply.code(400).send({ error: 'Invalid box id' })
+    return requestStatus(req.params.boxId)
+  })
+
+  // A drop item's picture by its link (ipfs:// or arweave.net only), through
+  // the same hardened proxy and nudity check as NFT images.
+  app.get<{ Querystring: { uri?: string; reveal?: string } }>('/media', async (req, reply) => {
+    const uri = req.query.uri ?? ''
+    if (!isMediaLink(uri)) return reply.code(400).send({ error: 'Only ipfs:// and https://arweave.net/ links' })
+    const img = await getServableMedia(uri, req.query.reveal === '1')
+    if (!img) return reply.code(404).send({ error: 'Image unavailable' })
+    return reply
+      .header('content-type', img.type)
+      .header('cache-control', 'public, max-age=86400')
+      .header('content-security-policy', "default-src 'none'; sandbox")
+      .header('x-content-type-options', 'nosniff')
+      .header('x-nsfw', img.flagged ? '1' : '0')
+      .send(img.body)
   })
 
   app.post('/batch', async (_req, reply) => {

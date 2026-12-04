@@ -57,6 +57,8 @@ export interface DropItem {
 }
 
 // Exactly what the contract hashes: the NFT's register contents.
+export const leafHex = (item: DropItem) => hex(itemLeaf(item))
+
 export function itemLeaf(item: DropItem): Uint8Array {
   return blake(cat(new Uint8Array([0]), blake(utf8(item.name)), blake(utf8(item.description)), blake(unhex(KIND_BYTES[item.kind])), blake(unhex(item.sha256)), blake(utf8(item.url))))
 }
@@ -144,13 +146,20 @@ export function encodeRoyaltiesV2(shares: { ergoTree: string; perMille: number }
   return `0c3c0e04${vlq(BigInt(shares.length))}${shares.map((s) => `${collBytesValue(s.ergoTree)}${zz(BigInt(s.perMille))}`).join('')}`
 }
 
-export function dropRegisters(collectionId: string, royalties: { ergoTree: string; perMille: number }[], state: DropState): Record<string, string> {
+// R8 (EIP-24 additional info) of a drop: where its item list is published,
+// so anyone can rebuild the item tree. Fixed for the drop's whole life.
+export function encodeDropInfo(itemsUri: string | null): string {
+  if (!itemsUri) return R8_EMPTY_INFO
+  return `0c3c0e0e01${collBytesValue(hex(utf8('items')))}${collBytesValue(hex(utf8(itemsUri)))}`
+}
+
+export function dropRegisters(collectionId: string, royalties: { ergoTree: string; perMille: number }[], state: DropState, itemsUri: string | null = null): Record<string, string> {
   return {
     R4: encInt(2),
     R5: encodeRoyaltiesV2(royalties),
     R6: R6_EMPTY_TRAITS,
     R7: encodeBytes(collectionId),
-    R8: R8_EMPTY_INFO,
+    R8: encodeDropInfo(itemsUri),
     R9: encodeDropState(state),
   }
 }
@@ -191,13 +200,14 @@ export function openDropTx(p: {
   royalties: { ergoTree: string; perMille: number }[]
   state: Omit<DropState, 'root'>
   items: DropItem[]
+  itemsUri: string | null
 }) {
   const collectionId = p.issuerBox.boxId
   const tree = DropTree.of(p.items)
   const state: DropState = { ...p.state, root: tree.root, params: { ...p.state.params, left: p.items.length } }
   const outputs: OutputSpec[] = [
     { value: MIN_BOX, ergoTree: p.wallet.changeErgoTree, assets: [{ tokenId: collectionId, amount: 1n }], registers: { R4: encText(p.info.name), R5: encText(p.info.description), R6: encText('0') } },
-    { value: DROP_BOX_VALUE, ergoTree: p.dropErgoTree, assets: [{ tokenId: collectionId, amount: 1n }], registers: dropRegisters(collectionId, p.royalties, state) },
+    { value: DROP_BOX_VALUE, ergoTree: p.dropErgoTree, assets: [{ tokenId: collectionId, amount: 1n }], registers: dropRegisters(collectionId, p.royalties, state, p.itemsUri) },
   ]
   // Minted tokens aren't in the inputs: build without, then add them.
   const tx = assembleTx({ forcedInputs: [p.issuerBox], outputs: outputs.map((o) => ({ ...o, assets: [] })), utxos: [], changeErgoTree: p.wallet.changeErgoTree, height: p.wallet.height })

@@ -17,6 +17,8 @@ import { refreshSigmaUsdState } from './prices/sigmausd.js'
 import { rosenSyncLoop } from './prices/rosen.js'
 import { mintRoutes } from './routes/mint.js'
 import { hostingLoop } from './mint/hosting.js'
+import { dropsLoop } from './mint/drops.js'
+import { fulfillerLoop } from './mint/fulfiller.js'
 import { tokenIndexSyncLoop } from './prices/tokenIndex.js'
 import { startZmqFeed } from './prices/zmqFeed.js'
 import { backupLoop } from './db/backup.js'
@@ -76,6 +78,8 @@ void chainActivitySyncLoop()
 void rosenSyncLoop()
 void tokenIndexSyncLoop()
 void hostingLoop()
+void dropsLoop()
+void fulfillerLoop()
 void nftMarketSyncLoop()
 void backupLoop(app.log)
 void statusMonitorLoop()

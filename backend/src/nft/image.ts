@@ -15,6 +15,7 @@
 import { lookup } from 'node:dns/promises'
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { createHash } from 'node:crypto'
 import { request as httpsRequest } from 'node:https'
 import { dataDir } from '../db/database.js'
 import { getMeta } from './meta.js'
@@ -168,4 +169,41 @@ export function queueNsfwCheck(tokenIds: string[]): void {
       backfilling = false
     }
   })()
+}
+
+// ---- media by link (drop items not minted yet) ----
+// Only IPFS and arweave.net links: the drop pages show items before they
+// are NFTs, so there is no token id to key them by. Cached and classified
+// like NFT images, under the link's hash.
+const MEDIA_LINK = /^(ipfs:\/\/[A-Za-z0-9]{46,100}(\/[A-Za-z0-9._\- ]{1,200})*|https:\/\/arweave\.net\/[A-Za-z0-9_-]{43})$/
+export const isMediaLink = (uri: string) => MEDIA_LINK.test(uri)
+
+export async function getServableMedia(uri: string, reveal: boolean): Promise<{ type: string; body: Buffer; flagged: boolean } | null> {
+  if (!isMediaLink(uri)) return null
+  const key = `media-${createHash('sha256').update(uri).digest('hex')}`
+  const file = join(CACHE_DIR, key)
+  let img: { type: string; body: Buffer } | null = null
+  if (existsSync(file) && existsSync(`${file}.type`)) img = { type: readFileSync(`${file}.type`, 'utf8'), body: readFileSync(file) }
+  else {
+    if ((failedUntil.get(key) ?? 0) > Date.now()) return null
+    const ipfsPath = ipfsPathOf(uri)
+    const local = ipfsPath ? await catLocal(ipfsPath, MAX_MEDIA_BYTES) : null
+    const localType = local ? sniffMedia(local) : null
+    if (local && localType?.kind === 'image') img = { type: localType.mime, body: local }
+    for (const url of img ? [] : imageCandidates(uri)) {
+      img = await download(url).catch(() => null)
+      if (img) break
+    }
+    if (!img) {
+      failedUntil.set(key, Date.now() + 60 * 60_000)
+      return null
+    }
+    writeFileSync(file, img.body)
+    writeFileSync(`${file}.type`, img.type)
+  }
+  let flagged = isFlagged(key)
+  if (flagged == null) flagged = (await classify(key, img.body))?.flagged ?? false
+  if (!flagged || reveal) return { ...img, flagged }
+  const thumb = await tinyThumbnail(img.body)
+  return thumb ? { type: 'image/png', body: thumb, flagged } : null
 }

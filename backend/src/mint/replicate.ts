@@ -33,7 +33,7 @@ function prepared() {
   return stmts
 }
 
-async function replicateOne(cid: string): Promise<boolean> {
+export async function replicateOne(cid: string): Promise<boolean> {
   const body = await catLocal(cid, MAX_MEDIA_BYTES)
   if (!body) return false
   const form = new FormData()
