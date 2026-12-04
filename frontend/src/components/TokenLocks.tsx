@@ -76,38 +76,107 @@ export function scheduleOf(draft: ScheduleDraft, total: bigint, beneficiaryPk: s
 
 const field = 'bg-ergo-dark border border-ergo-border rounded-md px-2 py-1.5 text-sm focus:outline-none focus:border-ergo-orange/60'
 
-export function ScheduleEditor({ draft, onChange }: { draft: ScheduleDraft; onChange: (d: ScheduleDraft) => void }) {
+const labelCls = 'block text-xs font-semibold text-ergo-muted mb-1'
+
+// Release schedule: either everything on one date, or a number of equal
+// releases spaced evenly from a first date. Below it, the resulting dates
+// and amounts, so there's nothing to work out.
+export function ScheduleEditor({
+  draft,
+  onChange,
+  schedule,
+  decimals = 0,
+  now = null,
+}: {
+  draft: ScheduleDraft
+  onChange: (d: ScheduleDraft) => void
+  schedule?: LockSchedule | null
+  decimals?: number
+  now?: number | null
+}) {
   const set = (p: Partial<ScheduleDraft>) => onChange({ ...draft, ...p })
+  const option = (m: ScheduleDraft['mode'], title: string, detail: string) => (
+    <button
+      type="button"
+      onClick={() => set({ mode: m })}
+      className={`text-left rounded-md border px-3 py-2 ${draft.mode === m ? 'border-ergo-orange/60 bg-ergo-orange/5' : 'border-ergo-border hover:border-ergo-orange/40'}`}
+    >
+      <span className={`block text-sm font-semibold ${draft.mode === m ? 'text-ergo-orange' : ''}`}>{title}</span>
+      <span className="block text-xs text-ergo-muted">{detail}</span>
+    </button>
+  )
   return (
-    <div className="space-y-2">
-      <div className="flex gap-1">
-        {(['vesting', 'cliff'] as const).map((m) => (
-          <button
-            key={m}
-            type="button"
-            onClick={() => set({ mode: m })}
-            className={`text-xs font-semibold px-2.5 py-1 rounded-full ${draft.mode === m ? 'bg-ergo-orange/15 text-ergo-orange' : 'text-ergo-muted hover:text-ergo-text'}`}
-          >
-            {m === 'vesting' ? 'Released in steps' : 'All at once'}
-          </button>
-        ))}
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-2">
+        {option('vesting', 'Gradual release', 'Freed in equal parts over time')}
+        {option('cliff', 'Single unlock date', 'All freed on one day')}
       </div>
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="text-ergo-muted">{draft.mode === 'cliff' ? 'Unlocks on' : 'First release on'}</span>
-        <input type="date" className={field} value={draft.firstDate} onChange={(e) => set({ firstDate: e.target.value })} />
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label>
+          <span className={labelCls}>{draft.mode === 'cliff' ? 'Unlock date' : 'First release'}</span>
+          <input type="date" className={`${field} w-full`} value={draft.firstDate} onChange={(e) => set({ firstDate: e.target.value })} />
+        </label>
         {draft.mode === 'vesting' && (
           <>
-            <span className="text-ergo-muted">then</span>
-            <input type="number" min={2} max={1000} className={`${field} w-20`} value={draft.releases} onChange={(e) => set({ releases: Number(e.target.value) })} />
-            <span className="text-ergo-muted">releases in total, every</span>
-            <input type="number" min={1} className={`${field} w-16`} value={draft.every} onChange={(e) => set({ every: Number(e.target.value) })} />
-            <select className={field} value={draft.unit} onChange={(e) => set({ unit: e.target.value as ScheduleDraft['unit'] })}>
-              <option value="days">days</option>
-              <option value="months">months</option>
-            </select>
+            <label>
+              <span className={labelCls}>Number of releases</span>
+              <input type="number" min={2} max={1000} className={`${field} w-full`} value={draft.releases} onChange={(e) => set({ releases: Number(e.target.value) })} />
+            </label>
+            <label>
+              <span className={labelCls}>Time between releases</span>
+              <span className="flex gap-1.5">
+                <input type="number" min={1} className={`${field} w-16`} value={draft.every} onChange={(e) => set({ every: Number(e.target.value) })} />
+                <select className={`${field} flex-1`} value={draft.unit} onChange={(e) => set({ unit: e.target.value as ScheduleDraft['unit'] })}>
+                  <option value="days">{draft.every === 1 ? 'day' : 'days'}</option>
+                  <option value="months">{draft.every === 1 ? 'month (30 days)' : 'months (30 days)'}</option>
+                </select>
+              </span>
+            </label>
           </>
         )}
       </div>
+      {schedule && now != null && <ReleasePlan schedule={schedule} decimals={decimals} now={now} />}
+    </div>
+  )
+}
+
+// Every release with its date and amount (long plans: first three, then
+// the last), and the running total.
+function ReleasePlan({ schedule: s, decimals, now }: { schedule: LockSchedule; decimals: number; now: number }) {
+  const amt = (v: bigint) => formatRawAmount(v, decimals, Math.min(decimals, 4))
+  const count = Number((s.total + s.step - 1n) / s.step)
+  const rows = Array.from({ length: count }, (_, i) => {
+    const height = s.start + i * s.period
+    const freed = unlockedAt(s, height)
+    const before = i === 0 ? 0n : unlockedAt(s, height - s.period)
+    return { i, date: fmtDate(heightToDate(height, now)), amount: freed - before, freed }
+  })
+  const shown = count <= 5 ? rows : [...rows.slice(0, 3), null, rows[count - 1]]
+  return (
+    <div className="rounded-md bg-ergo-dark/60 px-3 py-2 text-xs">
+      <p className="text-ergo-muted mb-1.5">
+        {count === 1 ? `All ${amt(s.total)} tokens unlock on ~${rows[0].date}.` : `${count} releases of ${amt(s.step)}${rows[count - 1].amount !== s.step ? ` (the last one ${amt(rows[count - 1].amount)})` : ''}, from ~${rows[0].date} to ~${rows[count - 1].date}.`}
+      </p>
+      {count > 1 && (
+        <table className="w-full tabular-nums">
+          <tbody>
+            {shown.map((r, k) =>
+              r ? (
+                <tr key={r.i} className="border-t border-ergo-border/50">
+                  <td className="py-1 text-ergo-muted w-10">#{r.i + 1}</td>
+                  <td className="py-1">~{r.date}</td>
+                  <td className="py-1 text-right font-mono">+{amt(r.amount)}</td>
+                  <td className="py-1 text-right text-ergo-muted font-mono">{amt(r.freed)} free</td>
+                </tr>
+              ) : (
+                <tr key={`gap${k}`}>
+                  <td colSpan={4} className="py-0.5 text-ergo-muted">⋮</td>
+                </tr>
+              ),
+            )}
+          </tbody>
+        </table>
+      )}
     </div>
   )
 }

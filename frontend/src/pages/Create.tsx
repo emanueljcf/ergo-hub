@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ExternalLink, Loader2, Upload, X } from 'lucide-react'
-import { defaultDraft, MyLocks, pkOfAddress, ScheduleEditor, scheduleOf, scheduleSummary, useChainHeight, type ScheduleDraft } from '../components/TokenLocks.tsx'
+import { defaultDraft, MyLocks, pkOfAddress, ScheduleEditor, scheduleOf, useChainHeight, type ScheduleDraft } from '../components/TokenLocks.tsx'
 import { lockExistingTx } from '../lib/tokenLock.ts'
 import { addressToErgoTree } from '../lib/rosenBridge.ts'
 import { useWallet } from '../hooks/useWallet.tsx'
@@ -217,8 +217,7 @@ function TokenForm({ config }: { config: MintConfig | null }) {
               </button>
             </div>
             <input className={`${input} !py-1.5 font-mono text-xs`} value={a.address} onChange={(e) => update(a.id, { address: e.target.value })} placeholder={a.kind === 'lock' ? 'Beneficiary address (who can claim it)' : 'Address'} />
-            {a.kind === 'lock' && <ScheduleEditor draft={a.schedule} onChange={(d) => update(a.id, { schedule: d })} />}
-            {schedule && now != null && <p className="text-xs text-ergo-muted">{scheduleSummary(schedule, decimals, now)}</p>}
+            {a.kind === 'lock' && <ScheduleEditor draft={a.schedule} onChange={(d) => update(a.id, { schedule: d })} schedule={schedule} decimals={decimals} now={now} />}
             {error && (a.amount || a.address) && <p className="text-xs text-ergo-down">{error}</p>}
           </div>
         ))}
@@ -303,8 +302,7 @@ function LockExistingForm({ config }: { config: MintConfig | null }) {
         <span className={label}>Beneficiary (who can claim it)</span>
         <input className={`${input} font-mono text-xs`} value={address} onChange={(e) => setAddress(e.target.value)} />
       </div>
-      <ScheduleEditor draft={draft} onChange={setDraft} />
-      {typeof sched !== 'string' && now != null && <p className="text-xs text-ergo-muted">{scheduleSummary(sched, decimals, now)}</p>}
+      <ScheduleEditor draft={draft} onChange={setDraft} schedule={typeof sched === 'string' ? null : sched} decimals={decimals} now={now} />
       {problem && (amount || tokenId) && <p className="text-xs text-ergo-muted">{problem}</p>}
       <SubmitButton ready={!problem} busy={step.kind === 'busy'} text="Lock tokens" />
       <Result step={step} onReset={() => (setStep({ kind: 'idle' }), setAmount(''))} />

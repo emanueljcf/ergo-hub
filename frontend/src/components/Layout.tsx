@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { storageGet, storageSet } from '../lib/storage.ts'
 import { NavLink, useNavigate } from 'react-router-dom'
+import { ErgoHubLogo } from './ErgoHubLogo.tsx'
 import { RosenIcon } from './RosenIcon.tsx'
 import { Gem, Sparkles, Wallet, Loader2, LayoutGrid, Briefcase, Activity, PanelLeftClose, PanelLeftOpen, LogOut } from 'lucide-react'
 import { useWallet } from '../hooks/useWallet.tsx'
@@ -99,7 +100,7 @@ export function Layout({ children }: Props) {
         }`}
       >
         <div className={`flex items-center h-14 border-b border-ergo-border ${collapsed ? 'justify-center' : 'px-5'}`}>
-          <span className="text-ergo-orange font-bold text-lg tracking-tight">🔶</span>
+          <ErgoHubLogo size={26} />
           {!collapsed && <span className="text-ergo-orange font-bold text-lg tracking-tight ml-2">Ergo Hub</span>}
         </div>
 
@@ -141,7 +142,7 @@ export function Layout({ children }: Props) {
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="h-14 shrink-0 border-b border-ergo-border flex items-center justify-between gap-3 md:gap-4 px-3 md:px-5 sticky top-0 z-40 bg-ergo-dark/95 backdrop-blur md:static md:bg-transparent md:backdrop-blur-none">
           <div className="md:hidden flex items-center flex-none -mr-2">
-            <span className="text-lg" aria-label="Ergo Hub">🔶</span>
+            <ErgoHubLogo size={24} className="flex-none" />
             <StatusIndicator compact />
           </div>
           {/* Scrolls sideways when the stats don't fit: a thin scrollbar
