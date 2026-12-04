@@ -33,6 +33,7 @@ export interface FullMeta {
   issuerErgoTree: string | null
   issuerR4: number | null
   minter?: string | null
+  minterIsContract?: boolean
   collectionRef?: { id: string; name: string; verified: boolean }
 }
 

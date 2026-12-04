@@ -166,7 +166,7 @@ export function NftTradeModal({ nftId, listings, offers, ownedByMe, onClose, onD
                 <div>
                   Minted by{' '}
                   <a href={`https://explorer.ergoplatform.com/en/addresses/${meta.minter}`} target="_blank" rel="noopener noreferrer" className="font-mono hover:text-ergo-orange">
-                    {short(meta.minter)}
+                    {meta.minterIsContract ? 'a minting contract' : short(meta.minter)}
                   </a>
                 </div>
               )}

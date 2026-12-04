@@ -9,6 +9,7 @@ import { ergoTreeToAddress } from '../ergo/address.js'
 import { NFT_OFFER_CONTRACT, NFT_SALE_CONTRACT } from './contractTrees.js'
 import { getCachedMeta, queueMeta } from './meta.js'
 import { collectionOf } from './collections.js'
+import { minterKeyOf } from './minter.js'
 
 const require = createRequire(import.meta.url)
 const w = require('ergo-lib-wasm-nodejs') as typeof import('ergo-lib-wasm-nodejs')
@@ -154,7 +155,7 @@ export function getMarket() {
   const metaOf = (id: string) => {
     const m = getCachedMeta(id)
     if (!m) return null
-    const c = collectionOf(m.name, m.issuerErgoTree ? addressOf(m.issuerErgoTree) : null)
+    const c = collectionOf(m.name, m.issuerErgoTree ? minterKeyOf(m.issuerErgoTree) : null)
     return {
       name: m.name,
       collection: c.name,
