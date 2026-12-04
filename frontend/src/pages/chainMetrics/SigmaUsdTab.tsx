@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useChainMetric, type SigmaUsdResponse, type SigmaUsdFlows } from '../../hooks/useChainMetric.ts'
 import { MetricChart, StatCard, Pills, ChartPanel, compactNumber, type MetricSeries } from '../../components/MetricChart.tsx'
 import { formatCompactErg } from '../../lib/tokens.ts'
+import { SigmaUsdTradeForm } from '../../components/SigmaUsdTradeForm.tsx'
 
 const METRICS = [
   { key: 'ratio', label: 'Reserve ratio' },
@@ -165,6 +166,8 @@ export function SigmaUsdTab() {
         />
       </div>
 
+      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+      <div className="min-w-0">
       {s && (
         <div className="flex flex-wrap gap-2 mb-4">
           <Status ok={s.canMintSigUsd} label="Mint SigUSD" />
@@ -191,6 +194,9 @@ export function SigmaUsdTab() {
           <div className="h-[380px] flex items-center justify-center text-ergo-muted text-sm">{data ? 'No history yet.' : 'Loading…'}</div>
         )}
       </ChartPanel>
+      </div>
+      <SigmaUsdTradeForm />
+      </div>
 
       <div className="grid gap-4 md:grid-cols-2 mt-4">
         <FlowTable title="Last 24 hours" f={data?.last24h} />

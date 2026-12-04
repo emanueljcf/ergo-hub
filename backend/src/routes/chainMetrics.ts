@@ -14,7 +14,7 @@ import { memoizeWithTtl } from '../util/memoize.js'
 import { dayKey, getActivityDays, getMetricProgress, getNetworkDays } from '../db/chainDaily.js'
 import { getConcentrationHistory, getP2pkTotals, getTierDistribution } from '../db/ergBalances.js'
 import { getDexVolume } from '../prices/dexVolume.js'
-import { getSigmaUsd } from '../prices/sigmausd.js'
+import { getBankBoxesForTx, getSigmaUsd } from '../prices/sigmausd.js'
 import { getBridgeConfig, getBridgeFees, getRosenMetrics } from '../prices/rosen.js'
 import { headersInRange, nodeHeights } from '../ergo/nodeBlocks.js'
 import {
@@ -332,6 +332,15 @@ export async function chainMetricsRoutes(app: FastifyInstance) {
       return await getBridgeFees(tokenId, toChain)
     } catch (err) {
       return reply.code(422).send({ error: err instanceof Error ? err.message : 'Fees unavailable' })
+    }
+  })
+  app.get('/sigmausd/boxes', async (req, reply) => {
+    reply.header('cache-control', 'no-store')
+    try {
+      return await getBankBoxesForTx()
+    } catch (err) {
+      req.log.warn({ err }, 'sigmausd boxes lookup failed')
+      return reply.code(503).send({ error: 'Couldn’t read the SigmaUSD bank right now' })
     }
   })
   app.get('/sigmausd', async () => {

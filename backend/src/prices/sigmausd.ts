@@ -32,11 +32,21 @@ interface Box {
 }
 
 async function unspentBoxByToken(tokenId: string): Promise<Box> {
-  const res = await fetch(`${EXPLORER_URL}/api/v1/boxes/unspent/byTokenId/${tokenId}`, { signal: AbortSignal.timeout(60_000) })
-  if (!res.ok) throw new Error(`Explorer ${res.status}`)
-  const data = (await res.json()) as { items: Box[] }
-  if (!data.items.length) throw new Error(`no unspent box holds ${tokenId}`)
-  return data.items[0]
+  let lastErr: unknown
+  // The public Explorer often answers 503 while busy: retry with a pause.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, 2000 * attempt))
+    try {
+      const res = await fetch(`${EXPLORER_URL}/api/v1/boxes/unspent/byTokenId/${tokenId}`, { signal: AbortSignal.timeout(60_000) })
+      if (!res.ok) throw new Error(`Explorer ${res.status}`)
+      const data = (await res.json()) as { items: Box[] }
+      if (!data.items.length) throw new Error(`no unspent box holds ${tokenId}`)
+      return data.items[0]
+    } catch (err) {
+      lastErr = err
+    }
+  }
+  throw lastErr
 }
 
 const reg = (box: Box, r: string) => Number(box.additionalRegisters[r]?.renderedValue)
@@ -209,5 +219,91 @@ export async function getSigmaUsd() {
     last24h: flowsSince(now - 86_400_000),
     last7d: flowsSince(now - 7 * 86_400_000),
     rules: { minReserveRatioPct: MIN_RESERVE_RATIO, maxReserveRatioPct: MAX_RESERVE_RATIO },
+  }
+}
+
+// ---- For building mint/redeem transactions in the browser ----
+
+interface ExplorerFullBox {
+  boxId: string
+  transactionId: string
+  index: number
+  value: number
+  ergoTree: string
+  creationHeight: number
+  address?: string
+  assets: { tokenId: string; amount: number }[]
+  additionalRegisters: Record<string, string | { serializedValue: string }>
+}
+
+interface MempoolTx {
+  id: string
+  inputs: { boxId: string }[]
+  outputs: ExplorerFullBox[]
+}
+
+// EIP-12 box shape, registers as serialized hex, amounts as strings.
+function toEip12(b: ExplorerFullBox) {
+  const regs: Record<string, string> = {}
+  for (const [k, v] of Object.entries(b.additionalRegisters ?? {})) regs[k] = typeof v === 'string' ? v : v.serializedValue
+  return {
+    boxId: b.boxId,
+    transactionId: b.transactionId,
+    index: b.index,
+    value: String(b.value),
+    ergoTree: b.ergoTree,
+    creationHeight: b.creationHeight,
+    assets: b.assets.map((a) => ({ tokenId: a.tokenId, amount: String(a.amount) })),
+    additionalRegisters: regs,
+  }
+}
+
+// The bank box a new transaction must spend, and the oracle box it must
+// read. There is only one bank box, so if someone else's mint/redeem is
+// already in the mempool, ours has to spend *that* transaction's output
+// instead (as the official UI does), or it would be rejected as a double
+// spend. Fetched fresh for every build: never cached.
+let lastGoodBoxes: { at: number; value: Awaited<ReturnType<typeof fetchBankBoxesForTx>> } | null = null
+
+// If the Explorer is down for a moment, the last result from the past two
+// minutes is still worth building on: if the bank moved since, the
+// contract rejects the transaction and the visitor simply retries.
+export async function getBankBoxesForTx() {
+  try {
+    const value = await fetchBankBoxesForTx()
+    lastGoodBoxes = { at: Date.now(), value }
+    return value
+  } catch (err) {
+    if (lastGoodBoxes && Date.now() - lastGoodBoxes.at < 2 * 60_000) return lastGoodBoxes.value
+    throw err
+  }
+}
+
+async function fetchBankBoxesForTx() {
+  const [bank, oracle] = (await Promise.all([unspentBoxByToken(BANK_NFT), unspentBoxByToken(ORACLE_NFT)])) as unknown as [
+    ExplorerFullBox,
+    ExplorerFullBox,
+  ]
+  let current = bank
+  try {
+    const res = await fetch(`${EXPLORER_URL}/api/v1/mempool/transactions/byAddress/${bank.address}`, { signal: AbortSignal.timeout(30_000) })
+    if (res.ok) {
+      const pending = ((await res.json()) as { items: MempoolTx[] }).items
+      for (let hops = 0; hops < 20; hops++) {
+        const next = pending.find((t) => t.inputs.some((i) => i.boxId === current.boxId))
+        const out = next?.outputs.find((o) => o.assets.some((a) => a.tokenId === BANK_NFT))
+        if (!next || !out) break
+        current = { ...out, transactionId: next.id }
+      }
+    }
+  } catch {
+    // No mempool view: use the confirmed box; a clash fails at submit.
+  }
+  const rate = reg(oracle as unknown as Box, 'R4')
+  return {
+    bank: toEip12(current),
+    bankIsPending: current.boxId !== bank.boxId,
+    oracleBoxId: oracle.boxId,
+    nanoErgPerUsd: String(rate),
   }
 }
