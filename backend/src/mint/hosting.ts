@@ -15,6 +15,7 @@ import { randomBytes, createHash } from 'node:crypto'
 import { db } from '../db/database.js'
 import { EXPLORER_URL } from '../ergo/explorerClient.js'
 import { addFile, ipfsOnline, unpin } from './ipfs.js'
+import { replicatePaid } from './replicate.js'
 import { MAX_MEDIA_BYTES, sniffMedia, type MediaKind } from './media.js'
 
 export const FEE_ADDRESS = process.env.MINT_FEE_ADDRESS?.trim() || null
@@ -235,6 +236,7 @@ export async function hostingLoop(): Promise<void> {
     try {
       await scanPayments()
       await expirePending()
+      await replicatePaid()
     } catch (err) {
       console.error('mint hosting cycle failed, retrying next cycle', err)
     }
