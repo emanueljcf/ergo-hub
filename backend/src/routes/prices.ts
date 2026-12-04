@@ -10,7 +10,7 @@ import { getNodeStats, type NodeStats } from '../prices/nodeStats.js'
 import { getPeriodChanges, get24hVolume, getRecentTradePrice, type PeriodChanges } from '../prices/history.js'
 import { getTokenMeta, type TokenMeta } from '../prices/tokenMeta.js'
 import { ensureRosenAssetsLoaded, getRosenAssetTokenIds } from '../prices/rosenAssets.js'
-import { getTradeCounts } from '../db/trades.js'
+import { getTradeStats } from '../db/trades.js'
 
 // Building this payload touches a SQL query plus a base58 address decode
 // per holder row for every tracked token (getTokenStats), a full trade-
@@ -102,7 +102,7 @@ async function buildPricesPayload(log: FastifyBaseLogger) {
   // tradeCounts/trackedTokens are read here (not down where tokens[] used
   // to compute them) because computeAutoHiddenTokenIds below needs both
   // before the hide filter runs.
-  const tradeCountsForHiding = getTradeCounts()
+  const { counts: tradeCountsForHiding, volumesErg: ledgerVolumesErg } = getTradeStats()
   const autoHiddenTokenIds = computeAutoHiddenTokenIds(
     getTrackedTokens(),
     tradeCountsForHiding,
@@ -232,8 +232,15 @@ async function buildPricesPayload(log: FastifyBaseLogger) {
       // even a modest real trading history while catching every case
       // found this way (also "Elehmental Book" $36M on $0.11, "Love God"
       // $4M on $0, "BTC" $258K on $0.26, "ADA" $224K on $18, ...).
+      //
+      // Lifetime volume is the larger of Spectrum's (its own pool only) and
+      // our ledger's (every pool we detect swaps on). Found via a real bug:
+      // COS (812 ERG of real ledger volume) and eRSN (19k trades, mostly on
+      // its RSN pair) showed no market cap, because Spectrum's figure only
+      // saw $10 and $3 of it.
       const MIN_LIFETIME_VOLUME_USD_FOR_MARKET_CAP = 20
-      const hasRealLiquidity = volumeUsdTotal != null && volumeUsdTotal >= MIN_LIFETIME_VOLUME_USD_FOR_MARKET_CAP
+      const lifetimeVolumeErg = Math.max(market.volumeErg, ledgerVolumesErg[tokenId] ?? 0)
+      const hasRealLiquidity = ergUsd != null && lifetimeVolumeErg * ergUsd >= MIN_LIFETIME_VOLUME_USD_FOR_MARKET_CAP
 
       tokens[symbol] = {
         tokenId,

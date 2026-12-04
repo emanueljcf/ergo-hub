@@ -151,18 +151,25 @@ export function getTradesByWallet(wallet: string, limit: number): WalletTrade[] 
   }))
 }
 
-const tradeCountsStmt = db.prepare<[], { token_id: string; count: number }>(
-  'SELECT token_id, COUNT(*) as count FROM trades GROUP BY token_id',
+const tradeCountsStmt = db.prepare<[], { token_id: string; count: number; volume_erg: number }>(
+  'SELECT token_id, COUNT(*) as count, COALESCE(SUM(amount_erg), 0) as volume_erg FROM trades GROUP BY token_id',
 )
 
-// Lifetime trade count per token — real, from the ledger, not a volume
-// estimate. Powers the frontend's "Spam off" filter tab (a spam/rug
-// token can still show real ERG volume from a handful of large trades;
-// counting actual trades is a different, complementary signal).
-export function getTradeCounts(): Record<string, number> {
+// Lifetime trade count and ERG volume per token: real values from the
+// ledger, across every DEX pool we detect swaps on. Counts power the
+// frontend's "Spam off" filter tab (a spam/rug token can still show real
+// ERG volume from a handful of large trades; counting actual trades is a
+// different, complementary signal). Volumes back the market-cap
+// liquidity gate in routes/prices.ts. Spectrum's own cumulative volume
+// only covers its own pool, so it misses tokens that trade elsewhere.
+export function getTradeStats(): { counts: Record<string, number>; volumesErg: Record<string, number> } {
   const counts: Record<string, number> = {}
-  for (const row of tradeCountsStmt.all()) counts[row.token_id] = row.count
-  return counts
+  const volumesErg: Record<string, number> = {}
+  for (const row of tradeCountsStmt.all()) {
+    counts[row.token_id] = row.count
+    volumesErg[row.token_id] = row.volume_erg
+  }
+  return { counts, volumesErg }
 }
 
 const getBackfillOffsetStmt = db.prepare<{ tokenId: string }, { box_offset: number }>(
