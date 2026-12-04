@@ -18,7 +18,9 @@ import { join } from 'node:path'
 import { request as httpsRequest } from 'node:https'
 import { dataDir } from '../db/database.js'
 import { getMeta } from './meta.js'
-import { imageCandidates, isPublicIp, normalizeImageUrl } from './imageUrl.js'
+import { imageCandidates, ipfsPathOf, isPublicIp, normalizeImageUrl } from './imageUrl.js'
+import { catLocal } from '../mint/ipfs.js'
+import { MAX_MEDIA_BYTES, sniffMedia } from '../mint/media.js'
 import { classify, isFlagged, tinyThumbnail } from './nsfw.js'
 
 const MAX_BYTES = 8 * 1024 * 1024
@@ -105,7 +107,12 @@ export async function getNftImage(tokenId: string): Promise<{ type: string; body
       const urls = meta?.image ? imageCandidates(meta.image) : []
       if (!urls.length) throw new Error('no usable image link')
       let img: { type: string; body: Buffer } | null = null
-      for (const url of urls) {
+      // Media hosted on our own IPFS node: read from it, not a gateway.
+      const ipfsPath = meta?.image ? ipfsPathOf(meta.image) : null
+      const local = ipfsPath ? await catLocal(ipfsPath, MAX_MEDIA_BYTES) : null
+      const localType = local ? sniffMedia(local) : null
+      if (local && localType?.kind === 'image') img = { type: localType.mime, body: local }
+      for (const url of img ? [] : urls) {
         img = await download(url).catch(() => null)
         if (img) break
       }

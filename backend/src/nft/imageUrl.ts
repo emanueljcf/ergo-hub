@@ -41,15 +41,17 @@ export const IPFS_GATEWAYS = ['https://ipfs.filebase.io/ipfs/', 'https://gateway
 
 // Every URL worth trying for an image link: an IPFS link (ipfs://… or any
 // gateway's /ipfs/… path) through each gateway, anything else as-is.
+export function ipfsPathOf(raw: string): string | null {
+  const s = raw.trim()
+  const scheme = s.match(/^ipfs:\/\/(?:ipfs\/)?(.+)$/i)
+  if (scheme) return scheme[1]
+  const gateway = s.match(/^https:\/\/[^/]+\/ipfs\/(.+)$/i)
+  return gateway ? gateway[1] : null
+}
+
 export function imageCandidates(raw: string): URL[] {
   const s = raw.trim()
-  let ipfsPath: string | null = null
-  const scheme = s.match(/^ipfs:\/\/(?:ipfs\/)?(.+)$/i)
-  if (scheme) ipfsPath = scheme[1]
-  else {
-    const gateway = s.match(/^https:\/\/[^/]+\/ipfs\/(.+)$/i)
-    if (gateway) ipfsPath = gateway[1]
-  }
+  const ipfsPath = ipfsPathOf(s)
   const urls = ipfsPath ? IPFS_GATEWAYS.map((g) => g + ipfsPath) : [s]
   return urls.map((u) => normalizeImageUrl(u)).filter((u): u is URL => u != null)
 }

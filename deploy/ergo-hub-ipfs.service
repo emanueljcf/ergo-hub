@@ -1,0 +1,22 @@
+# IPFS (kubo) node for NFT media minted through Ergo Hub (backend/src/mint/).
+# Low priority: the Ergo node and the backend always win under contention.
+# API (5001) and gateway (8081) listen on 127.0.0.1 only; only the P2P
+# swarm port (4001) is meant to be reachable from outside.
+[Unit]
+Description=Ergo Hub IPFS node (kubo)
+After=network-online.target
+
+[Service]
+ExecStart=%h/.local/bin/ipfs daemon --enable-gc
+Restart=on-failure
+RestartSec=10
+Nice=10
+CPUWeight=20
+IOWeight=20
+MemoryHigh=900M
+MemoryMax=1200M
+Environment=IPFS_PATH=%h/.ipfs
+Environment=GOMEMLIMIT=700MiB
+
+[Install]
+WantedBy=default.target
