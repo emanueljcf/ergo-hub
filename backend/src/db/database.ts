@@ -149,6 +149,80 @@ db.exec(`
   )
 `)
 
+// Version of the ERG holder replay's data. Bumping it wipes the replay's
+// tables once, at startup, so it rebuilds from genesis.
+// v2 (2026-12-04): v1 skipped blocks whose fetch failed, leaving spent
+// boxes counted as unspent (wallets summed to 269.8M ERG). See
+// prices/ergHolders.ts's processFrom.
+const ERG_HOLDER_REPLAY_VERSION = 2
+db.exec(`CREATE TABLE IF NOT EXISTS erg_holder_replay_version (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  version INTEGER NOT NULL
+)`)
+{
+  const row = db.prepare('SELECT version FROM erg_holder_replay_version WHERE id = 1').get() as { version: number } | undefined
+  if ((row?.version ?? 1) < ERG_HOLDER_REPLAY_VERSION) {
+    db.transaction(() => {
+      db.exec(`DELETE FROM erg_balances; DELETE FROM erg_open_boxes; DELETE FROM erg_holder_snapshots;
+               DELETE FROM erg_holder_backfill_progress;`)
+      db.prepare(
+        `INSERT INTO erg_holder_replay_version (id, version) VALUES (1, ?)
+         ON CONFLICT (id) DO UPDATE SET version = excluded.version`,
+      ).run(ERG_HOLDER_REPLAY_VERSION)
+    })()
+  }
+}
+
+// Added 2026-12-04: how much ERG sits in P2PK wallets, and in the top 10
+// and top 100 of them, on each snapshot day. Lets the Supply and Holders
+// tabs chart "wallets vs contracts" and concentration over time. Filled
+// in for every day by the genesis replay (prices/ergHolders.ts), which was
+// restarted the same day (see ERG_HOLDER_REPLAY_VERSION).
+const holderSnapshotColumns = db.prepare('PRAGMA table_info(erg_holder_snapshots)').all() as { name: string }[]
+for (const col of ['p2pk_total_nano', 'top10_nano', 'top100_nano']) {
+  if (!holderSnapshotColumns.some((c) => c.name === col)) db.exec(`ALTER TABLE erg_holder_snapshots ADD COLUMN ${col} INTEGER`)
+}
+
+// Chain Metrics' Network and Activity tabs (prices/chainNetwork.ts,
+// prices/chainActivity.ts): one row per UTC day, built by walking the
+// chain once from genesis and then following the tip.
+//
+// chain_daily_network comes from block headers only, which the node has
+// in full even while it's still syncing blocks. Rows are accumulated
+// (blocks += …) in the same transaction that advances the progress
+// height, so a restart never double-counts.
+//
+// chain_daily_activity needs full blocks. Its distinct-address count
+// can't be accumulated across restarts, so a day's row is only written
+// once the day is complete, and the walker resumes from the start of the
+// day it was in.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS chain_daily_network (
+    date TEXT PRIMARY KEY,
+    first_height INTEGER NOT NULL,
+    last_height INTEGER NOT NULL,
+    blocks INTEGER NOT NULL,
+    difficulty_sum REAL NOT NULL,
+    first_ts INTEGER NOT NULL,
+    last_ts INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS chain_daily_activity (
+    date TEXT PRIMARY KEY,
+    first_height INTEGER NOT NULL,
+    last_height INTEGER NOT NULL,
+    blocks INTEGER NOT NULL,
+    txs INTEGER NOT NULL,
+    fees_nano INTEGER NOT NULL,
+    active_addresses INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS chain_metric_progress (
+    key TEXT PRIMARY KEY,
+    height INTEGER NOT NULL
+  )
+`)
+
 // Which address mined each recent block (the header's own powSolutions.pk,
 // not parsed from any transaction) — see prices/poolHashrate.ts. Only a
 // rolling window is kept (pruned back to it after every sync), not the

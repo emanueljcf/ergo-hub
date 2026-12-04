@@ -73,14 +73,16 @@ export function getCurrentHolderCounts(): HolderThresholdCounts {
 }
 
 const insertSnapshotStmt = db.prepare(
-  `INSERT INTO erg_holder_snapshots (date, height, total_holders, gte_100, gte_1000, gte_10000, gte_100000)
-   VALUES (@date, @height, @totalHolders, @gte100, @gte1000, @gte10000, @gte100000)
+  `INSERT INTO erg_holder_snapshots (date, height, total_holders, gte_100, gte_1000, gte_10000, gte_100000, p2pk_total_nano, top10_nano, top100_nano)
+   VALUES (@date, @height, @totalHolders, @gte100, @gte1000, @gte10000, @gte100000, @p2pkTotal, @top10, @top100)
    ON CONFLICT (date) DO UPDATE SET
      height = @height, total_holders = @totalHolders, gte_100 = @gte100,
-     gte_1000 = @gte1000, gte_10000 = @gte10000, gte_100000 = @gte100000`,
+     gte_1000 = @gte1000, gte_10000 = @gte10000, gte_100000 = @gte100000,
+     p2pk_total_nano = @p2pkTotal, top10_nano = @top10, top100_nano = @top100`,
 )
 
 export function recordHolderSnapshot(date: string, height: number, counts: HolderThresholdCounts): void {
+  const totals = getP2pkTotals()
   insertSnapshotStmt.run({
     date,
     height,
@@ -89,7 +91,60 @@ export function recordHolderSnapshot(date: string, height: number, counts: Holde
     gte1000: counts.gte1000,
     gte10000: counts.gte10000,
     gte100000: counts.gte100000,
+    p2pkTotal: totals.totalNano,
+    top10: totals.top10Nano,
+    top100: totals.top100Nano,
   })
+}
+
+const p2pkTotalStmt = db.prepare<[], { s: number | null }>('SELECT SUM(balance) as s FROM erg_balances WHERE balance > 0')
+const topNStmt = db.prepare<{ n: number }, { s: number | null }>(
+  'SELECT SUM(balance) as s FROM (SELECT balance FROM erg_balances ORDER BY balance DESC LIMIT @n)',
+)
+
+// ERG held by all P2PK wallets, and by the largest 10 and 100 of them, in
+// nanoERG. The top-N sums walk idx_erg_balances_balance, so they're cheap.
+export function getP2pkTotals(): { totalNano: number; top10Nano: number; top100Nano: number } {
+  return {
+    totalNano: p2pkTotalStmt.get()?.s ?? 0,
+    top10Nano: topNStmt.get({ n: 10 })?.s ?? 0,
+    top100Nano: topNStmt.get({ n: 100 })?.s ?? 0,
+  }
+}
+
+// Wallet counts and ERG held per size tier. Same thresholds as the
+// frontend's wallet badges (lib/walletTiers.ts): Shrimp < 100 ERG, Crab,
+// Fish ≥ 1k, Dolphin ≥ 10k, Shark ≥ 50k, Whale ≥ 200k.
+export const TIER_MIN_ERG = [0, 100, 1_000, 10_000, 50_000, 200_000] as const
+
+const tierStmt = db.prepare<{ lo: number; hi: number }, { c: number; s: number | null }>(
+  'SELECT COUNT(*) as c, SUM(balance) as s FROM erg_balances WHERE balance > 0 AND balance >= @lo AND balance < @hi',
+)
+
+export function getTierDistribution(): { minErg: number; wallets: number; ergNano: number }[] {
+  return TIER_MIN_ERG.map((minErg, i) => {
+    const next = TIER_MIN_ERG[i + 1]
+    const row = tierStmt.get({ lo: minErg * NANOERG_PER_ERG, hi: next != null ? next * NANOERG_PER_ERG : Number.MAX_SAFE_INTEGER })
+    return { minErg, wallets: row?.c ?? 0, ergNano: row?.s ?? 0 }
+  })
+}
+
+export interface ConcentrationRow {
+  date: string
+  height: number
+  p2pk_total_nano: number
+  top10_nano: number
+  top100_nano: number
+}
+
+const concentrationStmt = db.prepare<[], ConcentrationRow>(
+  `SELECT date, height, p2pk_total_nano, top10_nano, top100_nano FROM erg_holder_snapshots
+   WHERE p2pk_total_nano IS NOT NULL ORDER BY date ASC`,
+)
+
+// Days the replay has snapshotted since these columns were added (see database.ts).
+export function getConcentrationHistory(): ConcentrationRow[] {
+  return concentrationStmt.all()
 }
 
 export interface HolderSnapshotRow {

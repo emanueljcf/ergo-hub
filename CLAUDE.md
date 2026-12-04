@@ -18,7 +18,8 @@ ergo-hub/
 │   │   ├── fallbackClient.ts  # Shared node-first/Explorer-fallback wrapper used by prices/*
 │   │   ├── address.ts         # Ergo P2PK/P2S address derivation + decoding (no ErgoTree parsing needed)
 │   │   └── labels.ts          # Known-contract address labels (cruxfinance/ergo-address-labels)
-│   ├── db/                    # better-sqlite3 — trades, token_boxes (local balance index), tracked_tokens, erg_balances
+│   ├── chain/emission.ts      # Ergo's emission + EIP-27 reemission schedule (pure, tested) — Chain Metrics' Supply tab
+│   ├── db/                    # better-sqlite3 — trades, token_boxes (local balance index), tracked_tokens, erg_balances, chain_daily_* (Network/Activity tabs)
 │   ├── prices/                # Real swap detection, token selection/sync, CoinGecko + Spectrum clients, ZMQ feed
 │   │   └── swapDetection.ts   # Pure AMM swap-parsing logic — no side effects, safe to unit test directly
 │   ├── routes/                # tokens, prices, portfolio, labels, ergHistory, chainMetrics
@@ -73,7 +74,8 @@ cd backend && npm test   # Node's built-in test runner, no extra dependency
 Covers pure, side-effect-free logic only: `ergo/address.test.ts` (address
 derivation/decoding), `prices/swaps.test.ts` (AMM swap detection — buy/sell
 parsing, the pool-address heuristic, miner-fee exclusion),
-`db/trackedTokens.test.ts` (ticker-symbol collision handling). Runs against
+`db/trackedTokens.test.ts` (ticker-symbol collision handling),
+`chain/emission.test.ts` (emission/reemission schedule, cross-checked against the chain). Runs against
 an in-memory SQLite instance (`ERGO_HUB_DB_PATH=:memory:`, set by the test
 script) — never the real database file.
 

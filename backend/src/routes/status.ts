@@ -62,7 +62,7 @@ export async function statusRoutes(app: FastifyInstance) {
     } else {
       holders = ageJob('holders', 'ERG holder stats', getErgHoldersLastCheckedAt(), HOLDERS_STALE_MS, now)
       const lag = node.networkHeight != null ? node.networkHeight - holdersHeight : 0
-      if (holders.state === 'ok' && lag > 10) holders.detail = `Catching up — ${lag.toLocaleString('en-US')} blocks behind`
+      if (holders.state === 'ok' && lag > 20) holders.detail = `Catching up — ${lag.toLocaleString('en-US')} blocks behind`
     }
 
     const jobs: Job[] = [

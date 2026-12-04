@@ -26,18 +26,14 @@
 import { applyBlockBoxEvents, getBackfillProgress, setBackfillProgress, getCurrentHolderCounts, recordHolderSnapshot, type BoxEvent } from '../db/ergBalances.js'
 import { ergoTreeToAddress } from '../ergo/address.js'
 import { NODE_URL } from '../ergo/nodeClient.js'
+import { fullBlocks, headersInRange } from '../ergo/nodeBlocks.js'
+import { CONFIRMATIONS } from './chainNetwork.js'
+import { db } from '../db/database.js'
 
 const REQUEST_TIMEOUT_MS = 15_000
-// Measured directly against this exact node before picking a number:
-// 24 concurrent requests made it start timing out outright; 12 held up
-// but still averaged ~350ms/block (genesis->tip is a multi-day job at
-// that rate, confirmed, not a rounding error). Kept deliberately gentler
-// than the max the node could technically sustain — this is a week-long
-// background job sharing the same node as everything else this project
-// (and the user) actually depend on day to day; trading a few more days
-// of wall-clock time for the node staying responsive for its other jobs
-// is the right tradeoff here, not the fastest possible number.
-const CONCURRENCY = 8
+// Blocks per bulk fetch (ergo/nodeBlocks.ts). One request per height
+// used to take ~350ms a block; bulk reads do 400 full blocks in ~0.2s.
+const BATCH = 200
 // Re-checked for new blocks this often once the backfill has caught up
 // to the chain tip — matches the ~2min average block time, no reason to
 // poll faster.
@@ -69,14 +65,14 @@ async function fetchJson<T>(url: string): Promise<T | null> {
   }
 }
 
-async function fetchBlockAtHeight(height: number): Promise<BlockData | null> {
-  const ids = await fetchJson<string[]>(`${NODE_URL}/blocks/at/${height}`)
-  if (!ids || ids.length === 0) return null
-  const block = await fetchJson<{ header: { timestamp: number }; blockTransactions: { transactions: RawTx[] } }>(
-    `${NODE_URL}/blocks/${ids[0]}`,
-  )
-  if (!block) return null
-  return { height, timestamp: block.header.timestamp, transactions: block.blockTransactions.transactions }
+// Full blocks for heights from..to, in order, or null if any one is
+// missing. Never a partial batch: see processFrom.
+async function fetchBlocks(from: number, to: number): Promise<BlockData[] | null> {
+  const headers = await headersInRange(from, to)
+  if (!headers) return null
+  const blocks = await fullBlocks(headers)
+  if (!blocks) return null
+  return blocks.map((b) => ({ height: b.header.height, timestamp: b.header.timestamp, transactions: b.blockTransactions.transactions }))
 }
 
 function dayKey(timestampMs: number): string {
@@ -96,9 +92,11 @@ function applyBlock(block: BlockData): void {
   applyBlockBoxEvents(created, spent)
 }
 
+// The height the replay works up to: the node's last full block, minus a
+// few confirmations so a short reorg can't land a block in the balances.
 export async function getChainTipHeight(): Promise<number | null> {
-  const info = await fetchJson<{ fullHeight: number }>(`${NODE_URL}/info`)
-  return info?.fullHeight ?? null
+  const info = await fetchJson<{ fullHeight: number | null }>(`${NODE_URL}/info`)
+  return info?.fullHeight ? info.fullHeight - CONFIRMATIONS : null
 }
 
 // When this last succeeded in reaching the node, independent of whether
@@ -119,29 +117,41 @@ export function getErgHoldersLastCheckedAt(): number | null {
 // "Today" (the day still in progress) deliberately never gets a snapshot
 // row this way — getCurrentHolderCounts() is the live/right-now figure,
 // separate from the historical, completed-days-only chart.
+//
+// Every block must be applied exactly once, in order. The first version
+// skipped a height whose fetch failed and still moved progress past it,
+// so that block's spends were never debited: by 2026-12-04 wallets summed
+// to 269.8M ERG (more than will ever exist), e.g. a 1.65M ERG box created
+// at 460,530 and spent at 460,600 was still counted. Now a batch is fetched
+// whole or not at all, and a batch's balance changes, snapshots and
+// progress commit in one transaction, so a crash can't apply a block twice.
 async function processFrom(startHeight: number, tip: number, initialDay: string | null): Promise<void> {
   let currentDay = initialDay
   let lastCompleteHeight = startHeight - 1
 
   for (let height = startHeight; height <= tip; ) {
-    const batchHeights = Array.from({ length: CONCURRENCY }, (_, i) => height + i).filter((h) => h <= tip)
-    const blocks = await Promise.all(batchHeights.map(fetchBlockAtHeight))
+    const to = Math.min(height + BATCH - 1, tip)
+    const blocks = await fetchBlocks(height, to)
+    if (!blocks) return // retried from this same height next cycle
 
-    for (const block of blocks) {
-      if (!block) continue // a transient fetch failure just skips one height — the outer loop (see runErgHoldersBackfillLoop) retries the whole thing later, and setBackfillProgress only advances past what actually succeeded, so nothing is silently lost, just retried
-      const day = dayKey(block.timestamp)
-      if (currentDay !== null && day !== currentDay) {
-        recordHolderSnapshot(currentDay, lastCompleteHeight, getCurrentHolderCounts())
+    applyBatch(() => {
+      for (const block of blocks) {
+        const day = dayKey(block.timestamp)
+        if (currentDay !== null && day !== currentDay) {
+          recordHolderSnapshot(currentDay, lastCompleteHeight, getCurrentHolderCounts())
+        }
+        applyBlock(block)
+        currentDay = day
+        lastCompleteHeight = block.height
       }
-      applyBlock(block)
-      currentDay = day
-      lastCompleteHeight = block.height
-      setBackfillProgress(block.height, currentDay)
-    }
+      setBackfillProgress(lastCompleteHeight, currentDay)
+    })
 
-    height += batchHeights.length
+    height = to + 1
   }
 }
+
+const applyBatch = db.transaction((fn: () => void) => fn())
 
 let running = false
 
@@ -157,7 +167,8 @@ export async function runErgHoldersSync(): Promise<void> {
     if (tip == null) return
     lastCheckedAt = Date.now()
     if (progress.lastProcessedHeight >= tip) return // already caught up
-    await processFrom(progress.lastProcessedHeight + 1, tip, progress.lastSnapshotDate)
+    // Height 1 is the first block (there is no block 0).
+    await processFrom(Math.max(1, progress.lastProcessedHeight + 1), tip, progress.lastSnapshotDate)
   } finally {
     running = false
   }

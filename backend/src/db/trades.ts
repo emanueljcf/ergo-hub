@@ -172,6 +172,46 @@ export function getTradeStats(): { counts: Record<string, number>; volumesErg: R
   return { counts, volumesErg }
 }
 
+// DEX-wide figures count ERG-paired swaps only. A token/token swap is
+// stored once per side (so twice when both tokens are tracked), and its
+// ERG amount is derived through each token's price, which went wildly
+// wrong on some old trades: one ADA swap derived as 1.9M ERG, a
+// kushti/Erdoge swap as 1.07M ERG on both sides. An ERG-paired swap's
+// ERG amount is the real amount that moved.
+const dexDailyStmt = db.prepare<[], { date: string; volume_erg: number; trades: number; traders: number }>(
+  `SELECT date(timestamp / 1000, 'unixepoch') AS date, SUM(amount_erg) AS volume_erg,
+          COUNT(*) AS trades, COUNT(DISTINCT wallet) AS traders
+   FROM trades WHERE quote_token_id IS NULL GROUP BY date ORDER BY date ASC`,
+)
+
+export function getDexDaily(): { date: string; volume_erg: number; trades: number; traders: number }[] {
+  return dexDailyStmt.all()
+}
+
+const dexSinceStmt = db.prepare<{ since: number }, { volume_erg: number | null; trades: number; traders: number }>(
+  `SELECT SUM(amount_erg) AS volume_erg, COUNT(*) AS trades, COUNT(DISTINCT wallet) AS traders
+   FROM trades WHERE quote_token_id IS NULL AND timestamp >= @since`,
+)
+
+export function getDexTotalsSince(sinceMs: number): { volumeErg: number; trades: number; traders: number } {
+  const row = dexSinceStmt.get({ since: sinceMs })
+  return { volumeErg: row?.volume_erg ?? 0, trades: row?.trades ?? 0, traders: row?.traders ?? 0 }
+}
+
+const dexTopTokensStmt = db.prepare<
+  { since: number; limit: number },
+  { token_id: string; symbol: string; volume_erg: number; trades: number; traders: number }
+>(
+  `SELECT t.token_id, tt.symbol, SUM(t.amount_erg) AS volume_erg, COUNT(*) AS trades, COUNT(DISTINCT t.wallet) AS traders
+   FROM trades t JOIN tracked_tokens tt ON tt.token_id = t.token_id
+   WHERE t.quote_token_id IS NULL AND t.timestamp >= @since
+   GROUP BY t.token_id ORDER BY volume_erg DESC LIMIT @limit`,
+)
+
+export function getDexTopTokens(sinceMs: number, limit: number) {
+  return dexTopTokensStmt.all({ since: sinceMs, limit })
+}
+
 const getBackfillOffsetStmt = db.prepare<{ tokenId: string }, { box_offset: number }>(
   'SELECT box_offset FROM backfill_progress WHERE token_id = @tokenId',
 )

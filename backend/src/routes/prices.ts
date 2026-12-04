@@ -10,7 +10,7 @@ import { getNodeStats, type NodeStats } from '../prices/nodeStats.js'
 import { getPeriodChanges, get24hVolume, getRecentTradePrice, type PeriodChanges } from '../prices/history.js'
 import { getTokenMeta, type TokenMeta } from '../prices/tokenMeta.js'
 import { ensureRosenAssetsLoaded, getRosenAssetTokenIds } from '../prices/rosenAssets.js'
-import { getTradeStats } from '../db/trades.js'
+import { getDexTotalsSince, getTradeStats } from '../db/trades.js'
 
 // Building this payload touches a SQL query plus a base58 address decode
 // per holder row for every tracked token (getTokenStats), a full trade-
@@ -320,21 +320,11 @@ async function buildPricesPayload(log: FastifyBaseLogger) {
     tvlUsd = any ? total : null
   }
 
-  // Real 24h volume, summed across tracked tokens only — same honesty rule
-  // as TVL above: not an ecosystem-wide figure, just the sum of what we
-  // actually have a real trade ledger for.
-  let dexVolumeUsd24h: number | null = null
-  {
-    let total = 0
-    let any = false
-    for (const symbol of Object.keys(trackedTokenIds)) {
-      const v = tokens[symbol]?.volume24hUsd
-      if (v == null) continue
-      any = true
-      total += v
-    }
-    dexVolumeUsd24h = any ? total : null
-  }
+  // Real 24h volume from our own trade ledger, tracked tokens only (same
+  // honesty rule as TVL above). ERG-paired swaps only, same figure as the
+  // Chain Metrics DEX tab: summing each token's own 24h volume counted
+  // every token/token swap twice, once per side (see getDexDaily).
+  const dexVolumeUsd24h = ergUsd != null ? getDexTotalsSince(Date.now() - 24 * 60 * 60 * 1000).volumeErg * ergUsd : null
 
   return {
     ergUsd,

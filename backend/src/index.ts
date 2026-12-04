@@ -9,6 +9,8 @@ import { statusRoutes } from './routes/status.js'
 import { statusMonitorLoop } from './statusMonitor.js'
 import { ergHoldersSyncLoop } from './prices/ergHolders.js'
 import { poolHashrateSyncLoop } from './prices/poolHashrate.js'
+import { chainNetworkSyncLoop } from './prices/chainNetwork.js'
+import { chainActivitySyncLoop } from './prices/chainActivity.js'
 import { startZmqFeed } from './prices/zmqFeed.js'
 import { backupLoop } from './db/backup.js'
 
@@ -60,5 +62,7 @@ app.listen({ port, host }).catch((err) => {
 void startZmqFeed()
 void ergHoldersSyncLoop()
 void poolHashrateSyncLoop()
+void chainNetworkSyncLoop()
+void chainActivitySyncLoop()
 void backupLoop(app.log)
 void statusMonitorLoop()

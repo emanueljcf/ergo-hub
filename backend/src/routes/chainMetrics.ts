@@ -10,6 +10,224 @@ import {
 } from '../prices/poolHashrate.js'
 import { getPoolApiStats } from '../prices/poolApiStats.js'
 import { getNodeStats } from '../prices/nodeStats.js'
+import { memoizeWithTtl } from '../util/memoize.js'
+import { dayKey, getActivityDays, getMetricProgress, getNetworkDays } from '../db/chainDaily.js'
+import { getConcentrationHistory, getP2pkTotals, getTierDistribution } from '../db/ergBalances.js'
+import { getDexDaily, getDexTopTokens, getDexTotalsSince } from '../db/trades.js'
+import { headersInRange, nodeHeights } from '../ergo/nodeBlocks.js'
+import {
+  NANOERG,
+  MAX_SUPPLY,
+  REEMISSION_END_HEIGHT,
+  REEMISSION_START_HEIGHT,
+  REEMISSION_TOTAL,
+  TARGET_BLOCK_TIME_SECONDS,
+  circulatingAtHeight,
+  emissionAtHeight,
+  emittedAtHeight,
+  minerRewardAtHeight,
+  nextEmissionReductionHeight,
+  reemissionBalanceAtHeight,
+  reemissionChargeAtHeight,
+} from '../chain/emission.js'
+
+const DAY_MS = 86_400_000
+
+// Completed UTC days only: today's row is still filling in.
+function completedDays<T extends { date: string }>(rows: T[]): T[] {
+  const today = dayKey(Date.now())
+  return rows.filter((r) => r.date < today)
+}
+
+// Realized average block time over the last 30 completed days, for ETAs.
+// Falls back to the protocol target before the network history exists.
+function recentBlockTimeSec(): number {
+  const days = completedDays(getNetworkDays()).slice(-30)
+  const blocks = days.reduce((s, d) => s + d.blocks, 0)
+  return blocks > 0 ? (days.length * 86_400) / blocks : TARGET_BLOCK_TIME_SECONDS
+}
+
+async function tipHeight(): Promise<number | null> {
+  return (await nodeHeights())?.headersHeight || null
+}
+
+const getNetwork = memoizeWithTtl(async () => {
+  const days = completedDays(getNetworkDays())
+    .filter((d) => d.blocks > 1)
+    .map((d) => {
+      const blockTimeSec = (d.last_ts - d.first_ts) / 1000 / (d.blocks - 1)
+      const difficulty = d.difficulty_sum / d.blocks
+      return {
+        date: d.date,
+        blocks: d.blocks,
+        blockTimeSec,
+        difficulty,
+        // Realized: work done ÷ time taken, not difficulty ÷ the 120s target.
+        hashrateHs: difficulty / blockTimeSec,
+      }
+    })
+
+  // The last 24h, straight from the node's newest headers.
+  let last24h: { blocks: number; blockTimeSec: number | null; difficulty: number | null; height: number } | null = null
+  const heights = await nodeHeights()
+  if (heights && heights.headersHeight > 1_000) {
+    const tip = heights.headersHeight
+    const recent = await headersInRange(tip - 999, tip)
+    if (recent) {
+      const since = Date.now() - DAY_MS
+      const inDay = recent.filter((h) => h.timestamp >= since)
+      const last = recent[recent.length - 1]
+      last24h = {
+        height: tip,
+        blocks: inDay.length,
+        blockTimeSec: inDay.length > 1 ? (last.timestamp - inDay[0].timestamp) / 1000 / (inDay.length - 1) : null,
+        difficulty: last.difficulty,
+      }
+    }
+  }
+  const stats = await getNodeStats().catch(() => null)
+  const height = last24h?.height ?? null
+  return {
+    days,
+    current: {
+      height,
+      difficulty: last24h?.difficulty ?? null,
+      // Same difficulty-implied figure as the Mining Pools tab, so they agree.
+      hashrateHs: stats?.networkHashrateHs ?? null,
+      blocks24h: last24h?.blocks ?? null,
+      blockTime24hSec: last24h?.blockTimeSec ?? null,
+      minerRewardErg: height != null ? minerRewardAtHeight(height) : null,
+      emissionErg: height != null ? emissionAtHeight(height) : null,
+    },
+    progress: { height: getMetricProgress('network'), tip: heights?.headersHeight ?? null },
+  }
+}, 60_000)
+
+const getSupply = memoizeWithTtl(async () => {
+  const tip = await tipHeight()
+  const blockTime = recentBlockTimeSec()
+  const now = Date.now()
+  const etaMs = (h: number | null) => (h != null && tip != null ? now + (h - tip) * blockTime * 1000 : null)
+
+  // Past: the chain's real height at the end of every 7th day (and the
+  // last one). Weekly like the projection: the chart spaces points evenly,
+  // so daily history next to a weekly projection squeezed 18 years of
+  // future into a sliver.
+  const days = completedDays(getNetworkDays())
+  const history = days
+    .filter((_, i) => (days.length - 1 - i) % 7 === 0)
+    .map((d) => ({
+      date: d.date,
+      emitted: emittedAtHeight(d.last_height),
+      circulating: circulatingAtHeight(d.last_height),
+    }))
+
+  // Future: weekly points from today until reemission runs out, at the
+  // recent realized block time.
+  const projection: { date: string; emitted: number; circulating: number }[] = []
+  if (tip != null) {
+    const blocksPerWeek = Math.round((7 * 86_400) / blockTime)
+    for (let h = tip, t = now; h <= REEMISSION_END_HEIGHT + blocksPerWeek; h += blocksPerWeek, t += 7 * DAY_MS) {
+      projection.push({ date: dayKey(t), emitted: emittedAtHeight(h), circulating: circulatingAtHeight(h) })
+    }
+  }
+
+  const reduction = tip != null ? nextEmissionReductionHeight(tip) : null
+  const totals = getP2pkTotals()
+  const holdersCaughtUp = tip != null && tip - getBackfillProgress().lastProcessedHeight <= 20
+  const circulating = tip != null ? circulatingAtHeight(tip) : null
+  const walletsErg = holdersCaughtUp ? totals.totalNano / NANOERG : null
+
+  return {
+    height: tip,
+    blockTimeSec: blockTime,
+    maxSupply: MAX_SUPPLY,
+    emitted: tip != null ? emittedAtHeight(tip) : null,
+    circulating,
+    reemissionLocked: tip != null ? reemissionBalanceAtHeight(tip) : null,
+    emissionPerBlock: tip != null ? emissionAtHeight(tip) : null,
+    reemissionChargePerBlock: tip != null ? reemissionChargeAtHeight(tip) : null,
+    minerRewardPerBlock: tip != null ? minerRewardAtHeight(tip) : null,
+    nextReduction:
+      reduction != null
+        ? { height: reduction, etaMs: etaMs(reduction), emissionAfter: emissionAtHeight(reduction) }
+        : null,
+    emissionEnd: { height: REEMISSION_START_HEIGHT, etaMs: etaMs(REEMISSION_START_HEIGHT) },
+    reemission: { total: REEMISSION_TOTAL, endHeight: REEMISSION_END_HEIGHT, endEtaMs: etaMs(REEMISSION_END_HEIGHT) },
+    // Where the circulating supply sits. Wallets is the sum of every P2PK
+    // balance from the genesis replay, so it's null until that replay is
+    // at the tip; contracts is everything else that's circulating (DEX
+    // pools, bridges, SigmaUSD, the treasury, other dApps).
+    holdings:
+      walletsErg != null && circulating != null ? { walletsErg, contractsErg: Math.max(0, circulating - walletsErg) } : null,
+    holdingsHistory: getConcentrationHistory().map((r) => {
+      const c = circulatingAtHeight(r.height)
+      const w = r.p2pk_total_nano / NANOERG
+      return { date: r.date, walletsErg: w, contractsErg: Math.max(0, c - w) }
+    }),
+    history,
+    projection,
+  }
+}, 60_000)
+
+const getDistribution = memoizeWithTtl(async () => {
+  const tip = await tipHeight()
+  const caughtUp = tip != null && tip - getBackfillProgress().lastProcessedHeight <= 20
+  const totals = getP2pkTotals()
+  return {
+    caughtUp,
+    tiers: getTierDistribution().map((t) => ({ minErg: t.minErg, wallets: t.wallets, erg: t.ergNano / NANOERG })),
+    walletsErg: totals.totalNano / NANOERG,
+    top10Erg: totals.top10Nano / NANOERG,
+    top100Erg: totals.top100Nano / NANOERG,
+    concentration: getConcentrationHistory().map((r) => ({
+      date: r.date,
+      top10Pct: r.p2pk_total_nano > 0 ? (r.top10_nano / r.p2pk_total_nano) * 100 : null,
+      top100Pct: r.p2pk_total_nano > 0 ? (r.top100_nano / r.p2pk_total_nano) * 100 : null,
+    })),
+  }
+}, 5 * 60_000)
+
+const getActivity = memoizeWithTtl(async () => {
+  const heights = await nodeHeights()
+  return {
+    days: completedDays(
+      getActivityDays().map((d) => ({
+        date: d.date,
+        blocks: d.blocks,
+        txs: d.txs,
+        feesErg: d.fees_nano / NANOERG,
+        activeAddresses: d.active_addresses,
+      })),
+    ),
+    progress: {
+      height: getMetricProgress('activity'),
+      nodeFullHeight: heights?.fullHeight ?? null,
+      tip: heights?.headersHeight ?? null,
+    },
+  }
+}, 60_000)
+
+const getDex = memoizeWithTtl(async () => {
+  const now = Date.now()
+  return {
+    days: completedDays(getDexDaily()).map((d) => ({
+      date: d.date,
+      volumeErg: d.volume_erg,
+      trades: d.trades,
+      traders: d.traders,
+    })),
+    last24h: getDexTotalsSince(now - DAY_MS),
+    last7d: getDexTotalsSince(now - 7 * DAY_MS),
+    topTokens7d: getDexTopTokens(now - 7 * DAY_MS, 15).map((t) => ({
+      tokenId: t.token_id,
+      symbol: t.symbol,
+      volumeErg: t.volume_erg,
+      trades: t.trades,
+      traders: t.traders,
+    })),
+  }
+}, 5 * 60_000)
 
 export interface PoolHashrateRow {
   name: string | null
@@ -104,6 +322,12 @@ export async function chainMetricsRoutes(app: FastifyInstance) {
       lastCheckedAt: getPoolHashrateLastCheckedAt(),
     }
   })
+
+  app.get('/network', () => getNetwork())
+  app.get('/supply', () => getSupply())
+  app.get('/distribution', () => getDistribution())
+  app.get('/activity', () => getActivity())
+  app.get('/dex', () => getDex())
 
   // Addresses with enough recent blocks to be a real, sustained operation
   // (not luck) but not yet in data/poolLabels.ts or data/poolApis.ts —
