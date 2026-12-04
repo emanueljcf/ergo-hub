@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { X, ExternalLink, Loader2, ShieldCheck } from 'lucide-react'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { usePrices } from '../hooks/usePrices.ts'
@@ -43,6 +44,7 @@ interface Props {
 // signs; see lib/nftMarket.ts.
 export function NftTradeModal({ nftId, listings, offers, ownedByMe, onClose, onDone }: Props) {
   const wallet = useWallet()
+  const navigate = useNavigate()
   const { data: prices } = usePrices()
   const ergUsd = prices?.ergUsd ?? null
   const [meta, setMeta] = useState<FullMeta | null>(null)
@@ -150,7 +152,17 @@ export function NftTradeModal({ nftId, listings, offers, ownedByMe, onClose, onD
             <h2 className="font-semibold truncate">{meta?.name ?? listings[0]?.meta?.name ?? offers[0]?.meta?.name ?? 'NFT'}</h2>
             {meta?.collectionRef && (
               <div className="flex items-center gap-1 text-ergo-muted text-xs min-w-0">
-                <span className="truncate">{meta.collectionRef.name}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose()
+                    navigate(`/nfts?c=${encodeURIComponent(meta.collectionRef!.id)}`)
+                  }}
+                  className="truncate hover:text-ergo-orange hover:underline"
+                  title="See this collection"
+                >
+                  {meta.collectionRef.name}
+                </button>
                 {meta.collectionRef.verified ? <VerifiedBadge size={13} /> : <span className="text-[0.65rem]">· unverified</span>}
               </div>
             )}
