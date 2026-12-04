@@ -15,6 +15,7 @@ import { dayKey, getActivityDays, getMetricProgress, getNetworkDays } from '../d
 import { getConcentrationHistory, getP2pkTotals, getTierDistribution } from '../db/ergBalances.js'
 import { getDexVolume } from '../prices/dexVolume.js'
 import { getSigmaUsd } from '../prices/sigmausd.js'
+import { getBridgeConfig, getBridgeFees, getRosenMetrics } from '../prices/rosen.js'
 import { headersInRange, nodeHeights } from '../ergo/nodeBlocks.js'
 import {
   NANOERG,
@@ -313,6 +314,26 @@ export async function chainMetricsRoutes(app: FastifyInstance) {
   app.get('/distribution', () => getDistribution())
   app.get('/activity', () => getActivity())
   app.get('/dex', () => getDex())
+  app.get('/rosen', async (_req, reply) => {
+    try {
+      return await getRosenMetrics()
+    } catch {
+      // Only right after a restart, before the first price snapshot.
+      return reply.code(503).send({ error: 'Still loading prices, try again shortly' })
+    }
+  })
+  app.get('/rosen/bridge-config', () => getBridgeConfig())
+  app.get('/rosen/fees', async (req, reply) => {
+    const { tokenId, toChain } = req.query as { tokenId?: string; toChain?: string }
+    if (!tokenId || !(tokenId === 'erg' || /^[0-9a-f]{64}$/.test(tokenId)) || !toChain || !/^[a-z-]{2,30}$/.test(toChain)) {
+      return reply.code(400).send({ error: 'tokenId (64 hex chars or "erg") and toChain are required' })
+    }
+    try {
+      return await getBridgeFees(tokenId, toChain)
+    } catch (err) {
+      return reply.code(422).send({ error: err instanceof Error ? err.message : 'Fees unavailable' })
+    }
+  })
   app.get('/sigmausd', async () => {
     const s = await getSigmaUsd()
     return { ...s, days: completedDays(s.days) }

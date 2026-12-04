@@ -100,3 +100,25 @@ export function ergoTreeToAddress(ergoTreeHex: string, addressType: ErgoAddressT
   const checksum = hash.subarray(0, 4)
   return base58encode(Buffer.concat([content, checksum]))
 }
+
+// The inverse of ergoTreeToAddress for P2PK and P2S mainnet addresses: the
+// serialized ErgoTree (hex) an output to this address must carry. Null for
+// anything else (P2SH, testnet, a bad checksum). Used to build Rosen lock
+// boxes (prices/rosen.ts).
+export function addressToErgoTree(address: string): string | null {
+  let decoded: Buffer
+  try {
+    decoded = base58decode(address)
+  } catch {
+    return null
+  }
+  if (decoded.length < 5) return null
+  const content = decoded.subarray(0, decoded.length - 4)
+  const checksum = decoded.subarray(decoded.length - 4)
+  const expected = Buffer.from(blake.blake2b(content, undefined, 32)).subarray(0, 4)
+  if (!checksum.equals(expected)) return null
+  const body = content.subarray(1).toString('hex')
+  if (content[0] === 1) return `0008cd${body}`
+  if (content[0] === 3) return body
+  return null
+}

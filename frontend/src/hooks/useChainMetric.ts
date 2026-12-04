@@ -128,3 +128,54 @@ export interface SigmaUsdResponse {
   last7d: SigmaUsdFlows
   rules: { minReserveRatioPct: number; maxReserveRatioPct: number }
 }
+
+export interface RosenSummary {
+  events: number
+  volumeErg: number
+  inErg: number
+  outErg: number
+  feesErg: number
+  users: number
+}
+
+export interface RosenEventView {
+  date: string | null
+  height: number
+  fromChain: string
+  toChain: string
+  asset: string
+  amount: number
+  valueErg: number | null
+  feesErg: number | null
+  fromAddress: string
+  toAddress: string
+  sourceTxId: string
+}
+
+export interface RosenResponse {
+  version: string
+  tvl: {
+    assets: {
+      name: string
+      ergoTokenId: string
+      home: string | null
+      kind: 'locked' | 'wrapped'
+      amount: number
+      valueErg: number | null
+      chains: string[]
+    }[]
+    checkedAt: number
+  } | null
+  ergUsd: number | null
+  allTime: RosenSummary
+  last24h: RosenSummary
+  last7d: RosenSummary
+  last30d: RosenSummary
+  days: { date: string; inErg: number; outErg: number; otherErg: number; events: number; feesErg: number }[]
+  routes30d: { key: string; events: number; volumeErg: number }[]
+  assets30d: { key: string; events: number; volumeErg: number }[]
+  chainsAllTime: { key: string; events: number; volumeErg: number }[]
+  recent: RosenEventView[]
+  firstEventDate: string | null
+  lastSyncAt: number | null
+}

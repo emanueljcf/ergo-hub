@@ -93,6 +93,7 @@ scope — don't import the side-effecting module directly from a test.
 - **Local node** (`~/ergo-node/`, via `ERGO_NODE_URL`) — same box-index data as Explorer, but local and fast (`extraIndex` routes). Preferred source — see the isolation note above.
 - **Spectrum Finance API** (`api.spectrum.fi`) — token prices/markets in ERG. `baseVolume` is cumulative, not a real 24h figure (confirmed by testing) — real 24h volume/period-change/candles come from our own trade ledger instead (`prices/history.ts`), built by detecting real AMM swaps on-chain (`prices/swapDetection.ts`).
 - **CoinGecko API** — ERG/USD/EUR/BTC rates and ERG market data. Free tier, no key (none is read by the code). Wired in (`prices/coingecko.ts`).
+- **Rosen Bridge** — config (lock address, fee-config NFT, token map) from the latest `rosen-bridge/contract` GitHub release; bridge events from the trigger boxes Rosen's watchers create on Ergo (`data/rosenTriggers.ts`, read via the Explorer); fees via Rosen's own `@rosen-bridge/extended-minimum-fee`. See `prices/rosen.ts`. The bridge form (`components/RosenBridgeForm.tsx`, `lib/rosenBridge.ts`) builds the Ergo lock transaction in the browser exactly like Rosen's official UI (verified byte-for-byte against a real lock tx) and the visitor's wallet signs it; this site adds no fee.
 - **Wallet connect** — EIP-12 (dApp Connector), compatible with Nautilus Wallet. Entirely client-side via `window.ergoConnector` / `window.ergo`; the backend never sees private keys or signs anything. See `frontend/src/hooks/useWallet.tsx`.
 
 ## Design system

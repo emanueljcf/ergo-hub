@@ -9,6 +9,7 @@
     "test": "ERGO_HUB_DB_PATH=:memory: node --import tsx --test 'src/**/*.test.ts'"
   },
   "dependencies": {
+    "@rosen-bridge/extended-minimum-fee": "^0.1.1",
     "better-sqlite3": "^12.11.1",
     "blakejs": "^1.2.1",
     "fastify": "^5.12.7",

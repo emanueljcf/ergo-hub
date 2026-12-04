@@ -371,6 +371,16 @@ export function getPricesBuiltAt(): number | null {
   return pricesBuiltAt
 }
 
+// The last built snapshot's ERG price per token id, for other modules that
+// value assets in ERG (prices/rosen.ts). Null until the first build.
+export function getLatestTokenPrices(): { ergUsd: number | null; priceErgByTokenId: Map<string, number> } | null {
+  if (!cachedPricesPayload) return null
+  return {
+    ergUsd: cachedPricesPayload.ergUsd ?? null,
+    priceErgByTokenId: new Map(cachedPricesPayload.list.map((m) => [m.tokenId, m.priceErg])),
+  }
+}
+
 async function pricesRefreshLoop(app: FastifyInstance): Promise<void> {
   for (;;) {
     try {

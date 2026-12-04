@@ -225,6 +225,34 @@ db.exec(`
     tx_id TEXT PRIMARY KEY
   );
 
+  -- Rosen Bridge events, one per bridge transfer in any direction, read
+  -- from the trigger boxes Rosen's watchers create on Ergo (prices/rosen.ts).
+  -- Amounts and fees are raw integers in the source chain token's units,
+  -- kept as text since some exceed 2^53.
+  CREATE TABLE IF NOT EXISTS rosen_events (
+    from_chain TEXT NOT NULL,
+    source_tx_id TEXT NOT NULL,
+    box_id TEXT NOT NULL,
+    height INTEGER NOT NULL,
+    to_chain TEXT NOT NULL,
+    from_address TEXT NOT NULL,
+    to_address TEXT NOT NULL,
+    amount TEXT NOT NULL,
+    bridge_fee TEXT NOT NULL,
+    network_fee TEXT NOT NULL,
+    source_token TEXT NOT NULL,
+    target_token TEXT NOT NULL,
+    PRIMARY KEY (from_chain, source_tx_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_rosen_events_height ON rosen_events (height);
+
+  -- How many trigger boxes each trigger address had at the last sync, so an
+  -- unchanged address costs one request.
+  CREATE TABLE IF NOT EXISTS rosen_trigger_counts (
+    address TEXT PRIMARY KEY,
+    boxes INTEGER NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS chain_metric_progress (
     key TEXT PRIMARY KEY,
     height INTEGER NOT NULL

@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { ergoTreeToAddress, decodeErgoAddressType } from './address.js'
+import { ergoTreeToAddress, decodeErgoAddressType, addressToErgoTree } from './address.js'
 import { CONTRACT_LABELS } from '../data/contractLabels.js'
 
 // Known real address/ergoTree pair — used to validate the base58 +
@@ -68,5 +68,26 @@ describe('decodeErgoAddressType', () => {
     assert.equal(decodeErgoAddressType(''), null)
     assert.equal(decodeErgoAddressType('not a real address'), null)
     assert.equal(decodeErgoAddressType('0'), null) // '0' isn't in the base58 alphabet
+  })
+})
+
+describe('addressToErgoTree', () => {
+  // The miner-fee contract: its address and tree are both well known.
+  const FEE_TREE =
+    '1005040004000e36100204a00b08cd0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798ea02d192a39a8cc7a701730073011001020402d19683030193a38cc7b2a57300000193c2b2a57301007473027303830108cdeeac93b1a57304'
+
+  test('round-trips a P2S tree through its address', () => {
+    assert.equal(addressToErgoTree(ergoTreeToAddress(FEE_TREE, 3)), FEE_TREE)
+  })
+
+  test('round-trips a P2PK tree through its address', () => {
+    const tree = '0008cd0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'
+    assert.equal(addressToErgoTree(ergoTreeToAddress(tree, 1)), tree)
+  })
+
+  test('rejects a corrupted address', () => {
+    const addr = ergoTreeToAddress(FEE_TREE, 3)
+    const broken = addr.slice(0, -1) + (addr.endsWith('a') ? 'b' : 'a')
+    assert.equal(addressToErgoTree(broken), null)
   })
 })
