@@ -14,6 +14,14 @@ export const dataDir = join(__dirname, '../../data')
 export const dbPath = process.env.ERGO_HUB_DB_PATH ?? join(dataDir, 'ergo-hub.db')
 if (dbPath !== ':memory:') mkdirSync(dataDir, { recursive: true })
 
+// Never the real database under a test runner: tests are free to wipe
+// tables (db/trackedTokens.test.ts does), and on 2026-12-04 running them
+// with vitest instead of `npm test` (which sets :memory:) emptied the live
+// tracked_tokens table.
+if ((process.env.NODE_TEST_CONTEXT || process.env.VITEST || process.env.JEST_WORKER_ID) && dbPath !== ':memory:') {
+  throw new Error('Refusing to open the real database from a test run: set ERGO_HUB_DB_PATH=:memory: (npm test does)')
+}
+
 export const db = new Database(dbPath)
 db.pragma('journal_mode = WAL')
 

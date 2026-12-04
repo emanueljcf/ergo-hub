@@ -1,0 +1,7 @@
+{
+  // The production build: everything but tests. Compiled tests in dist/ have
+  // no ERGO_HUB_DB_PATH=:memory: wrapper, and a test runner that finds them
+  // there runs them against the real database (it happened on 2026-12-04).
+  "extends": "./tsconfig.json",
+  "exclude": ["src/**/*.test.ts"]
+}

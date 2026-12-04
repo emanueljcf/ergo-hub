@@ -1,4 +1,5 @@
 import { NodeClient } from '../ergo/nodeClient.js'
+import { nodeIndexHealthy } from '../ergo/fallbackClient.js'
 
 const NANOERG_PER_ERG = 1_000_000_000
 
@@ -44,6 +45,11 @@ export interface OnchainMarket {
 const node = new NodeClient()
 
 export async function readErgTokenPools(templateHash: string): Promise<OnchainMarket[]> {
+  // Only the local node can list boxes by template (the public Explorer's
+  // equivalent returns nothing for these pools). While its index lags the
+  // chain (e.g. a resync) it would answer "no pools" without any error, so
+  // fail instead: callers keep their last good answer (staleOnError).
+  if (!(await nodeIndexHealthy())) throw new Error('node index not caught up; pools by template unavailable')
   const boxes = await node.getUnspentBoxesByTemplateHash(templateHash)
   const markets: OnchainMarket[] = []
 

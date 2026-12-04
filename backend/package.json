@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "node --env-file=../.env ./node_modules/.bin/tsx watch src/index.ts",
-    "build": "tsc",
+    "build": "tsc -p tsconfig.build.json",
     "start": "node --env-file=../.env dist/index.js",
     "test": "ERGO_HUB_DB_PATH=:memory: node --import tsx --test 'src/**/*.test.ts'",
     "compile:contracts": "tsx scripts/compileNftContracts.ts"

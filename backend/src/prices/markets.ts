@@ -1,6 +1,9 @@
 import { getAllErgMarkets as getSpectrumMarkets } from './spectrum.js'
 import { getLithosMarkets } from '../defi/lithos.js'
 import { getCruxMarkets } from '../defi/crux.js'
+import { nodeIndexHealthy } from '../ergo/fallbackClient.js'
+import { getTrackedTokens } from '../db/trackedTokens.js'
+import { marketsFromLedger } from './ledgerPools.js'
 
 // Merges every DEX this project knows how to read into one ERG-quoted
 // market list. Spectrum has a public price API (spectrum.ts); Lithos and
@@ -25,7 +28,9 @@ export interface ErgMarket {
   // market's own number suggest we trust it", and both quantities answer
   // that the same way.
   volumeErg: number
-  source: 'spectrum' | 'lithos' | 'crux'
+  // 'ledger': a Lithos/Crux pool recovered from our own trade ledger while
+  // the node can't list pools (prices/ledgerPools.ts).
+  source: 'spectrum' | 'lithos' | 'crux' | 'ledger'
 }
 
 // A token can show up on 2+ DEXs (e.g. CYPX trades on both Spectrum and
@@ -52,6 +57,15 @@ export async function getAllMarkets(): Promise<ErgMarket[]> {
     if (!existing || m.volumeErg > existing.volumeErg) byToken.set(m.tokenId, m)
   }
 
+  // Node resyncing: Lithos/Crux pools can't be listed, so tracked tokens
+  // left without any market get their pool from their latest trade.
+  if (!(await nodeIndexHealthy())) {
+    const missing = getTrackedTokens().filter((t) => !byToken.has(t.tokenId))
+    for (const m of await marketsFromLedger(missing).catch(() => [])) {
+      byToken.set(m.tokenId, { tokenId: m.tokenId, symbol: m.symbol, priceErg: m.priceErg, volumeErg: m.liquidityErg, source: 'ledger' })
+    }
+  }
+
   return Array.from(byToken.values()).sort((a, b) => b.volumeErg - a.volumeErg)
 }
 
@@ -60,4 +74,4 @@ export async function getAllMarkets(): Promise<ErgMarket[]> {
 // in this repo (no slippage/TVL model for these sources here), but kept
 // alongside the data it describes so whoever builds that next doesn't have
 // to re-derive which sources this applies to.
-export const RESERVE_BACKED_SOURCES = new Set<ErgMarket['source']>(['lithos', 'crux'])
+export const RESERVE_BACKED_SOURCES = new Set<ErgMarket['source']>(['lithos', 'crux', 'ledger'])
