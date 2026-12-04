@@ -503,3 +503,50 @@ describe('airdrop', () => {
     assert.deepEqual(r.map((x: { address: string; amount: bigint }) => [x.address, x.amount]), [['a', 70n], ['b', 29n]])
   })
 })
+
+// Babel fee boxes (frontend/src/lib/babel.ts) against the EIP-31 template.
+describe('babel fee boxes', () => {
+  const babelPath = new URL('../../../frontend/src/lib/babel.ts', import.meta.url).href
+  test('create; someone pays a fee in tokens (EIP-31 swap); the creator withdraws ERG + tokens', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const b = (await import(babelPath)) as any
+    const creator = new Party()
+    const user = new Party()
+    const token = '44'.repeat(32)
+    const s1 = sign(b.createBabelTx({ wallet: wallet(creator, ERG), tokenId: token, nanoErg: 100_000_000n, priceNanoPerUnit: 1_000_000n }), [creator])
+    const babel = outBox(s1, 0)
+    assert.equal(babel.ergoTree, b.babelErgoTree(token))
+
+    // The user buys 0.002 ERG of fee with 2 tokens (1,000,000 nanoERG each).
+    const userWallet = wallet(user, 1_000_000n, [[token, 10n]])
+    const tokenBox = userWallet.utxos[1]
+    const swap = {
+      inputs: [{ ...babel, extension: { '0': '0400' } }, { ...tokenBox, extension: {} }, { ...userWallet.utxos[0], extension: {} }],
+      dataInputs: [],
+      outputs: [
+        { value: String(98_000_000n), ergoTree: babel.ergoTree, creationHeight: HEIGHT, assets: [{ tokenId: token, amount: '2' }], additionalRegisters: { R4: babel.additionalRegisters.R4, R5: babel.additionalRegisters.R5, R6: `0e20${babel.boxId}` } },
+        { value: String(BigInt(tokenBox.value) + BigInt(userWallet.utxos[0].value)), ergoTree: user.tree, creationHeight: HEIGHT, assets: [{ tokenId: token, amount: '8' }], additionalRegisters: {} },
+        { value: '2000000', ergoTree: '1005040004000e36100204a00b08cd0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798ea02d192a39a8cc7a701730073011001020402d19683030193a38cc7b2a57300000193c2b2a57301007473027303830108cdeeac93b1a57304', creationHeight: HEIGHT, assets: [], additionalRegisters: {} },
+      ],
+    }
+    const s2 = sign(swap as never, [user])
+    const refilled = outBox(s2, 0)
+    // Underpaying (1 token for 0.002 ERG) is refused by the contract.
+    const cheat = JSON.parse(JSON.stringify(swap))
+    cheat.outputs[0].assets[0].amount = '1'
+    cheat.outputs[1].assets[0].amount = '9'
+    const known2 = (() => {
+      try {
+        sign(cheat as never, [user])
+        return true
+      } catch {
+        return false
+      }
+    })()
+    assert.equal(known2, false)
+
+    const s3 = sign(b.withdrawBabelTx({ wallet: wallet(creator, ERG), box: refilled }), [creator])
+    const back = Array.from({ length: s3.outputs().len() }, (_, i) => outBox(s3, i)).find((o) => o.ergoTree === creator.tree)!
+    assert.deepEqual(back.assets, [{ tokenId: token, amount: '2' }])
+  })
+})

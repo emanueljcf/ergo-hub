@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { MAX_MEDIA_BYTES } from '../mint/media.js'
 import { getLocks } from '../mint/locks.js'
 import { getHolders } from '../mint/holders.js'
+import { getBabelBoxes } from '../mint/babel.js'
 import { dropDetail, DropError, listDrops, registerItems, requestStatus } from '../mint/drops.js'
 import { getServableMedia, isMediaLink } from '../nft/image.js'
 import { COLLECTION_DROP_CONTRACT, MINT_REQUEST_CONTRACT, TOKEN_LOCK_CONTRACT } from '../nft/contractTrees.js'
@@ -59,6 +60,18 @@ export async function mintRoutes(app: FastifyInstance) {
       return await getHolders(req.params.tokenId)
     } catch {
       return reply.code(503).send({ error: 'Couldn’t read the holders right now' })
+    }
+  })
+
+  // Babel fee boxes (EIP-31), all or one creator's (?creator=<33-byte key>).
+  app.get<{ Querystring: { creator?: string } }>('/babel', async (req, reply) => {
+    const creator = req.query.creator
+    if (creator && !/^0[23][0-9a-f]{64}$/.test(creator)) return reply.code(400).send({ error: 'Invalid key' })
+    try {
+      const boxes = await getBabelBoxes()
+      return creator ? boxes.filter((b) => b.creatorPk === creator) : boxes
+    } catch {
+      return reply.code(503).send({ error: 'Couldn’t read babel boxes right now' })
     }
   })
 
