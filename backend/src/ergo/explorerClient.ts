@@ -1,27 +1,23 @@
-// Primary: the Mew Finance chain gateway (Explorer-API compatible; it
-// routes each request to a source that is at the chain tip, and is what
-// ergexplorer.com uses). Measured 2026-12-04 against the official API: far
-// faster on heavy reads (an address's confirmed balance 0.7s vs 5.4s, a
-// token's unspent boxes 13s vs 22s), slower on light ones (~0.5s vs ~0.1s).
-// Fallback: the official public Explorer.
-export const EXPLORER_URL = process.env.ERGO_EXPLORER_URL ?? 'https://chain.mewfinance.com/explorer'
-export const EXPLORER_FALLBACK_URL = process.env.ERGO_EXPLORER_FALLBACK_URL ?? 'https://api.ergoplatform.com'
+// Primary: the official public Explorer. Fallback: the Mew Finance chain
+// gateway (Explorer-API compatible, what ergexplorer.com uses). The gateway
+// was tried as primary on 2026-12-04: faster on heavy reads, but it
+// answered a steady share of our requests with 403 Forbidden, so it only
+// covers the official API's outages (it has had 503s and 30s stalls).
+export const EXPLORER_URL = process.env.ERGO_EXPLORER_URL ?? 'https://api.ergoplatform.com'
+export const EXPLORER_FALLBACK_URL = process.env.ERGO_EXPLORER_FALLBACK_URL ?? 'https://chain.mewfinance.com/explorer'
 
 // Every Explorer read in the backend builds its URL from EXPLORER_URL
 // (about 30 places, plus Rosen's fee library). Rather than thread a client
 // through all of them, fetch() itself retries a failed primary request on
-// the fallback: on a network error, a timeout, 404, 429 or 5xx. The primary
+// the fallback: on a network error, a timeout, or any error status but 400. The primary
 // gets at most PRIMARY_TIMEOUT_MS so the fallback still has time; after
 // BREAKER_FAILURES failures in a row it is skipped for BREAKER_MS.
-const PRIMARY_TIMEOUT_MS = 15_000
+const PRIMARY_TIMEOUT_MS = 30_000
 const BREAKER_FAILURES = 5
 const BREAKER_MS = 2 * 60_000
-// Straight to the fallback: what the gateway doesn't serve (boxes by token
-// id: 404 for any id), and single-transaction lookups, which the swap
-// backfill fires by the hundred: the gateway answered those with 502s and
-// timeouts (2026-12-04), while the official API serves them in ~0.1s. The
-// gateway keeps the heavy address and box reads it is fast at.
-const NOT_ON_PRIMARY = [/^\/api\/v1\/boxes\/byTokenId\//, /^\/api\/v1\/transactions\/[0-9a-f]{64}/]
+// Paths sent straight to the fallback (none while the official API is
+// primary).
+const NOT_ON_PRIMARY: RegExp[] = []
 let primaryFailures = 0
 let primarySkippedUntil = 0
 let lastFailure = ''
@@ -39,7 +35,10 @@ if (EXPLORER_URL !== EXPLORER_FALLBACK_URL && !(globalThis as { __explorerFallba
     try {
       const signal = callerSignal ? AbortSignal.any([callerSignal, AbortSignal.timeout(PRIMARY_TIMEOUT_MS)]) : AbortSignal.timeout(PRIMARY_TIMEOUT_MS)
       const res = await plainFetch(url, { ...init, signal })
-      if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 404 && res.status !== 429)) {
+      // Only a malformed request (400) is final; any other refusal (403 is
+      // the gateway's answer to some address reads, 2026-12-04), "not
+      // found", rate limit or server error is retried on the fallback.
+      if (res.ok || res.status === 400) {
         primaryFailures = 0
         return res
       }
