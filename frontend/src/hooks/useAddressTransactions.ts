@@ -19,6 +19,8 @@ export interface AddressTxSummary {
   timestamp: number
   numConfirmations: number
   trade: AddressTxTrade | null
+  // An NFT market trade or a mint by this wallet (backend nft/activity.ts).
+  nft: { nftId: string; name: string | null; priceNano: string; role: string; venue: 'hub' | 'skyharbor' } | null
 }
 
 export function useAddressTransactions(address: string | undefined) {

@@ -16,6 +16,7 @@ const w = require('ergo-lib-wasm-nodejs') as typeof import('ergo-lib-wasm-nodejs
 const SKY_TREE = addressToErgoTree(SKYHARBOR_SALE_ADDRESS)!
 
 interface TxBox {
+  boxId?: string
   address: string
   ergoTree?: string
   value: number
@@ -40,6 +41,7 @@ export type TradeRole =
   | 'offered'
   | 'offer-changed'
   | 'offer-withdrawn'
+  | 'minted'
 
 export interface NftTrade {
   txId: string
@@ -107,6 +109,14 @@ export function tradesIn(tx: Tx, mine: Set<string>): NftTrade[] {
         push(nftId, String(replaced ? replaced.value : input.value), replaced ? 'offer-changed' : 'offer-withdrawn', 'hub')
       }
     }
+  }
+
+  // Tokens and NFTs this transaction created for the wallet: a new token's
+  // id is the transaction's first input's box id.
+  const newId = tx.inputs[0]?.boxId
+  if (newId && !handled.has(newId)) {
+    const amount = tx.outputs.filter((o) => myTrees.has(treeOf(o) ?? '')).reduce((sum, o) => sum + (o.assets.find((a) => a.tokenId === newId)?.amount ?? 0), 0)
+    if (amount > 0) push(newId, '0', 'minted', 'hub')
   }
 
   // New contract boxes that didn't replace a spent one: listings and offers.

@@ -38,6 +38,7 @@ const ROLE_STYLE: Record<string, [string, string]> = {
   offered: ['Offer made', 'text-ergo-text'],
   'offer-changed': ['Offer changed', 'text-ergo-text'],
   'offer-withdrawn': ['Offer withdrawn', 'text-ergo-muted'],
+  minted: ['Minted', 'text-ergo-orange'],
 }
 
 const erg = (nano: string) => formatRawAmount(BigInt(nano), 9, 2)

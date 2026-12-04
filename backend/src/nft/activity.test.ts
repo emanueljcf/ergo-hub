@@ -27,3 +27,21 @@ test('changing the price is a re-price at the new price, not a cancel', () => {
 test('a bystander sees nothing', () => {
   for (const tx of [reprice, list, buy]) assert.deepEqual(tradesIn(tx, new Set(['9fNOBODY'])), [])
 })
+
+test('a mint: the token whose id is the first input’s box id, received by the wallet', () => {
+  const addr = buy.inputs[1].address as string
+  const mint = {
+    id: 'm'.repeat(64),
+    timestamp: 1,
+    inclusionHeight: 1,
+    inputs: [{ boxId: 'ab'.repeat(32), address: addr, value: 2_000_000_000, assets: [] }],
+    outputs: [
+      { address: addr, value: 1_000_000, assets: [{ tokenId: 'ab'.repeat(32), amount: 1 }] },
+      { address: addr, value: 1_997_900_000, assets: [] },
+    ],
+  }
+  assert.deepEqual(tradesIn(mint, me).map((t) => [t.role, t.nftId]), [['minted', 'ab'.repeat(32)]])
+  assert.deepEqual(tradesIn(mint, skySeller), [])
+  // Ordinary transactions (the fixtures) mint nothing.
+  for (const tx of [reprice, list, buy]) assert.ok(!tradesIn(tx, me).some((t) => t.role === 'minted'))
+})

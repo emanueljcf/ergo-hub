@@ -37,6 +37,19 @@ interface Props {
 // badge only on Portfolio. Unified into one component so any future
 // revamp lands in both places at once instead of needing to be redone
 // twice.
+// Labels for NFT market activity and mints in Recent Transactions.
+const NFT_ROLE: Record<string, [string, string]> = {
+  minted: ['Mint', 'text-ergo-orange bg-ergo-orange/10'],
+  bought: ['Buy NFT', 'text-ergo-up bg-ergo-up/10'],
+  sold: ['Sell NFT', 'text-ergo-down bg-ergo-down/10'],
+  listed: ['List', 'text-ergo-text bg-white/5'],
+  repriced: ['Reprice', 'text-ergo-text bg-white/5'],
+  delisted: ['Delist', 'text-ergo-muted bg-white/5'],
+  offered: ['Offer', 'text-ergo-text bg-white/5'],
+  'offer-changed': ['Offer', 'text-ergo-text bg-white/5'],
+  'offer-withdrawn': ['Offer off', 'text-ergo-muted bg-white/5'],
+}
+
 export function WalletOverview({ addresses, fallbackTitle, showBackButton }: Props) {
   const navigate = useNavigate()
   const addressKey = addresses.join(',')
@@ -74,7 +87,8 @@ export function WalletOverview({ addresses, fallbackTitle, showBackButton }: Pro
   const activeAddresses = addresses.filter((a) => selected.has(a))
   const primaryAddress = activeAddresses[0] ?? addresses[0] ?? ''
   const { data, loading, error } = useAddressPortfolio(activeAddresses.length > 0 ? activeAddresses : undefined)
-  const transactions = useAddressTransactions(primaryAddress || undefined)
+  // Every selected address, so a purchase or mint on a secondary address shows too.
+  const transactions = useAddressTransactions((activeAddresses.length ? activeAddresses.slice(0, 10).join(',') : primaryAddress) || undefined)
   const { data: prices } = usePrices()
   const { currency } = useCurrency()
 
@@ -246,6 +260,27 @@ export function WalletOverview({ addresses, fallbackTitle, showBackButton }: Pro
                     title="View on Explorer"
                     className="text-ergo-muted hover:text-ergo-orange transition-colors flex-none"
                   >
+                    <ExternalLink size={13} />
+                  </a>
+                </div>
+              ) : tx.nft ? (
+                <div key={tx.id} className="flex items-center justify-between px-5 py-2.5 text-sm hover:bg-white/[0.025] transition-colors gap-3">
+                  <span className={`text-xs font-bold px-2 py-0.5 rounded uppercase tracking-wide flex-none ${NFT_ROLE[tx.nft.role]?.[1] ?? 'text-ergo-muted bg-white/5'}`}>
+                    {NFT_ROLE[tx.nft.role]?.[0] ?? tx.nft.role}
+                  </span>
+                  <span className="flex-1 min-w-0 truncate">
+                    <a href={`https://ergexplorer.com/token/${tx.nft.nftId}`} target="_blank" rel="noreferrer" className="text-ergo-orange hover:underline">
+                      {tx.nft.name ?? `${tx.nft.nftId.slice(0, 8)}…`}
+                    </a>
+                    {tx.nft.priceNano !== '0' && (
+                      <span className="text-ergo-muted">
+                        {' '}
+                        · {(Number(tx.nft.priceNano) / 1e9).toLocaleString('en-US', { maximumFractionDigits: 3 })} ERG{tx.nft.venue === 'skyharbor' ? ' on SkyHarbor' : ''}
+                      </span>
+                    )}
+                  </span>
+                  <span className="text-ergo-muted text-xs flex-none">{formatTime(tx.timestamp)}</span>
+                  <a href={`https://ergexplorer.com/transactions/${tx.id}`} target="_blank" rel="noreferrer" title="View on Explorer" className="text-ergo-muted hover:text-ergo-orange transition-colors flex-none">
                     <ExternalLink size={13} />
                   </a>
                 </div>

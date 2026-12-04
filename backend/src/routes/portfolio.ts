@@ -4,6 +4,7 @@ import { fallbackErgoClient } from '../ergo/fallbackClient.js'
 import { getErgPriceUsd } from '../prices/coingecko.js'
 import { getAddressLabel } from '../ergo/labels.js'
 import { getTradesByWallet, type WalletTrade } from '../db/trades.js'
+import { getNftActivity, type NftTrade } from '../nft/activity.js'
 
 const explorer = new ExplorerClient()
 const NANOERG_PER_ERG = 1_000_000_000
@@ -28,6 +29,19 @@ function parseAddresses(raw: string): string[] | null {
   const list = [...new Set(raw.split(',').map((a) => a.trim()).filter(Boolean))]
   if (list.length === 0 || list.length > MAX_ADDRESSES) return null
   return list.every((a) => ADDRESS_PATTERN.test(a)) ? list : null
+}
+
+// The wallet's NFT activity reads up to 100 transactions per address from
+// the Explorer: kept 2 minutes per address set.
+const nftActivityCache = new Map<string, { at: number; result: Promise<NftTrade[]> }>()
+function nftActivityCached(addresses: string[]): Promise<NftTrade[]> {
+  const key = [...addresses].sort().join(',')
+  const hit = nftActivityCache.get(key)
+  if (hit && Date.now() - hit.at < 120_000) return hit.result
+  if (nftActivityCache.size > 200) nftActivityCache.clear()
+  const result = getNftActivity(addresses).catch(() => [] as NftTrade[])
+  nftActivityCache.set(key, { at: Date.now(), result })
+  return result
 }
 
 export async function portfolioRoutes(app: FastifyInstance) {
@@ -127,10 +141,18 @@ export async function portfolioRoutes(app: FastifyInstance) {
       if (!merged.has(txId)) merged.set(txId, { id: txId, timestamp: trade.timestamp, numConfirmations: 1 })
     }
 
+    // NFT market trades and mints (nft/activity.ts), same idea: they
+    // carry their own detail and get in even if the plain list missed them.
+    const nftByTxId = new Map<string, NftTrade>()
+    for (const t of await nftActivityCached(addressList)) {
+      if (!nftByTxId.has(t.txId)) nftByTxId.set(t.txId, t)
+      if (!merged.has(t.txId)) merged.set(t.txId, { id: t.txId, timestamp: t.timestamp, numConfirmations: 1 })
+    }
+
     const transactions = Array.from(merged.values())
       .sort((a, b) => b.timestamp - a.timestamp)
-      .slice(0, 15)
-      .map((tx) => ({ ...tx, trade: tradesByTxId.get(tx.id) ?? null }))
+      .slice(0, 20)
+      .map((tx) => ({ ...tx, trade: tradesByTxId.get(tx.id) ?? null, nft: nftByTxId.get(tx.id) ?? null }))
 
     return { transactions }
   })
