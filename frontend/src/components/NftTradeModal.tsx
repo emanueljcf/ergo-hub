@@ -31,7 +31,9 @@ interface Props {
   offers: Offer[] // every open offer on it
   ownedByMe: boolean // in the connected wallet right now
   onClose: () => void
-  onDone: () => void
+  // Called after a transaction is sent, with the contract boxes it spent,
+  // so the page can hide them before the market index catches up.
+  onDone: (spentBoxIds: string[]) => void
 }
 
 // One NFT, and everything that can be done with it from here: buy, make or
@@ -68,13 +70,13 @@ export function NftTradeModal({ nftId, listings, offers, ownedByMe, onClose, onD
   const royaltyPm = meta?.royalties.reduce((s, r) => s + r.perMille, 0) ?? 0
   const usd = (nano: string | bigint) => (ergUsd != null ? ` ≈ $${((Number(nano) / 1e9) * ergUsd).toFixed(2)}` : '')
 
-  async function run(what: string, build: () => Promise<unknown>) {
+  async function run(what: string, build: () => Promise<unknown>, spends: string[] = []) {
     if (wallet.status !== 'connected') return wallet.connect()
     setStep({ kind: 'busy', what })
     try {
       const txId = await signAndSubmit(await build())
       setStep({ kind: 'done', txId, what })
-      onDone()
+      onDone(spends)
     } catch (err) {
       setStep({ kind: 'error', message: describeWalletError(err, 'The transaction wasn’t sent.') })
     }
@@ -93,33 +95,33 @@ export function NftTradeModal({ nftId, listings, offers, ownedByMe, onClose, onD
       if (l.source === 'skyharbor')
         return buySkyHarborTx({ cfg, wallet: w, saleBox: box, nftId, price: BigInt(l.priceNano), sellerTree, issuerR4: m.issuerR4, issuerErgoTree: m.issuerErgoTree })
       return buyHubTx({ wallet: w, saleBox: box, nftId, price: BigInt(l.priceNano), sellerTree, royalties: m.royalties })
-    })
+    }, [l.boxId])
 
   const list = (price: bigint, reservedFor: Offer | null) =>
     run(reservedFor ? 'Sending counter-offer' : myListing ? 'Updating price' : 'Listing', async () => {
       const [cfg, w] = await Promise.all([getMarketConfig(), loadWallet()])
       const replace = myListing ? await getFreshBox(myListing.boxId) : null
       return listTx({ cfg, wallet: w, nftId, price, meta: needMeta(), reservedTree: reservedFor ? addressToErgoTree(reservedFor.buyer) : null, replace })
-    })
+    }, myListing ? [myListing.boxId] : [])
 
   const cancelListing = () =>
-    run('Cancelling listing', async () => cancelListingTx({ wallet: await loadWallet(), saleBox: await getFreshBox(myListing!.boxId) }))
+    run('Cancelling listing', async () => cancelListingTx({ wallet: await loadWallet(), saleBox: await getFreshBox(myListing!.boxId) }), [myListing!.boxId])
 
   const offer = (bid: bigint) =>
     run(myOffer ? 'Changing your offer' : 'Making an offer', async () => {
       const [cfg, w] = await Promise.all([getMarketConfig(), loadWallet()])
       const replace = myOffer ? await getFreshBox(myOffer.boxId) : null
       return makeOfferTx({ cfg, wallet: w, nftId, bid, meta: needMeta(), replace })
-    })
+    }, myOffer ? [myOffer.boxId] : [])
 
-  const cancelOffer = () => run('Withdrawing your offer', async () => cancelOfferTx({ wallet: await loadWallet(), offerBox: await getFreshBox(myOffer!.boxId) }))
+  const cancelOffer = () => run('Withdrawing your offer', async () => cancelOfferTx({ wallet: await loadWallet(), offerBox: await getFreshBox(myOffer!.boxId) }), [myOffer!.boxId])
 
   const accept = (o: Offer) =>
     run('Accepting offer', async () => {
       const [w, offerBox] = await Promise.all([loadWallet(), getFreshBox(o.boxId)])
       const listingBox: WalletBox | null = myListing ? await getFreshBox(myListing.boxId) : null
       return acceptOfferTx({ wallet: w, offerBox, nftId, buyerTree: addressToErgoTree(o.buyer), royalties: needMeta().royalties, listingBox })
-    })
+    }, [o.boxId, ...(myListing ? [myListing.boxId] : [])])
 
   const price = priceText ? parseDecimalToRaw(priceText, 9) : null
   const bid = bidText ? parseDecimalToRaw(bidText, 9) : null

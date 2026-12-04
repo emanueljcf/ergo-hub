@@ -3,7 +3,8 @@ import { useSearchParams } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { usePrices } from '../hooks/usePrices.ts'
-import { useLightMeta, useNftCollections, useNftMarket, useWalletSingles, type Listing, type Offer } from '../hooks/useNftMarket.ts'
+import { useLightMeta, useNftActivity, useNftCollections, useNftMarket, useWalletSingles, type Listing, type Offer } from '../hooks/useNftMarket.ts'
+import { ExternalLink } from 'lucide-react'
 import { VerifiedBadge } from '../components/VerifiedBadge.tsx'
 import { useShowSensitive } from '../hooks/useShowSensitive.ts'
 import { X } from 'lucide-react'
@@ -25,6 +26,17 @@ const SORTS = [
   { key: 'high', label: 'Price: high to low' },
 ] as const
 type SortKey = (typeof SORTS)[number]['key']
+
+const ROLE_STYLE: Record<string, [string, string]> = {
+  bought: ['Bought', 'text-ergo-up'],
+  sold: ['Sold', 'text-ergo-orange'],
+  listed: ['Listed', 'text-ergo-text'],
+  repriced: ['Price changed', 'text-ergo-text'],
+  delisted: ['Taken off sale', 'text-ergo-muted'],
+  offered: ['Offer made', 'text-ergo-text'],
+  'offer-changed': ['Offer changed', 'text-ergo-text'],
+  'offer-withdrawn': ['Offer withdrawn', 'text-ergo-muted'],
+}
 
 const erg = (nano: string) => formatRawAmount(BigInt(nano), 9, 2)
 const PAGE = 48
@@ -71,8 +83,14 @@ export function NftMarket() {
   const [open, setOpen] = useState<string | null>(null)
 
   const mine = useMemo(() => new Set(wallet.addresses ?? (wallet.address ? [wallet.address] : [])), [wallet.addresses, wallet.address])
-  const listings = data?.listings ?? []
-  const offers = data?.offers ?? []
+  // Boxes this browser just spent (bought, cancelled, accepted…): hidden at
+  // once instead of lingering until the market index next syncs (it only
+  // sees a spend once the transaction is in a block, then every 3 minutes).
+  const [spent, setSpent] = useState<Set<string>>(() => new Set())
+  const listings = (data?.listings ?? []).filter((l) => !spent.has(l.boxId))
+  const offers = (data?.offers ?? []).filter((o) => !spent.has(o.boxId))
+  const [mineView, setMineView] = useState<'owned' | 'activity'>('owned')
+  const activity = useNftActivity([...mine], tab === 'mine' && mineView === 'activity' && wallet.status === 'connected')
   const byNft = useMemo(() => {
     const m = new Map<string, { listings: Listing[]; offers: Offer[] }>()
     const get = (id: string) => m.get(id) ?? (m.set(id, { listings: [], offers: [] }), m.get(id)!)
@@ -271,6 +289,60 @@ export function NftMarket() {
 
       {data && tab === 'mine' && wallet.status === 'connected' && (
         <>
+          <div className="flex gap-1 mb-4">
+            <button type="button" className={pill(mineView === 'owned')} onClick={() => setMineView('owned')}>
+              Owned
+            </button>
+            <button type="button" className={pill(mineView === 'activity')} onClick={() => setMineView('activity')}>
+              Activity
+            </button>
+          </div>
+          {mineView === 'activity' ? (
+            activity.error ? (
+              <p className="text-ergo-down text-sm">Couldn’t load your activity right now.</p>
+            ) : !activity.data ? (
+              <p className="text-ergo-muted text-sm">Reading your recent transactions…</p>
+            ) : activity.data.length === 0 ? (
+              <p className="text-ergo-muted text-sm">No NFT trades in this wallet’s recent transactions.</p>
+            ) : (
+              <div className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-ergo-muted text-xs uppercase tracking-wider">
+                      <th className="text-left font-medium p-3">NFT</th>
+                      <th className="text-left font-medium p-3">Action</th>
+                      <th className="text-right font-medium p-3">Price</th>
+                      <th className="text-left font-medium p-3">Where</th>
+                      <th className="text-right font-medium p-3">When</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activity.data.map((t) => (
+                      <tr key={`${t.txId}:${t.nftId}`} className="border-t border-ergo-border/60">
+                        <td className="p-3">
+                          <button type="button" onClick={() => setOpen(t.nftId)} className="flex items-center gap-2.5 text-left hover:text-ergo-orange">
+                            <NftImage tokenId={t.nftId} name={t.name ?? nameOf(t.nftId)} sensitive={sensitiveOf(t.nftId)} className="w-10 h-10 rounded flex-none" />
+                            <span className="truncate max-w-[220px]">{t.name ?? nameOf(t.nftId)}</span>
+                          </button>
+                        </td>
+                        <td className="p-3">
+                          <span className={ROLE_STYLE[t.role][1]}>{ROLE_STYLE[t.role][0]}</span>
+                        </td>
+                        <td className="p-3 text-right font-mono">{erg(t.priceNano)} ERG</td>
+                        <td className="p-3 text-ergo-muted text-xs">{t.venue === 'skyharbor' ? 'SkyHarbor' : 'Ergo Hub'}</td>
+                        <td className="p-3 text-right text-xs">
+                          <a href={`https://explorer.ergoplatform.com/en/transactions/${t.txId}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-ergo-muted hover:text-ergo-orange">
+                            {new Date(t.timestamp).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} <ExternalLink size={10} />
+                          </a>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          ) : null}
+          {mineView === 'owned' && (<>
           {singles.ids == null ? (
             <p className="text-ergo-muted text-sm">Reading your wallet…</p>
           ) : myNftIds.length === 0 ? (
@@ -300,6 +372,7 @@ export function NftMarket() {
               })}
             </div>
           )}
+          </>)}
         </>
       )}
 
@@ -341,7 +414,8 @@ export function NftMarket() {
           offers={byNft.get(open)?.offers ?? []}
           ownedByMe={(singles.ids ?? []).includes(open)}
           onClose={() => setOpen(null)}
-          onDone={() => {
+          onDone={(boxIds) => {
+            setSpent((s) => new Set([...s, ...boxIds]))
             singles.refresh()
             setTimeout(reload, 5000)
           }}

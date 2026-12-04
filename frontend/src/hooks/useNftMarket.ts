@@ -180,3 +180,33 @@ export function useNftCollections() {
   }, [])
   return data
 }
+
+export interface NftTrade {
+  txId: string
+  timestamp: number
+  nftId: string
+  name: string | null
+  priceNano: string
+  role: 'bought' | 'sold' | 'listed' | 'repriced' | 'delisted' | 'offered' | 'offer-changed' | 'offer-withdrawn'
+  venue: 'hub' | 'skyharbor'
+}
+
+// The connected wallet's recent NFT purchases and sales, from its own
+// transactions (backend nft/activity.ts).
+export function useNftActivity(addresses: string[], enabled: boolean) {
+  const [data, setData] = useState<NftTrade[] | null>(null)
+  const [error, setError] = useState(false)
+  const key = addresses.slice(0, 10).join(',')
+  useEffect(() => {
+    if (!enabled || !key) return
+    let cancelled = false
+    setError(false)
+    fetchJson<NftTrade[]>(`/api/nft/activity/${key}`, { cache: 'no-store' })
+      .then((d) => !cancelled && setData(d))
+      .catch(() => !cancelled && setError(true))
+    return () => {
+      cancelled = true
+    }
+  }, [key, enabled])
+  return { data, error }
+}

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { EXPLORER_URL } from '../ergo/explorerClient.js'
-import { addressToErgoTree, base58ToHex } from '../ergo/address.js'
+import { addressToErgoTree, base58ToHex, decodeErgoAddressType } from '../ergo/address.js'
+import { getNftActivity } from '../nft/activity.js'
 import { collectionOf } from '../nft/collections.js'
 import { issuerAddressOf, minterKeyOf } from '../nft/minter.js'
 import { NFT_OFFER_CONTRACT, NFT_SALE_CONTRACT } from '../nft/contractTrees.js'
@@ -27,6 +28,17 @@ export async function nftRoutes(app: FastifyInstance) {
     const market = getMarket()
     if (!market) return reply.code(503).send({ error: 'The marketplace is still loading' })
     return market
+  })
+
+  // A wallet's recent NFT trades. Read-only and stored nowhere, like the
+  // portfolio routes; addresses are validated and capped.
+  app.get('/activity/:addresses', async (req, reply) => {
+    const list = String((req.params as { addresses: string }).addresses).split(',').filter(Boolean)
+    if (!list.length || list.length > 10 || list.some((a) => decodeErgoAddressType(a) == null)) {
+      return reply.code(400).send({ error: 'addresses: up to 10 comma-separated Ergo addresses' })
+    }
+    reply.header('cache-control', 'no-store')
+    return getNftActivity(list)
   })
 
   app.get('/collections', async (_req, reply) => {
