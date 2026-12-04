@@ -1,4 +1,4 @@
-import { useSearchParams } from 'react-router-dom'
+import { Navigate, useSearchParams } from 'react-router-dom'
 import { PoolHashratePanel } from '../components/PoolHashratePanel.tsx'
 import { NetworkTab } from './chainMetrics/NetworkTab.tsx'
 import { SupplyTab } from './chainMetrics/SupplyTab.tsx'
@@ -6,7 +6,6 @@ import { HoldersTab } from './chainMetrics/HoldersTab.tsx'
 import { ActivityTab } from './chainMetrics/ActivityTab.tsx'
 import { DexTab } from './chainMetrics/DexTab.tsx'
 import { SigmaUsdTab } from './chainMetrics/SigmaUsdTab.tsx'
-import { RosenTab } from './chainMetrics/RosenTab.tsx'
 
 const TABS = [
   { key: 'network', label: 'Network' },
@@ -16,7 +15,6 @@ const TABS = [
   { key: 'activity', label: 'Activity' },
   { key: 'dex', label: 'DEX' },
   { key: 'sigmausd', label: 'SigmaUSD' },
-  { key: 'rosen', label: 'Rosen Bridge' },
 ] as const
 type TabKey = (typeof TABS)[number]['key']
 
@@ -27,6 +25,8 @@ export function ChainMetrics() {
   // In the URL (?tab=supply) so a tab can be linked to and survives reload.
   const [searchParams, setSearchParams] = useSearchParams()
   const param = searchParams.get('tab')
+  // Rosen Bridge used to be a tab here; it has its own page now.
+  if (param === 'rosen') return <Navigate to="/rosen" replace />
   const tab: TabKey = TABS.some((t) => t.key === param) ? (param as TabKey) : 'network'
   const setTab = (key: TabKey) => setSearchParams(key === 'network' ? {} : { tab: key }, { replace: true })
 
@@ -59,7 +59,6 @@ export function ChainMetrics() {
       {tab === 'activity' && <ActivityTab />}
       {tab === 'dex' && <DexTab />}
       {tab === 'sigmausd' && <SigmaUsdTab />}
-      {tab === 'rosen' && <RosenTab />}
     </div>
   )
 }

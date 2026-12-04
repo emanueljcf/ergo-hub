@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
-import { useChainMetric, type RosenResponse } from '../../hooks/useChainMetric.ts'
-import { MetricChart, StatCard, Pills, ChartPanel, compactNumber, type MetricSeries } from '../../components/MetricChart.tsx'
-import { RosenBridgeForm } from '../../components/RosenBridgeForm.tsx'
-import { chainLabel } from '../../lib/rosenBridge.ts'
-import { formatCompactErg } from '../../lib/tokens.ts'
+import { useChainMetric, type RosenResponse } from '../hooks/useChainMetric.ts'
+import { MetricChart, StatCard, Pills, ChartPanel, compactNumber, type MetricSeries } from '../components/MetricChart.tsx'
+import { RosenBridgeForm } from '../components/RosenBridgeForm.tsx'
+import { chainLabel } from '../lib/rosenBridge.ts'
+import { formatCompactErg } from '../lib/tokens.ts'
 
 const METRICS = [
   { key: 'volume', label: 'Volume' },
@@ -33,7 +33,10 @@ function Route({ from, to }: { from: string; to: string }) {
   )
 }
 
-export function RosenTab() {
+// Rosen Bridge's own page (sidebar → Rosen Bridge): its metrics, read from
+// the event records it keeps on Ergo (backend prices/rosen.ts), and a form
+// to bridge out of Ergo from the visitor's wallet.
+export function RosenBridge() {
   const { data } = useChainMetric<RosenResponse>('rosen')
   const [metric, setMetric] = useState<Metric>('volume')
   const [range, setRange] = useState<Range>('365')
@@ -61,8 +64,9 @@ export function RosenTab() {
   }, [data, metric, range])
 
   return (
-    <>
-      <p className="text-ergo-muted text-sm max-w-3xl mt-2">
+    <div className="px-3 py-4 md:px-6 md:py-6">
+      <h1 className="text-xl font-bold tracking-tight">Rosen Bridge</h1>
+      <p className="text-ergo-muted text-sm max-w-3xl mt-1">
         Rosen Bridge connects Ergo with Cardano, Bitcoin, Ethereum, BNB Chain, Dogecoin, Firo and Handshake. Ergo is its
         hub: every transfer, between any two chains, is recorded on Ergo, and assets bridged out of Ergo are held by its
         lock contract here.
@@ -257,6 +261,6 @@ export function RosenTab() {
           shows here once watchers have reported it, before its payout on the destination chain.
         </p>
       </section>
-    </>
+    </div>
   )
 }

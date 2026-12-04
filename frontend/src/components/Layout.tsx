@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { storageGet, storageSet } from '../lib/storage.ts'
 import { NavLink, useNavigate } from 'react-router-dom'
-import { Wallet, Loader2, LayoutGrid, Briefcase, Activity, PanelLeftClose, PanelLeftOpen, LogOut } from 'lucide-react'
+import { Wallet, Loader2, LayoutGrid, Briefcase, Activity, ArrowLeftRight, PanelLeftClose, PanelLeftOpen, LogOut } from 'lucide-react'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { useCurrency } from '../hooks/useCurrency.tsx'
 import { usePrices } from '../hooks/usePrices.ts'
@@ -27,6 +27,7 @@ const nav = [
   // stats that don't belong to any one token — real ERG holder counts/
   // history today (see backend prices/ergHolders.ts), more to follow.
   { to: '/chain-metrics', label: 'Chain Metrics', icon: Activity },
+  { to: '/rosen', label: 'Rosen Bridge', icon: ArrowLeftRight },
 ]
 
 export function Layout({ children }: Props) {

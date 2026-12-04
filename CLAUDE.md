@@ -25,7 +25,7 @@ ergo-hub/
 │   ├── routes/                # tokens, prices, portfolio, labels, ergHistory, chainMetrics
 │   └── util/memoize.ts        # Shared "cache an async fetch behind a TTL" helper
 ├── frontend/src/
-│   ├── App.tsx                 # Routes: / (Ecosystem), /tokens/:id, /portfolio, /chain-metrics, /address/:address (hidden), /swap-test (dev builds only)
+│   ├── App.tsx                 # Routes: / (Ecosystem), /tokens/:id, /portfolio, /chain-metrics, /rosen, /status, /address/:address (hidden), /swap-test (dev builds only)
 │   ├── components/, hooks/, lib/, pages/
 ├── .env                        # see .env.example (gitignored)
 └── package.json
