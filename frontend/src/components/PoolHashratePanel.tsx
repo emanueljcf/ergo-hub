@@ -1,3 +1,4 @@
+import { ExternalLink } from 'lucide-react'
 import { usePoolHashrate } from '../hooks/usePoolHashrate.ts'
 import { formatHashrate } from '../lib/tokens.ts'
 
@@ -14,6 +15,24 @@ function badgeTitle(name: string | null, source: 'api' | 'onchain'): string {
   if (name === 'Lithos')
     return 'Reported by Lithos itself, computed from its own chain index (blocks found × difficulty) rather than live shares — noisier, but self-reported'
   return 'Reported directly by the pool itself'
+}
+
+// Each pool's own Ergo page, not its homepage. Checked by hand on
+// 2026-12-04: each one is a real ERG page (a fake path 404s, or for
+// K1Pool, whose router answers 200 to everything, the page title says
+// Ergo). HeroMiners serves solo and pool mining from one ERG page.
+// MoneroOcean has no per-coin page.
+const POOL_SITES: Record<string, string> = {
+  '2Miners': 'https://erg.2miners.com/',
+  '2Miners SOLO': 'https://solo-erg.2miners.com/',
+  HeroMiners: 'https://ergo.herominers.com/',
+  'HeroMiners SOLO': 'https://ergo.herominers.com/',
+  K1Pool: 'https://k1pool.com/pool/erg',
+  Lithos: 'https://lithosprotocol.org/',
+  Kryptex: 'https://pool.kryptex.com/erg',
+  WoolyPooly: 'https://woolypooly.com/en/coin/erg',
+  MoneroOcean: 'https://moneroocean.stream/',
+  CruxPool: 'https://cruxpool.com/ergo',
 }
 
 export function PoolHashratePanel() {
@@ -46,15 +65,16 @@ export function PoolHashratePanel() {
         <ol className="flex flex-col">
           {pools.map((p, i) => {
             const share = shareOf(p.hashrateHs)
-            return (
-              <li
-                key={p.name ?? p.address}
-                className="flex items-center gap-3 text-sm py-2 border-b border-ergo-border/60 last:border-b-0"
-              >
+            const site = p.name ? POOL_SITES[p.name] : undefined
+            const rowClass = 'flex items-center gap-3 text-sm py-2'
+            const content = (
+              <>
                 <span className="text-ergo-muted text-xs font-mono w-5 flex-none text-right">{i + 1}</span>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="font-medium truncate">{p.name}</span>
+                    <span className={`font-medium truncate ${site ? 'group-hover:text-ergo-orange transition-colors' : ''}`}>
+                      {p.name}
+                    </span>
                     <span
                       title={badgeTitle(p.name, p.source)}
                       className={`flex-none text-[0.6rem] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full ${
@@ -63,6 +83,12 @@ export function PoolHashratePanel() {
                     >
                       {p.source === 'api' ? 'Live' : 'Est.'}
                     </span>
+                    {site && (
+                      <ExternalLink
+                        size={11}
+                        className="flex-none text-ergo-muted opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity"
+                      />
+                    )}
                   </div>
                   <div className="h-1 bg-ergo-raised rounded-full mt-1.5 overflow-hidden">
                     <div
@@ -75,6 +101,23 @@ export function PoolHashratePanel() {
                   <div className="font-mono text-sm">{p.hashrateHs != null ? formatHashrate(p.hashrateHs) : '—'}</div>
                   <div className="text-ergo-muted text-xs font-mono">{(share * 100).toFixed(2)}%</div>
                 </div>
+              </>
+            )
+            return (
+              <li key={p.name ?? p.address} className="border-b border-ergo-border/60 last:border-b-0">
+                {site ? (
+                  <a
+                    href={site}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`Open ${p.name}'s Ergo page`}
+                    className={`${rowClass} group -mx-2 px-2 rounded-md hover:bg-white/[0.03] transition-colors`}
+                  >
+                    {content}
+                  </a>
+                ) : (
+                  <div className={rowClass}>{content}</div>
+                )}
               </li>
             )
           })}
