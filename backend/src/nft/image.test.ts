@@ -23,3 +23,15 @@ test('IPFS links are tried through each gateway, gateway links included', () => 
   assert.deepEqual(imageCandidates('https://ipfs.io/ipfs/Qm1/a.png').map(String), viaScheme)
   assert.deepEqual(imageCandidates('https://example.com/a.png').map(String), ['https://example.com/a.png'])
 })
+
+test('nudity threshold leans towards blurring', async () => {
+  const { flaggedFromScores } = await import('./nsfw.js')
+  assert.equal(flaggedFromScores({ Porn: 0.62, Sexy: 0.21, Neutral: 0.17 }), true) // the reported listing
+  assert.equal(flaggedFromScores({ Drawing: 0.73, Neutral: 0.26, Hentai: 0.01 }), false) // ERGO MAZE
+  assert.equal(flaggedFromScores({ Sexy: 0.65 }), true)
+  // Cartoon NFTs the model scored as "Hentai" 0.35–0.50: not nudity.
+  assert.equal(flaggedFromScores({ Hentai: 0.4968, Drawing: 0.4961 }), false) // Raven Sloth - Ethugees
+  assert.equal(flaggedFromScores({ Drawing: 0.596, Hentai: 0.4008 }), false) // Ergoats #00156
+  assert.equal(flaggedFromScores({ Hentai: 0.7568, Drawing: 0.1715 }), false) // Anetolius the Angel of Hope
+  assert.equal(flaggedFromScores({ Hentai: 0.95 }), true)
+})

@@ -33,7 +33,7 @@ export interface CollectionRef {
 // Which collection an NFT belongs to, from its name and minter address.
 export function collectionOf(name: string, minter: string | null, verified: VerifiedCollection[] = VERIFIED_COLLECTIONS): CollectionRef {
   const base = baseName(name)
-  const v = minter ? verified.find((c) => c.match.includes(base) && c.minters.includes(minter)) : undefined
+  const v = minter ? verified.find((c) => c.minters.includes(minter) && (!c.names || c.names.some((re) => re.test(name)))) : undefined
   if (v) return { id: v.slug, name: v.name, verified: true }
   const display = name.trim().replace(/\s*[#№]?\s*\d+\s*$/u, '').trim()
   const shown = display.includes(' - ') ? display.slice(display.lastIndexOf(' - ') + 3) : display

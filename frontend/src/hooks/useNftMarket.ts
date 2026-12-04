@@ -10,6 +10,7 @@ export interface ListingMeta {
   collection: string
   collectionId: string
   verified: boolean
+  sensitive: boolean
   hasImage: boolean
   royaltyPerMille: number
 }

@@ -22,7 +22,7 @@ test('same name, different minter: two collections; same minter: one', () => {
 })
 
 test('a verified collection spans its listed minters, and only those', () => {
-  const verified = [{ slug: 'ergoats', name: 'Ergoats', match: ['ergoats'], minters: ['9fM1', '9fM2'] }]
+  const verified = [{ slug: 'ergoats', name: 'Ergoats', names: [/^ergoats\b/i], minters: ['9fM1', '9fM2'] }]
   const x = collectionOf('Ergoats #00064', '9fM1', verified)
   const y = collectionOf('Ergoats #00794', '9fM2', verified)
   const copy = collectionOf('Ergoats #1', '9fEVIL', verified)
@@ -30,4 +30,14 @@ test('a verified collection spans its listed minters, and only those', () => {
   assert.equal(y.id, 'ergoats')
   assert.equal(copy.verified, false)
   assert.notEqual(copy.id, 'ergoats')
+})
+
+test('entries are checked in order: a named series before a catch-all from the same minter', () => {
+  const verified = [
+    { slug: 'cybercar', name: 'CyberCar', names: [/^cybercar\b/i], minters: ['9fGAME'] },
+    { slug: 'cyberverse-items', name: 'Cyberverse tradable items', minters: ['9fGAME'] },
+  ]
+  assert.equal(collectionOf('CyberCar #12', '9fGAME', verified).id, 'cybercar')
+  assert.equal(collectionOf('Ergonium Jackhammer #197', '9fGAME', verified).id, 'cyberverse-items')
+  assert.equal(collectionOf('Ergonium Jackhammer #197', '9fOTHER', verified).verified, false)
 })

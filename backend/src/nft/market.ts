@@ -10,6 +10,8 @@ import { NFT_OFFER_CONTRACT, NFT_SALE_CONTRACT } from './contractTrees.js'
 import { getCachedMeta, queueMeta } from './meta.js'
 import { collectionOf } from './collections.js'
 import { minterKeyOf } from './minter.js'
+import { isFlagged } from './nsfw.js'
+import { queueNsfwCheck } from './image.js'
 
 const require = createRequire(import.meta.url)
 const w = require('ergo-lib-wasm-nodejs') as typeof import('ergo-lib-wasm-nodejs')
@@ -134,7 +136,9 @@ async function syncOnce(): Promise<void> {
   ].filter((l): l is Listing => l != null)
   const offers = hubOffers.map(parseOffer).filter((o): o is Offer => o != null)
   state = { listings, offers, syncedAt: Date.now() }
-  queueMeta([...new Set([...listings.map((l) => l.nftId), ...offers.map((o) => o.nftId)])])
+  const ids = [...new Set([...listings.map((l) => l.nftId), ...offers.map((o) => o.nftId)])]
+  queueMeta(ids)
+  queueNsfwCheck(ids.filter((id) => getCachedMeta(id)?.image))
 }
 
 export async function nftMarketSyncLoop(): Promise<void> {
@@ -161,6 +165,7 @@ export function getMarket() {
       collection: c.name,
       collectionId: c.id,
       verified: c.verified,
+      sensitive: isFlagged(id) === true,
       hasImage: !!m.image,
       royaltyPerMille: m.royalties.reduce((s, r) => s + r.perMille, 0),
     }

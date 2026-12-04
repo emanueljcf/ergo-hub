@@ -6,7 +6,7 @@ import { issuerAddressOf, minterKeyOf } from '../nft/minter.js'
 import { NFT_OFFER_CONTRACT, NFT_SALE_CONTRACT } from '../nft/contractTrees.js'
 import { getCollections, getMarket, SKYHARBOR_SALE_ADDRESS, SKYHARBOR_SERVICE_TREE_B58 } from '../nft/market.js'
 import { getCachedMeta, getMeta, queueMeta } from '../nft/meta.js'
-import { getNftImage } from '../nft/image.js'
+import { getServableImage } from '../nft/image.js'
 
 const HEX64 = /^[0-9a-f]{64}$/
 
@@ -70,11 +70,12 @@ export async function nftRoutes(app: FastifyInstance) {
   app.get('/image/:tokenId', async (req, reply) => {
     const { tokenId } = req.params as { tokenId: string }
     if (!HEX64.test(tokenId)) return reply.code(400).send({ error: 'invalid token id' })
-    const img = await getNftImage(tokenId)
+    const reveal = (req.query as { reveal?: string }).reveal === '1'
+    const img = await getServableImage(tokenId, reveal)
     if (!img) return reply.code(404).send({ error: 'no image' })
     reply
       .header('content-type', img.type)
-      .header('cache-control', 'public, max-age=604800, immutable')
+      .header('cache-control', 'public, max-age=86400')
       .header('x-content-type-options', 'nosniff')
       .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox")
     return reply.send(img.body)

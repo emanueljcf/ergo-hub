@@ -5,6 +5,7 @@ import { useWallet } from '../hooks/useWallet.tsx'
 import { usePrices } from '../hooks/usePrices.ts'
 import { useLightMeta, useNftCollections, useNftMarket, useWalletSingles, type Listing, type Offer } from '../hooks/useNftMarket.ts'
 import { VerifiedBadge } from '../components/VerifiedBadge.tsx'
+import { useShowSensitive } from '../hooks/useShowSensitive.ts'
 import { X } from 'lucide-react'
 import { NftImage } from '../components/NftImage.tsx'
 import { NftTradeModal } from '../components/NftTradeModal.tsx'
@@ -28,11 +29,11 @@ type SortKey = (typeof SORTS)[number]['key']
 const erg = (nano: string) => formatRawAmount(BigInt(nano), 9, 2)
 const PAGE = 48
 
-function Card({ id, name, hasImage, top, bottom, badge, onClick }: { id: string; name: string; hasImage: boolean; top?: React.ReactNode; bottom: React.ReactNode; badge?: string; onClick: () => void }) {
+function Card({ id, name, hasImage, sensitive = false, top, bottom, badge, onClick }: { id: string; name: string; hasImage: boolean; sensitive?: boolean; top?: React.ReactNode; bottom: React.ReactNode; badge?: string; onClick: () => void }) {
   return (
     <button type="button" onClick={onClick} className="group text-left bg-ergo-panel border border-ergo-chrome/20 rounded-lg overflow-hidden hover:border-ergo-orange/50 transition-colors">
       <div className="relative">
-        <NftImage tokenId={id} name={name} hasImage={hasImage} className="w-full aspect-square" />
+        <NftImage tokenId={id} name={name} hasImage={hasImage} sensitive={sensitive} className="w-full aspect-square" />
         {badge && <span className="absolute top-2 left-2 text-[0.6rem] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-black/70 text-ergo-text">{badge}</span>}
       </div>
       <div className="p-2.5">
@@ -62,6 +63,7 @@ export function NftMarket() {
   const showCollection = (id: string | null) => setParams(id ? { c: id } : {}, { replace: false })
   const collections = useNftCollections()
   const [verifiedOnly, setVerifiedOnly] = useState(false)
+  const [showSensitive, setShowSensitive] = useShowSensitive()
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<SortKey>('new')
   const [source, setSource] = useState<'all' | 'hub' | 'skyharbor'>('all')
@@ -116,6 +118,7 @@ export function NftMarket() {
   const countersToMe = listings.filter((l) => l.reservedFor && mine.has(l.reservedFor))
 
   const nameOf = (id: string) => byNft.get(id)?.listings[0]?.meta?.name ?? byNft.get(id)?.offers[0]?.meta?.name ?? walletMeta[id]?.name ?? `${id.slice(0, 8)}…`
+  const sensitiveOf = (id: string) => byNft.get(id)?.listings[0]?.meta?.sensitive ?? byNft.get(id)?.offers[0]?.meta?.sensitive ?? false
   const hasImageOf = (id: string) => byNft.get(id)?.listings[0]?.meta?.hasImage ?? byNft.get(id)?.offers[0]?.meta?.hasImage ?? walletMeta[id]?.hasImage ?? true
 
   const pill = (on: boolean) => `text-xs font-semibold px-2.5 py-1 rounded-full transition-colors ${on ? 'bg-ergo-orange/15 text-ergo-orange' : 'text-ergo-muted hover:text-ergo-text'}`
@@ -183,6 +186,9 @@ export function NftMarket() {
             <button type="button" className={pill(verifiedOnly)} onClick={() => setVerifiedOnly((v) => !v)}>
               Verified only
             </button>
+            <button type="button" className={pill(showSensitive)} onClick={() => setShowSensitive(!showSensitive)} title="Images detected as nudity are blurred unless this is on">
+              Show sensitive
+            </button>
             <span className="text-ergo-muted text-xs">{market.length.toLocaleString('en-US')} listed</span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3">
@@ -192,6 +198,7 @@ export function NftMarket() {
                 id={l.nftId}
                 name={l.meta?.name ?? visibleMeta[l.nftId]?.name ?? `${l.nftId.slice(0, 8)}…`}
                 hasImage={l.meta?.hasImage ?? visibleMeta[l.nftId]?.hasImage ?? true}
+                sensitive={l.meta?.sensitive ?? false}
                 badge={l.reservedFor ? 'Counter-offer' : l.source === 'skyharbor' ? 'SkyHarbor' : undefined}
                 top={
                   (l.meta?.collection ?? visibleMeta[l.nftId]?.collection) ? (
@@ -241,6 +248,7 @@ export function NftMarket() {
                     id={c.coverNftId ?? ''}
                     name={c.name}
                     hasImage={!!c.coverNftId && c.coverHasImage}
+                    sensitive={!!c.coverNftId && sensitiveOf(c.coverNftId)}
                     top={c.verified ? <div className="flex items-center gap-1 text-[0.7rem] text-ergo-orange"><VerifiedBadge size={12} /> Verified</div> : null}
                     bottom={
                       <div className="flex items-baseline justify-between gap-1 text-xs">
@@ -278,6 +286,7 @@ export function NftMarket() {
                     id={id}
                     name={nameOf(id)}
                     hasImage={hasImageOf(id)}
+                    sensitive={sensitiveOf(id)}
                     badge={l ? (l.reservedFor ? 'Counter-offer' : l.source === 'skyharbor' ? 'On SkyHarbor' : 'Listed') : undefined}
                     bottom={
                       <div className="text-xs text-ergo-muted">
@@ -310,7 +319,7 @@ export function NftMarket() {
                   {s.rows.map((r) => (
                     <li key={r.key}>
                       <button type="button" onClick={() => setOpen(r.id)} className="w-full flex items-center gap-3 rounded-md p-1.5 hover:bg-white/5 text-left">
-                        <NftImage tokenId={r.id} name={nameOf(r.id)} hasImage={hasImageOf(r.id)} className="w-12 h-12 rounded" />
+                        <NftImage tokenId={r.id} name={nameOf(r.id)} hasImage={hasImageOf(r.id)} sensitive={sensitiveOf(r.id)} className="w-12 h-12 rounded" />
                         <div className="min-w-0">
                           <div className="text-sm truncate">{nameOf(r.id)}</div>
                           <div className="text-xs text-ergo-muted font-mono">{r.line}</div>

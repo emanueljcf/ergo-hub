@@ -159,7 +159,13 @@ export function NftTradeModal({ nftId, listings, offers, ownedByMe, onClose, onD
 
         <div className="grid md:grid-cols-2 gap-4 p-4">
           <div>
-            <NftImage tokenId={nftId} name={meta?.name ?? 'NFT'} hasImage={meta ? !!meta.image : true} className="w-full aspect-square rounded-lg" />
+            <NftImage
+              tokenId={nftId}
+              name={meta?.name ?? 'NFT'}
+              hasImage={meta ? !!meta.image : true}
+              sensitive={(listings[0]?.meta ?? offers[0]?.meta)?.sensitive ?? false}
+              className="w-full aspect-square rounded-lg"
+            />
             <div className="text-xs text-ergo-muted mt-2 space-y-1">
               <div>Creator royalty: {meta ? `${(royaltyPm / 10).toFixed(1)}%` : '…'}</div>
               {meta?.minter && (

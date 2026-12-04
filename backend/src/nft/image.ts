@@ -19,6 +19,7 @@ import { request as httpsRequest } from 'node:https'
 import { dataDir } from '../db/database.js'
 import { getMeta } from './meta.js'
 import { imageCandidates, isPublicIp, normalizeImageUrl } from './imageUrl.js'
+import { classify, isFlagged, tinyThumbnail } from './nsfw.js'
 
 const MAX_BYTES = 8 * 1024 * 1024
 const TIMEOUT_MS = 20_000
@@ -121,4 +122,43 @@ export async function getNftImage(tokenId: string): Promise<{ type: string; body
     inFlight.set(tokenId, p)
   }
   return p
+}
+
+// What the image endpoint serves: the image, classified on first use (see
+// nft/nsfw.ts); a flagged one comes back as a tiny blurred-looking
+// thumbnail unless `reveal` is set.
+export async function getServableImage(tokenId: string, reveal: boolean): Promise<{ type: string; body: Buffer; flagged: boolean } | null> {
+  const img = await getNftImage(tokenId)
+  if (!img) return null
+  let flagged = isFlagged(tokenId)
+  if (flagged == null) flagged = (await classify(tokenId, img.body))?.flagged ?? false
+  if (!flagged || reveal) return { ...img, flagged }
+  const thumbFile = join(CACHE_DIR, `${tokenId}.thumb.png`)
+  if (existsSync(thumbFile)) return { type: 'image/png', body: readFileSync(thumbFile), flagged }
+  const thumb = await tinyThumbnail(img.body)
+  if (!thumb) return null // never fall back to the real image
+  writeFileSync(thumbFile, thumb)
+  return { type: 'image/png', body: thumb, flagged }
+}
+
+// Classifies listed NFTs' images in the background, one at a time, so
+// cards can carry the sensitive label before anyone opens them.
+const backfillQueue: string[] = []
+let backfilling = false
+export function queueNsfwCheck(tokenIds: string[]): void {
+  for (const id of tokenIds) if (isFlagged(id) == null && !backfillQueue.includes(id)) backfillQueue.push(id)
+  if (backfilling) return
+  backfilling = true
+  void (async () => {
+    try {
+      while (backfillQueue.length) {
+        const id = backfillQueue.shift()!
+        if (isFlagged(id) != null) continue
+        await getServableImage(id, false).catch(() => null)
+        await new Promise((r) => setTimeout(r, 500))
+      }
+    } finally {
+      backfilling = false
+    }
+  })()
 }
