@@ -21,6 +21,7 @@ const builderPath = new URL('../../../frontend/src/lib/nftMarket.ts', import.met
 type BuiltTx = { inputs: { boxId: string }[]; outputs: { value: string; ergoTree: string }[] }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Builder = (p: any) => BuiltTx
+const await_meta = (await import('./meta.js')) as { royaltiesFromIssuer: (b: unknown) => { perMille: number; ergoTree: string }[] }
 const m = (await import(builderPath)) as Record<'listTx' | 'cancelListingTx' | 'buyHubTx' | 'buySkyHarborTx' | 'makeOfferTx' | 'cancelOfferTx' | 'acceptOfferTx', Builder>
 
 const headers = w.BlockHeaders.from_json(JSON.parse(readFileSync(new URL('./testHeaders.json', import.meta.url), 'utf8')) as object[])
@@ -407,5 +408,58 @@ describe('token lock / vesting', () => {
     const signed = sign(tx, [owner])
     assert.equal(outBox(signed, 0).ergoTree, LOCK_TREE)
     assert.deepEqual(outBox(signed, 0).assets, [{ tokenId: lp, amount: '500' }])
+  })
+})
+
+// Royalties (EIP-24): issuer box first, then the mint spends it alone.
+describe('mint with royalties', () => {
+  const { royaltiesFromIssuer } = await_meta
+  const asExplorer = (b: Eip12Box) => ({ ...b, value: Number(b.value), assets: b.assets.map((a) => ({ ...a, amount: Number(a.amount) })), additionalRegisters: Object.fromEntries(Object.entries(b.additionalRegisters).map(([k, v]) => [k, { serializedValue: v }])) })
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const m2 = mint as any
+
+  test('v1: 5% to the minter, read back as marketplaces read it; token id = issuer box id', () => {
+    const creator = new Party()
+    const params = { wallet: wallet(creator, ERG), name: 'Royal', description: '', decimals: 0, amount: 1n, nft: { kind: 'image', url: 'ipfs://x', sha256: null } }
+    const step1 = sign(m2.issuerTx({ ...params, royalties: [{ ergoTree: creator.tree, perMille: 50 }] }), [creator])
+    const issuer = outBox(step1, 0)
+    assert.equal(issuer.additionalRegisters.R4, '0464')
+    assert.deepEqual(royaltiesFromIssuer(asExplorer(issuer)).map((r: { perMille: number; ergoTree: string }) => [r.perMille, r.ergoTree]), [[50, creator.tree]])
+    const { tx, tokenId } = m2.mintFromIssuerTx(params, issuer)
+    assert.equal(tokenId, issuer.boxId)
+    assert.equal(tx.inputs.length, 1)
+    const step2 = sign(tx, [creator])
+    assert.deepEqual(outBox(step2, 0).assets, [{ tokenId, amount: '1' }])
+    assert.equal(text(outBox(step2, 0).additionalRegisters.R4), 'Royal')
+  })
+
+  test('v2: split between two addresses, with the hosting fee, all paid from the issuer box', () => {
+    const creator = new Party()
+    const artist = new Party()
+    const hub = new Party()
+    const params = {
+      wallet: wallet(creator, ERG),
+      name: 'Duo',
+      description: '',
+      decimals: 0,
+      amount: 1n,
+      nft: { kind: 'image', url: 'ipfs://y', sha256: null },
+      hosting: { address: hub.sk.get_address().to_base58(w.NetworkPrefix.Mainnet), nano: 200_000_000n, batchId: '00'.repeat(16) },
+    }
+    const step1 = sign(m2.issuerTx({ ...params, royalties: [{ ergoTree: creator.tree, perMille: 30 }, { ergoTree: artist.tree, perMille: 20 }] }), [creator])
+    const issuer = outBox(step1, 0)
+    assert.deepEqual(
+      royaltiesFromIssuer(asExplorer(issuer)).map((r: { perMille: number; ergoTree: string }) => [r.perMille, r.ergoTree]),
+      [[30, creator.tree], [20, artist.tree]],
+    )
+    const step2 = sign(m2.mintFromIssuerTx(params, issuer).tx, [creator])
+    assert.equal(outBox(step2, 1).value, '200000000')
+    // NFT box, hosting fee, miner fee: the issuer box covered it exactly, no change.
+    assert.equal(step2.outputs().len(), 3)
+  })
+
+  test('refuses more than 50% in royalties', () => {
+    const creator = new Party()
+    assert.throws(() => m2.royaltyRegisters([{ ergoTree: creator.tree, perMille: 600 }], creator.tree))
   })
 })

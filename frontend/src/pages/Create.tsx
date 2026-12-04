@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ExternalLink, Loader2, Upload, X } from 'lucide-react'
 import { defaultDraft, MyLocks, pkOfAddress, ScheduleEditor, scheduleOf, useChainHeight, type ScheduleDraft } from '../components/TokenLocks.tsx'
 import { lockExistingTx } from '../lib/tokenLock.ts'
-import { addressToErgoTree } from '../lib/rosenBridge.ts'
+import { addressToErgoTree, type WalletBox } from '../lib/rosenBridge.ts'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { loadWallet, signAndSubmit, useLightMeta } from '../hooks/useNftMarket.ts'
 import { fetchJson } from '../lib/api.ts'
@@ -15,6 +15,11 @@ import {
   newHostingBatch,
   sha256Hex,
   uploadArweaveFree,
+  issuerTx,
+  mintFromIssuerTx,
+  MAX_ROYALTY_PER_MILLE,
+  type MintParams,
+  type RoyaltyShare,
   type MintConfig,
   type NftKind,
 } from '../lib/mint.ts'
@@ -320,6 +325,31 @@ function NftForm({ config }: { config: MintConfig | null }) {
   const [ownCoverUrl, setOwnCoverUrl] = useState('')
   const [ownKind, setOwnKind] = useState<NftKind>('image')
   const [step, setStep] = useState<Step>({ kind: 'idle' })
+  // Royalties on resales (EIP-24), in %: the creator's own share, plus
+  // optional shares for other addresses.
+  const [royaltyPct, setRoyaltyPct] = useState('5')
+  const [extraRoyalties, setExtraRoyalties] = useState<{ id: number; address: string; pct: string }[]>([])
+  // A made issuer box whose mint didn't go through: the next click finishes
+  // that mint instead of making (and paying for) another.
+  const pendingIssuer = useRef<{ params: MintParams; issuer: WalletBox } | null>(null)
+
+  const royaltyShares = (minterTree: string): RoyaltyShare[] | string => {
+    const pm = (pct: string) => Math.round(Number(pct || '0') * 10)
+    const shares: RoyaltyShare[] = []
+    if (!/^\d+(\.\d)?$/.test(royaltyPct || '0')) return 'Royalty: a percentage with at most one decimal'
+    if (pm(royaltyPct) > 0) shares.push({ ergoTree: minterTree, perMille: pm(royaltyPct) })
+    for (const r of extraRoyalties) {
+      if (!/^\d+(\.\d)?$/.test(r.pct || '0') || pm(r.pct) <= 0) return 'Each extra royalty needs a percentage'
+      try {
+        shares.push({ ergoTree: addressToErgoTree(r.address.trim()), perMille: pm(r.pct) })
+      } catch {
+        return 'Enter a valid address for each extra royalty'
+      }
+    }
+    if (shares.reduce((t, x) => t + x.perMille, 0) > MAX_ROYALTY_PER_MILLE) return 'Royalties can’t add up to more than 50%'
+    return shares
+  }
+  const royaltyTotal = (Number(royaltyPct || 0) + extraRoyalties.reduce((t, r) => t + Number(r.pct || 0), 0)).toFixed(1).replace(/\.0$/, '')
 
   const hosting = config?.hosting
   const fileKind = file ? kindOfFile(file) : null
@@ -345,8 +375,25 @@ function NftForm({ config }: { config: MintConfig | null }) {
     return null
   }, [name, storage, ownUrl, ownCoverUrl, file, fileKind, arweaveFits, hosting])
 
+  async function finishMint() {
+    const p = pendingIssuer.current!
+    setStep({ kind: 'busy', label: 'Step 2 of 2: sign the mint in your wallet…' })
+    const { tx, tokenId } = mintFromIssuerTx(p.params, p.issuer)
+    const txId = await signAndSubmit(tx)
+    pendingIssuer.current = null
+    setStep({ kind: 'done', txId, tokenId })
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault()
+    if (pendingIssuer.current) {
+      try {
+        await finishMint()
+      } catch (err) {
+        setStep({ kind: 'error', message: `${err instanceof Error ? err.message : String(err)} Your royalty record is safe in your wallet; click Mint again to finish.` })
+      }
+      return
+    }
     if (problem) return
     try {
       const wallet = await loadWallet()
@@ -372,8 +419,7 @@ function NftForm({ config }: { config: MintConfig | null }) {
         if (cover && kind === 'audio') coverUrl = (await hostFile(batch.batchId, cover, 'cover')).uri
         fee = { address: batch.feeAddress, nano: feeNano, batchId: batch.batchId }
       }
-      setStep({ kind: 'busy', label: 'Waiting for your wallet…' })
-      const { tx, tokenId } = mintTx({
+      const params: MintParams = {
         wallet,
         name: name.trim(),
         description: description.trim(),
@@ -381,11 +427,25 @@ function NftForm({ config }: { config: MintConfig | null }) {
         amount: 1n,
         nft: { kind, url, sha256: sha, coverUrl },
         hosting: fee,
-      })
-      const txId = await signAndSubmit(tx)
-      setStep({ kind: 'done', txId, tokenId })
+      }
+      const shares = royaltyShares(wallet.changeErgoTree)
+      if (typeof shares === 'string') throw new Error(shares)
+      if (shares.length === 0) {
+        setStep({ kind: 'busy', label: 'Waiting for your wallet…' })
+        const { tx, tokenId } = mintTx(params)
+        const txId = await signAndSubmit(tx)
+        setStep({ kind: 'done', txId, tokenId })
+        return
+      }
+      // With royalties: 1) the issuer box carrying them, 2) the mint.
+      setStep({ kind: 'busy', label: 'Step 1 of 2: sign the royalty record in your wallet…' })
+      const signed = (await window.ergo!.sign_tx(issuerTx({ ...params, royalties: shares }))) as { id: string; outputs: Omit<WalletBox, 'transactionId' | 'index'>[] }
+      await window.ergo!.submit_tx(signed)
+      pendingIssuer.current = { params, issuer: { ...signed.outputs[0], transactionId: signed.id, index: 0 } as WalletBox }
+      await finishMint()
     } catch (err) {
-      setStep({ kind: 'error', message: err instanceof Error ? err.message : String(err) })
+      const message = err instanceof Error ? err.message : String(err)
+      setStep({ kind: 'error', message: pendingIssuer.current ? `${message} The royalty record is already in your wallet (its ERG is yours); click Mint again to finish.` : message })
     }
   }
 
@@ -478,6 +538,32 @@ function NftForm({ config }: { config: MintConfig | null }) {
           </label>
         </div>
       )}
+
+      <div className="rounded-md border border-ergo-border p-3 space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold flex-1">Royalty on resales</span>
+          <input className={`${input} !w-20 !py-1.5 text-right`} value={royaltyPct} onChange={(e) => setRoyaltyPct(e.target.value)} inputMode="decimal" />
+          <span className="text-sm">% to you</span>
+        </div>
+        {extraRoyalties.map((r) => (
+          <div key={r.id} className="flex flex-wrap items-center gap-2">
+            <input className={`${input} !py-1.5 font-mono text-xs flex-1 min-w-[12rem]`} value={r.address} placeholder="Another address" onChange={(e) => setExtraRoyalties((x) => x.map((y) => (y.id === r.id ? { ...y, address: e.target.value } : y)))} />
+            <input className={`${input} !w-20 !py-1.5 text-right`} value={r.pct} inputMode="decimal" onChange={(e) => setExtraRoyalties((x) => x.map((y) => (y.id === r.id ? { ...y, pct: e.target.value } : y)))} />
+            <span className="text-sm">%</span>
+            <button type="button" aria-label="Remove" className="text-ergo-muted hover:text-ergo-down" onClick={() => setExtraRoyalties((x) => x.filter((y) => y.id !== r.id))}>
+              <X size={14} />
+            </button>
+          </div>
+        ))}
+        <button type="button" className="text-xs font-semibold text-ergo-orange hover:underline" onClick={() => setExtraRoyalties((x) => [...x, { id: Date.now(), address: '', pct: '' }])}>
+          + Split with another address
+        </button>
+        <p className="text-ergo-muted text-xs">
+          Paid to you{extraRoyalties.length ? ' and the addresses above' : ''} every time this NFT is resold on a marketplace that honours royalties ({royaltyTotal}% in total; 0 for none).
+          Fixed forever at mint: it can’t be changed later. With royalties your wallet asks you to sign twice: the royalty record, then the mint.
+          {extraRoyalties.length > 0 && ' Splits use the newer royalty format (EIP-24 v2), which SkyHarbor doesn’t pay out; a single royalty to you works everywhere.'}
+        </p>
+      </div>
 
       <p className="text-ergo-muted text-xs">
         A single NFT (EIP-4) minted to your wallet, with the file’s checksum on-chain. Network fee ~0.0011 ERG plus 0.001 ERG kept with the NFT

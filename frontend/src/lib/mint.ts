@@ -2,7 +2,8 @@
 // NFT's media goes: the creator's own link (free), Arweave's free tier
 // (uploaded straight from this browser), or hosted on Ergo Hub's IPFS node
 // for a flat fee per NFT paid inside the mint transaction itself.
-import { assembleTx, encodeBytes, MIN_BOX, type OutputSpec } from './ergoTx.ts'
+import { assembleTx, encodeBytes, MIN_BOX, TX_FEE, type OutputSpec } from './ergoTx.ts'
+import type { WalletBox } from './rosenBridge.ts'
 import type { Wallet } from './nftMarket.ts'
 import { addressToErgoTree } from './rosenBridge.ts'
 import { lockRegisters, validateSchedule, type LockSchedule } from './tokenLock.ts'
@@ -60,7 +61,9 @@ export interface MintParams {
 
 // A new token's id is its transaction's first input's box id, known only
 // once the inputs are chosen: the minted output is filled in after.
-export function mintTx(p: MintParams) {
+// The mint's outputs, and how much of the new token each one gets (filled
+// in once the token id is known).
+function mintOutputs(p: MintParams): { outputs: OutputSpec[]; minted: bigint[] } {
   const registers: Record<string, string> = {
     R4: encodeText(p.name),
     R5: encodeText(p.description),
@@ -71,7 +74,6 @@ export function mintTx(p: MintParams) {
     registers.R8 = encodeBytes(p.nft.sha256 ?? '')
     registers.R9 = p.nft.kind === 'audio' && p.nft.coverUrl ? encodeTextPair(p.nft.url, p.nft.coverUrl) : encodeText(p.nft.url)
   }
-  // Minted amounts per output, filled in once the token id is known.
   const minted: bigint[] = []
   const outputs: OutputSpec[] = []
   const allocations = p.allocations ?? []
@@ -98,8 +100,70 @@ export function mintTx(p: MintParams) {
     const tree = addressToErgoTree(p.hosting.address)
     outputs.push({ value: p.hosting.nano, ergoTree: tree, registers: { R4: encodeBytes(p.hosting.batchId) } })
   }
+  return { outputs, minted }
+}
+
+// A token's id is its transaction's first input's box id, known only
+// once the inputs are chosen: the minted outputs are filled in after.
+export function mintTx(p: MintParams) {
+  const { outputs, minted } = mintOutputs(p)
   const tx = assembleTx({ forcedInputs: [], outputs, utxos: p.wallet.utxos, changeErgoTree: p.wallet.changeErgoTree, height: p.wallet.height })
   const tokenId = tx.inputs[0].boxId
+  minted.forEach((amount, i) => (tx.outputs[i].assets = [{ tokenId, amount: amount.toString() }]))
+  return { tx, tokenId }
+}
+
+// ---- Royalties (EIP-24) ----
+// Royalties live in the issuer box: the box the minting transaction spends
+// first (its id becomes the token id). Marketplaces read them from it, so
+// they can't be added or changed after the mint. Minting with royalties
+// is therefore two transactions: one makes the issuer box (holding exactly
+// what the mint needs), the next spends it alone to mint.
+//
+// One recipient that is the minter's own address: EIP-24 v1, R4 = Int per
+// mille, paid to the issuer box's own address; the form SkyHarbor honours.
+// Anything else: v2, R4 = 2, R5 = Coll[(ErgoTree bytes, per mille)].
+export interface RoyaltyShare {
+  ergoTree: string
+  perMille: number // 1‰ = 0.1%
+}
+
+export const MAX_ROYALTY_PER_MILLE = 500 // 50% in total
+
+function intHex(n: number): string {
+  let z = n >= 0 ? n * 2 : -n * 2 - 1
+  const out: number[] = []
+  do {
+    let b = z & 0x7f
+    z = Math.floor(z / 128)
+    if (z) b |= 0x80
+    out.push(b)
+  } while (z)
+  return out.map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+export function royaltyRegisters(shares: RoyaltyShare[], minterTree: string): Record<string, string> {
+  const live = shares.filter((s) => s.perMille > 0)
+  const total = live.reduce((t, s) => t + s.perMille, 0)
+  if (live.some((s) => !Number.isInteger(s.perMille)) || total > MAX_ROYALTY_PER_MILLE) throw new Error('Royalties add up to more than 50%')
+  if (live.length === 1 && live[0].ergoTree === minterTree) return { R4: `04${intHex(live[0].perMille)}` }
+  const items = live.map((s) => `${vlqHex(s.ergoTree.length / 2)}${s.ergoTree}${intHex(s.perMille)}`).join('')
+  return { R4: `04${intHex(2)}`, R5: `0c3c0e04${vlqHex(live.length)}${items}` }
+}
+
+// Step 1: the issuer box, at the minter's address, funding the whole mint.
+export function issuerTx(p: MintParams & { royalties: RoyaltyShare[] }) {
+  const { outputs } = mintOutputs(p)
+  const value = outputs.reduce((sum, o) => sum + o.value, 0n) + TX_FEE
+  const issuer: OutputSpec = { value, ergoTree: p.wallet.changeErgoTree, registers: royaltyRegisters(p.royalties, p.wallet.changeErgoTree) }
+  return assembleTx({ forcedInputs: [], outputs: [issuer], utxos: p.wallet.utxos, changeErgoTree: p.wallet.changeErgoTree, height: p.wallet.height })
+}
+
+// Step 2: the mint, spending only the issuer box (output 0 of step 1).
+export function mintFromIssuerTx(p: MintParams, issuerBox: WalletBox) {
+  const { outputs, minted } = mintOutputs(p)
+  const tx = assembleTx({ forcedInputs: [issuerBox], outputs, utxos: [], changeErgoTree: p.wallet.changeErgoTree, height: p.wallet.height })
+  const tokenId = issuerBox.boxId
   minted.forEach((amount, i) => (tx.outputs[i].assets = [{ tokenId, amount: amount.toString() }]))
   return { tx, tokenId }
 }
