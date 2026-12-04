@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { mkdirSync } from 'node:fs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const dataDir = join(__dirname, '../../data')
+export const dataDir = join(__dirname, '../../data')
 
 // Overridable so tests never touch the real production database — see
 // package.json's "test" script, which sets this to ":memory:" for every
@@ -183,6 +183,15 @@ for (const col of ['p2pk_total_nano', 'top10_nano', 'top100_nano']) {
   if (!holderSnapshotColumns.some((c) => c.name === col)) db.exec(`ALTER TABLE erg_holder_snapshots ADD COLUMN ${col} INTEGER`)
 }
 
+// nft_meta gained issuer_tree/issuer_r4 the day it was created; also add
+// them to a table created before that.
+{
+  const cols = db.prepare('PRAGMA table_info(nft_meta)').all() as { name: string }[]
+  if (cols.length && !cols.some((c) => c.name === 'issuer_tree')) {
+    db.exec('ALTER TABLE nft_meta ADD COLUMN issuer_tree TEXT; ALTER TABLE nft_meta ADD COLUMN issuer_r4 INTEGER; DELETE FROM nft_meta;')
+  }
+}
+
 // Chain Metrics' Network and Activity tabs (prices/chainNetwork.ts,
 // prices/chainActivity.ts): one row per UTC day, built by walking the
 // chain once from genesis and then following the tip.
@@ -251,6 +260,25 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS rosen_trigger_counts (
     address TEXT PRIMARY KEY,
     boxes INTEGER NOT NULL
+  );
+
+  -- NFT metadata for the marketplace (nft/meta.ts), fetched once per token
+  -- and kept: a token's issuance data never changes. royalties is JSON;
+  -- issuer_register is the issuer box as a serialized Box constant, ready to
+  -- go into a sale/offer box's R6.
+  CREATE TABLE IF NOT EXISTS nft_meta (
+    token_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT,
+    image TEXT,
+    collection TEXT,
+    emission INTEGER,
+    decimals INTEGER,
+    royalties TEXT NOT NULL,
+    issuer_register TEXT,
+    issuer_tree TEXT,
+    issuer_r4 INTEGER,
+    fetched_at INTEGER NOT NULL
   );
 
   CREATE TABLE IF NOT EXISTS chain_metric_progress (

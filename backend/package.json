@@ -6,12 +6,14 @@
     "dev": "node --env-file=../.env ./node_modules/.bin/tsx watch src/index.ts",
     "build": "tsc",
     "start": "node --env-file=../.env dist/index.js",
-    "test": "ERGO_HUB_DB_PATH=:memory: node --import tsx --test 'src/**/*.test.ts'"
+    "test": "ERGO_HUB_DB_PATH=:memory: node --import tsx --test 'src/**/*.test.ts'",
+    "compile:contracts": "tsx scripts/compileNftContracts.ts"
   },
   "dependencies": {
     "@rosen-bridge/extended-minimum-fee": "^0.1.1",
     "better-sqlite3": "^12.11.1",
     "blakejs": "^1.2.1",
+    "ergo-lib-wasm-nodejs": "^0.24.1",
     "fastify": "^5.12.7",
     "zeromq": "^6.5.0"
   },

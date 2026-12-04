@@ -122,3 +122,10 @@ export function addressToErgoTree(address: string): string | null {
   if (content[0] === 3) return body
   return null
 }
+
+// Raw base58 → hex, for contract constants written with fromBase58(…) in
+// ErgoScript (e.g. SkyHarbor's service fee ErgoTree), which are bytes, not
+// addresses: no prefix byte, no checksum.
+export function base58ToHex(input: string): string {
+  return base58decode(input).toString('hex')
+}

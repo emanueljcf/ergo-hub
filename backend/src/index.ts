@@ -6,6 +6,8 @@ import { labelsRoutes } from './routes/labels.js'
 import { ergHistoryRoutes } from './routes/ergHistory.js'
 import { chainMetricsRoutes } from './routes/chainMetrics.js'
 import { statusRoutes } from './routes/status.js'
+import { nftRoutes } from './routes/nft.js'
+import { nftMarketSyncLoop } from './nft/market.js'
 import { statusMonitorLoop } from './statusMonitor.js'
 import { ergHoldersSyncLoop } from './prices/ergHolders.js'
 import { poolHashrateSyncLoop } from './prices/poolHashrate.js'
@@ -50,6 +52,7 @@ await app.register(labelsRoutes, { prefix: '/api/labels' })
 await app.register(ergHistoryRoutes, { prefix: '/api/erg-history' })
 await app.register(chainMetricsRoutes, { prefix: '/api/chain-metrics' })
 await app.register(statusRoutes, { prefix: '/api/status' })
+await app.register(nftRoutes, { prefix: '/api/nft' })
 
 const port = Number(process.env.PORT ?? 3002)
 // Loopback by default: both the dev proxy and Caddy reach it locally, so
@@ -67,6 +70,7 @@ void poolHashrateSyncLoop()
 void chainNetworkSyncLoop()
 void chainActivitySyncLoop()
 void rosenSyncLoop()
+void nftMarketSyncLoop()
 void backupLoop(app.log)
 void statusMonitorLoop()
 refreshSigmaUsdState() // first Explorer lookup takes ~20s; start it before anyone asks

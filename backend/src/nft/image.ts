@@ -1,0 +1,124 @@
+// NFT image proxy for the marketplace grid. An NFT's image link is whatever
+// its minter wrote on-chain; loading it straight from the visitor's browser
+// would tell that host the visitor's IP (the portfolio's NFT modal only
+// does that on an explicit click). Fetching it here instead keeps the
+// visitor private, and the cache keeps the minter's host from seeing more
+// than one request per image.
+//
+// Because the URL is attacker-controlled, the fetch is locked down:
+// - https only (ipfs:// via a public gateway), default port only;
+// - every hostname, including after each redirect, must resolve only to
+//   public addresses (no loopback, private, link-local or ULA: no SSRF);
+// - image/* only, at most 8 MB, 20 s;
+// - served with a CSP sandbox and nosniff, so an SVG opened directly on our
+//   origin can't run script.
+import { lookup } from 'node:dns/promises'
+import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { request as httpsRequest } from 'node:https'
+import { dataDir } from '../db/database.js'
+import { getMeta } from './meta.js'
+import { imageCandidates, isPublicIp, normalizeImageUrl } from './imageUrl.js'
+
+const MAX_BYTES = 8 * 1024 * 1024
+const TIMEOUT_MS = 20_000
+const CACHE_DIR = join(dataDir, 'nft-images')
+mkdirSync(CACHE_DIR, { recursive: true })
+
+const failedUntil = new Map<string, number>()
+
+// The address check happens inside the connection's own DNS lookup, so the
+// IP that was checked is the IP connected to (no DNS-rebinding window
+// between a check and a separate fetch).
+function safeLookup(
+  hostname: string,
+  options: object,
+  cb: (err: Error | null, address: string | { address: string; family: number }[], family?: number) => void,
+): void {
+  lookup(hostname, { all: true })
+    .then((addrs) => {
+      if (addrs.length === 0 || !addrs.every((a) => isPublicIp(a.address))) return cb(new Error('host is not public'), '')
+      if ((options as { all?: boolean }).all) cb(null, addrs)
+      else cb(null, addrs[0].address, addrs[0].family)
+    })
+    .catch((err) => cb(err as Error, ''))
+}
+
+function getOnce(url: URL): Promise<{ status: number; location: string | null; type: string; body: Buffer | null }> {
+  return new Promise((resolve, reject) => {
+    const req = httpsRequest(
+      url,
+      { method: 'GET', lookup: safeLookup as never, headers: { Accept: 'image/*', 'User-Agent': 'ergo-hub-image-proxy' }, timeout: TIMEOUT_MS },
+      (res) => {
+        const status = res.statusCode ?? 0
+        if (status >= 300 && status < 400) {
+          res.resume()
+          return resolve({ status, location: res.headers.location ?? null, type: '', body: null })
+        }
+        const type = String(res.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase()
+        if (status !== 200 || !type.startsWith('image/') || Number(res.headers['content-length'] ?? 0) > MAX_BYTES) {
+          res.destroy()
+          return reject(new Error(`unusable response (${status}, ${type})`))
+        }
+        const chunks: Buffer[] = []
+        let size = 0
+        res.on('data', (c: Buffer) => {
+          size += c.length
+          if (size > MAX_BYTES) res.destroy(new Error('too large'))
+          else chunks.push(c)
+        })
+        res.on('end', () => resolve({ status, location: null, type, body: Buffer.concat(chunks) }))
+        res.on('error', reject)
+      },
+    )
+    req.on('timeout', () => req.destroy(new Error('timeout')))
+    req.on('error', reject)
+    req.end()
+  })
+}
+
+async function download(start: URL): Promise<{ type: string; body: Buffer }> {
+  let url = start
+  for (let hop = 0; hop < 4; hop++) {
+    const res = await getOnce(url)
+    if (res.body) return { type: res.type, body: res.body }
+    const next = res.location ? normalizeImageUrl(new URL(res.location, url).toString()) : null
+    if (!next) throw new Error('bad redirect')
+    url = next
+  }
+  throw new Error('too many redirects')
+}
+
+const inFlight = new Map<string, Promise<{ type: string; body: Buffer } | null>>()
+
+export async function getNftImage(tokenId: string): Promise<{ type: string; body: Buffer } | null> {
+  const file = join(CACHE_DIR, tokenId)
+  if (existsSync(file) && existsSync(`${file}.type`)) {
+    return { type: readFileSync(`${file}.type`, 'utf8'), body: readFileSync(file) }
+  }
+  if ((failedUntil.get(tokenId) ?? 0) > Date.now()) return null
+  let p = inFlight.get(tokenId)
+  if (!p) {
+    p = (async () => {
+      const meta = await getMeta(tokenId)
+      const urls = meta?.image ? imageCandidates(meta.image) : []
+      if (!urls.length) throw new Error('no usable image link')
+      let img: { type: string; body: Buffer } | null = null
+      for (const url of urls) {
+        img = await download(url).catch(() => null)
+        if (img) break
+      }
+      if (!img) throw new Error('every source failed')
+      writeFileSync(file, img.body)
+      writeFileSync(`${file}.type`, img.type)
+      return img
+    })()
+      .catch(() => {
+        failedUntil.set(tokenId, Date.now() + 60 * 60_000)
+        return null
+      })
+      .finally(() => inFlight.delete(tokenId))
+    inFlight.set(tokenId, p)
+  }
+  return p
+}
