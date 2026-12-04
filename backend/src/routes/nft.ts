@@ -35,7 +35,7 @@ export async function nftRoutes(app: FastifyInstance) {
       .filter((s) => HEX64.test(s))
       .slice(0, 100)
     if (!ids.length) return reply.code(400).send({ error: 'ids: comma-separated token ids' })
-    queueMeta(ids)
+    queueMeta(ids, true)
     const out: Record<string, unknown> = {}
     for (const id of ids) {
       const m = getCachedMeta(id)

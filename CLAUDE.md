@@ -25,7 +25,7 @@ ergo-hub/
 │   ├── routes/                # tokens, prices, portfolio, labels, ergHistory, chainMetrics
 │   └── util/memoize.ts        # Shared "cache an async fetch behind a TTL" helper
 ├── frontend/src/
-│   ├── App.tsx                 # Routes: / (Ecosystem), /tokens/:id, /portfolio, /chain-metrics, /rosen, /status, /address/:address (hidden), /swap-test (dev builds only)
+│   ├── App.tsx                 # Routes: / (Ecosystem), /tokens/:id, /portfolio, /chain-metrics, /rosen, /nfts, /status, /address/:address (hidden), /swap-test (dev builds only)
 │   ├── components/, hooks/, lib/, pages/
 ├── .env                        # see .env.example (gitignored)
 └── package.json
@@ -94,6 +94,7 @@ scope — don't import the side-effecting module directly from a test.
 - **Spectrum Finance API** (`api.spectrum.fi`) — token prices/markets in ERG. `baseVolume` is cumulative, not a real 24h figure (confirmed by testing) — real 24h volume/period-change/candles come from our own trade ledger instead (`prices/history.ts`), built by detecting real AMM swaps on-chain (`prices/swapDetection.ts`).
 - **CoinGecko API** — ERG/USD/EUR/BTC rates and ERG market data. Free tier, no key (none is read by the code). Wired in (`prices/coingecko.ts`).
 - **Rosen Bridge** — config (lock address, fee-config NFT, token map) from the latest `rosen-bridge/contract` GitHub release; bridge events from the trigger boxes Rosen's watchers create on Ergo (`data/rosenTriggers.ts`, read via the Explorer); fees via Rosen's own `@rosen-bridge/extended-minimum-fee`. See `prices/rosen.ts`. The bridge form (`components/RosenBridgeForm.tsx`, `lib/rosenBridge.ts`) builds the Ergo lock transaction in the browser exactly like Rosen's official UI (verified byte-for-byte against a real lock tx) and the visitor's wallet signs it; this site adds no fee.
+- **NFT marketplace** (`/nfts`) — our own sale and offer contracts (`backend/src/nft/contracts/*.es`, compiled by the local node with `npm run compile:contracts`; the generated `contractTrees.ts` records each source's hash and a test fails if a `.es` changes without a recompile) plus SkyHarbor's published V1.1 sale contract, so its listings can be bought here. No marketplace fee; EIP-24 v1/v2 royalties enforced on-chain. `contracts.test.ts` and `builders.test.ts` prove the contracts and the frontend's builders (`frontend/src/lib/nftMarket.ts`) by signing real transactions with ergo-lib. NFT images go through `/api/nft/image` (an SSRF-hardened proxy) so visitors' IPs never reach minters' hosts.
 - **Wallet connect** — EIP-12 (dApp Connector), compatible with Nautilus Wallet. Entirely client-side via `window.ergoConnector` / `window.ergo`; the backend never sees private keys or signs anything. See `frontend/src/hooks/useWallet.tsx`.
 
 ## Design system

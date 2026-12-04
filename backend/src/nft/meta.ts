@@ -222,12 +222,23 @@ const queue: string[] = []
 const queued = new Set<string>()
 let draining = false
 
-export function queueMeta(tokenIds: string[]): void {
+// `first`: what a visitor is looking at right now jumps the queue.
+export function queueMeta(tokenIds: string[], first = false): void {
+  const fresh: string[] = []
   for (const id of tokenIds) {
-    if (queued.has(id) || getCachedMeta(id)) continue
+    if (getCachedMeta(id)) continue
+    if (queued.has(id)) {
+      if (first) {
+        const i = queue.indexOf(id)
+        if (i > 0) queue.splice(i, 1), fresh.push(id)
+      }
+      continue
+    }
     queued.add(id)
-    queue.push(id)
+    fresh.push(id)
   }
+  if (first) queue.unshift(...fresh)
+  else queue.push(...fresh)
   if (!draining) void drain()
 }
 
