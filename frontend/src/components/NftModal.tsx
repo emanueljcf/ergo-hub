@@ -134,7 +134,7 @@ export function NftModal({ tokenId, fallbackName, amount, onClose }: Props) {
           </div>
 
           <a
-            href={`https://explorer.ergoplatform.com/en/token/${tokenId}`}
+            href={`https://ergexplorer.com/token/${tokenId}`}
             target="_blank"
             rel="noreferrer"
             className="flex items-center justify-center gap-1.5 text-xs text-ergo-muted hover:text-ergo-orange transition-colors border border-ergo-chrome/20 rounded-md px-3 py-2 mt-1"

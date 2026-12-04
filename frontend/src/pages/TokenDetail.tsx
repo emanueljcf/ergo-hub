@@ -650,7 +650,7 @@ export function TokenDetail() {
             )}
             {data.tokenId && (
               <a
-                href={`https://explorer.ergoplatform.com/en/token/${data.tokenId}`}
+                href={`https://ergexplorer.com/token/${data.tokenId}`}
                 target="_blank"
                 rel="noreferrer"
                 className="flex items-center justify-center gap-1.5 text-xs text-ergo-muted hover:text-ergo-orange transition-colors pt-1.5 mt-1 border-t border-ergo-border"
@@ -696,7 +696,7 @@ export function TokenDetail() {
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="text-ergo-muted text-xs font-mono w-4 flex-none">{i + 1}</span>
                       <a
-                        href={`https://explorer.ergoplatform.com/en/addresses/${h.address}`}
+                        href={`https://ergexplorer.com/addresses/${h.address}`}
                         target="_blank"
                         rel="noreferrer"
                         title={h.address}

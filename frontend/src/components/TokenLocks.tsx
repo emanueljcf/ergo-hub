@@ -316,7 +316,7 @@ export function MyLocks() {
                 Claimable now: <span className="font-mono text-ergo-up">{amt(claimable)}</span>
               </span>
               {done[l.boxId] ? (
-                <a className="text-xs text-ergo-orange inline-flex items-center gap-1" href={`https://explorer.ergoplatform.com/en/transactions/${done[l.boxId]}`} target="_blank" rel="noopener noreferrer">
+                <a className="text-xs text-ergo-orange inline-flex items-center gap-1" href={`https://ergexplorer.com/transactions/${done[l.boxId]}`} target="_blank" rel="noopener noreferrer">
                   Claimed <ExternalLink size={11} />
                 </a>
               ) : (

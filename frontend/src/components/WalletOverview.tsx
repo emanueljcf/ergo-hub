@@ -177,7 +177,7 @@ export function WalletOverview({ addresses, fallbackTitle, showBackButton }: Pro
         </div>
         {primaryAddress && (
           <a
-            href={`https://explorer.ergoplatform.com/en/addresses/${primaryAddress}`}
+            href={`https://ergexplorer.com/addresses/${primaryAddress}`}
             target="_blank"
             rel="noreferrer"
             className="flex items-center gap-1.5 text-xs text-ergo-muted hover:text-ergo-orange transition-colors border border-ergo-chrome/20 rounded-md px-3 py-1.5"
@@ -240,7 +240,7 @@ export function WalletOverview({ addresses, fallbackTitle, showBackButton }: Pro
                   </span>
                   <span className="text-ergo-muted text-xs flex-none">{formatTime(tx.timestamp)}</span>
                   <a
-                    href={`https://explorer.ergoplatform.com/en/transactions/${tx.id}`}
+                    href={`https://ergexplorer.com/transactions/${tx.id}`}
                     target="_blank"
                     rel="noreferrer"
                     title="View on Explorer"
@@ -252,7 +252,7 @@ export function WalletOverview({ addresses, fallbackTitle, showBackButton }: Pro
               ) : (
                 <a
                   key={tx.id}
-                  href={`https://explorer.ergoplatform.com/en/transactions/${tx.id}`}
+                  href={`https://ergexplorer.com/transactions/${tx.id}`}
                   target="_blank"
                   rel="noreferrer"
                   className="flex items-center justify-between px-5 py-2.5 text-sm hover:bg-white/[0.025] transition-colors"

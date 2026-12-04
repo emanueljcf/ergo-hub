@@ -71,7 +71,7 @@ export function FindNft({ query, onOpen, onCollection }: { query: string; onOpen
                   collection
                 </button>
               )}
-              <a href={`https://explorer.ergoplatform.com/en/token/${n.tokenId}`} target="_blank" rel="noopener noreferrer" className="p-1 text-ergo-muted hover:text-ergo-orange flex-none" title="Token on the chain explorer">
+              <a href={`https://ergexplorer.com/token/${n.tokenId}`} target="_blank" rel="noopener noreferrer" className="p-1 text-ergo-muted hover:text-ergo-orange flex-none" title="Token on the chain explorer">
                 <ExternalLink size={12} />
               </a>
             </li>
