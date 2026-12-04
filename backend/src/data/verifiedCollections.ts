@@ -33,9 +33,11 @@ const GAME_CONTRACT = 'script:2a3f0d94786d98e6' // the Cyberverse game's minting
 
 export const VERIFIED_COLLECTIONS: VerifiedCollection[] = [
   {
-    // #0-#2080 from the project wallet; GEN 1 per Mew Finance's verified list.
-    slug: 'cybercitizens-gen1',
-    name: 'CyberCitizens GEN 1',
+    // #0-#2080 from the project wallet. Mew Finance lists these as GEN 1, but
+    // they are GEN 2 (the user, 2026-12-04): GEN 1 was CyberPixels' small
+    // earlier collection.
+    slug: 'cybercitizens-gen2',
+    name: 'CyberCitizens GEN 2',
     collectionTokens: ['a914ff7a8f16bd2395ae47af90145ef17afbac4c6ea996e4e4f2c58b6b1a8dc4'],
     minters: ['9hfNCyqJsCSku8HXrV17Y6AaQciCAwkwx4M49imdWjRaTX22Mvz'],
     names: [/^cybercitizen\b/i],

@@ -49,16 +49,22 @@ CREATE TABLE IF NOT EXISTS mint_payments (
   value INTEGER NOT NULL,
   height INTEGER NOT NULL
 );`)
+// Each batch records the fee address in force when it was created, so the
+// address can change (MINT_FEE_ADDRESS) without stranding batches that are
+// about to pay the old one.
+if (!(db.prepare('PRAGMA table_info(mint_batches)').all() as { name: string }[]).some((c) => c.name === 'fee_address')) {
+  db.exec('ALTER TABLE mint_batches ADD COLUMN fee_address TEXT')
+}
 
 export const hostingEnabled = () => FEE_ADDRESS != null
 
 const BATCH_ID = /^[0-9a-f]{32}$/
 export const isBatchId = (s: string) => BATCH_ID.test(s)
 
-export function newBatch(): { batchId: string } {
+export function newBatch(): { batchId: string; feeAddress: string | null } {
   const batchId = randomBytes(16).toString('hex')
-  db.prepare('INSERT INTO mint_batches (batch_id, created_at) VALUES (?, ?)').run(batchId, Date.now())
-  return { batchId }
+  db.prepare('INSERT INTO mint_batches (batch_id, created_at, fee_address) VALUES (?, ?, ?)').run(batchId, Date.now(), FEE_ADDRESS)
+  return { batchId, feeAddress: FEE_ADDRESS }
 }
 
 interface BatchRow {
@@ -66,6 +72,7 @@ interface BatchRow {
   created_at: number
   paid_nano: number
   covered_at: number | null
+  fee_address: string | null
 }
 const getBatchStmt = db.prepare<[string], BatchRow>('SELECT * FROM mint_batches WHERE batch_id = ?')
 const countsStmt = db.prepare<[string], { media: number; covers: number; files: number }>(
@@ -85,6 +92,7 @@ export function batchStatus(batchId: string) {
   const c = countsStmt.get(batchId)!
   return {
     batchId,
+    feeAddress: b.fee_address ?? FEE_ADDRESS,
     nfts: c.media,
     feeDueNano: String(c.media * FEE_PER_NFT_NANO),
     paidNano: String(b.paid_nano),
@@ -147,36 +155,58 @@ interface ExplorerTx {
   outputs: { boxId: string; address: string; value: number; additionalRegisters?: Record<string, { serializedValue: string } | undefined> }[]
 }
 
+// Every address a batch still waiting for payment may pay.
+function addressesToWatch(): string[] {
+  const rows = db
+    .prepare<[number], { a: string | null }>('SELECT DISTINCT fee_address AS a FROM mint_batches WHERE covered_at IS NULL AND created_at >= ?')
+    .all(Date.now() - PENDING_TTL_MS)
+  return [...new Set([FEE_ADDRESS, ...rows.map((r) => r.a)].filter((a): a is string => !!a))]
+}
+
 async function scanPayments(): Promise<void> {
-  if (!FEE_ADDRESS) return
   const touched = new Set<string>()
-  // Newest first, until a transaction already recorded (or 2,000 back).
+  for (const address of addressesToWatch()) await scanAddress(address, touched)
+  for (const batchId of touched) refreshBatch(batchId)
+}
+
+db.exec('CREATE TABLE IF NOT EXISTS mint_scan (address TEXT PRIMARY KEY, height INTEGER NOT NULL)')
+const getScanStmt = db.prepare<[string], { height: number }>('SELECT height FROM mint_scan WHERE address = ?')
+const setScanStmt = db.prepare('INSERT INTO mint_scan (address, height) VALUES (?, ?) ON CONFLICT (address) DO UPDATE SET height = excluded.height')
+
+async function scanAddress(address: string, touched: Set<string>): Promise<void> {
+  // Newest first, back to a few blocks below the last scan (the fee address
+  // may be an ordinary wallet with plenty of unrelated transactions). The
+  // first scan of an address goes back 2,000 transactions at most.
+  const since = (getScanStmt.get(address)?.height ?? 0) - 10
+  let top = 0
   for (let offset = 0; offset < 2000; offset += 100) {
-    const res = await fetch(`${EXPLORER_URL}/api/v1/addresses/${FEE_ADDRESS}/transactions?offset=${offset}&limit=100`, { signal: AbortSignal.timeout(60_000) })
+    const res = await fetch(`${EXPLORER_URL}/api/v1/addresses/${address}/transactions?offset=${offset}&limit=100`, { signal: AbortSignal.timeout(60_000) })
     if (!res.ok) return
     const { items } = (await res.json()) as { items: ExplorerTx[] }
     let reachedKnown = false
     for (const tx of items) {
-      if (knownPaymentStmt.get(tx.id)) {
-        reachedKnown = true
-        continue
-      }
+      top = Math.max(top, tx.inclusionHeight)
+      if (tx.inclusionHeight < since) reachedKnown = true
+      if (knownPaymentStmt.get(tx.id)) continue
       for (const o of tx.outputs) {
-        if (o.address !== FEE_ADDRESS) continue
+        if (o.address !== address) continue
         const batchId = batchIdFromR4(o.additionalRegisters?.R4?.serializedValue)
-        if (!batchId || !getBatchStmt.get(batchId)) continue
+        const batch = batchId ? getBatchStmt.get(batchId) : undefined
+        if (!batchId || !batch || (batch.fee_address ?? FEE_ADDRESS) !== address) continue
         insertPaymentStmt.run(o.boxId, tx.id, batchId, o.value, tx.inclusionHeight)
         touched.add(batchId)
       }
     }
     if (reachedKnown || items.length < 100) break
   }
-  for (const batchId of touched) {
-    refreshBatchStmt.run(batchId)
-    const b = getBatchStmt.get(batchId)!
-    const due = feeDue(batchId)
-    if (due > 0 && b.paid_nano >= due) coverStmt.run(Date.now(), batchId)
-  }
+  if (top > 0) setScanStmt.run(address, top)
+}
+
+function refreshBatch(batchId: string): void {
+  refreshBatchStmt.run(batchId)
+  const b = getBatchStmt.get(batchId)!
+  const due = feeDue(batchId)
+  if (due > 0 && b.paid_nano >= due) coverStmt.run(Date.now(), batchId)
 }
 
 // Unpaid batches past their time: unpin files no paid batch also uses.
