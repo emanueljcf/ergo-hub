@@ -75,8 +75,13 @@ export const VERIFIED_COLLECTIONS: VerifiedCollection[] = [
     // CyberVerse skins from before the emotes collection token; Ergonium and
     // Cyberium Jackhammer #1-#100 (minted first, block ~1,059,100) and
     // Ergonium #2601-#2630 (block 1,251,649, from the emotes' issuer), none
-    // reusing a number the game minted; Cyberium VIP Membership Cards #30
-    // and #81, the only two that exist. New Jackhammers the game mints are
+    // reusing a number the game minted; VIP Membership Cards (Silver, Gold,
+    // Platinum, Cyberium: one shared numbering), #0-#50 minted one by one
+    // (earliest of each number) and #51-#101 from the block 1,044,079 batch
+    // (a block-1,044,054 batch of the same numbers, all Silver, was redone
+    // 25 blocks later with the right tiers and is left out); Serums
+    // SIG-V1 and E-18GN013-313 (block 842,855; same-named tokens from 2
+    // blocks earlier are left out). New Jackhammers the game mints are
     // matched by the game contract above, no list update needed.
     tokenIds: ids('cyberverse-tradable-items'),
   },

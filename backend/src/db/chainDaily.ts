@@ -12,7 +12,7 @@ const setProgressStmt = db.prepare(
 )
 
 // Last height fully processed by a walker, or 0 when it hasn't started.
-export function getMetricProgress(key: 'network' | 'activity'): number {
+export function getMetricProgress(key: 'network' | 'activity' | 'tokens'): number {
   return getProgressStmt.get({ key })?.height ?? 0
 }
 
@@ -109,6 +109,25 @@ const insertBankTxStmt = db.prepare('INSERT OR IGNORE INTO sigmausd_bank_txs (tx
 
 export const recordBankTxs = db.transaction((txIds: string[]) => {
   for (const id of txIds) insertBankTxStmt.run(id)
+})
+
+const insertTokenStmt = db.prepare(
+  `INSERT OR IGNORE INTO token_index (token_id, name, name_lower, emission, decimals, height)
+   VALUES (@tokenId, @name, @nameLower, @emission, @decimals, @height)`,
+)
+
+export interface MintedToken {
+  tokenId: string
+  name: string
+  emission: number
+  decimals: number
+  height: number
+}
+
+// A batch's minted tokens and the walker's progress, in one transaction.
+export const recordMintedTokens = db.transaction((tokens: MintedToken[], lastHeight: number) => {
+  for (const t of tokens) insertTokenStmt.run({ ...t, nameLower: t.name.toLowerCase() })
+  setProgressStmt.run({ key: 'tokens', height: lastHeight })
 })
 
 export function dayKey(timestampMs: number): string {

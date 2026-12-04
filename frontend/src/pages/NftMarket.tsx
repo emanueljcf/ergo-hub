@@ -6,6 +6,7 @@ import { usePrices } from '../hooks/usePrices.ts'
 import { useLightMeta, useNftActivity, useNftCollections, useNftMarket, useWalletSingles, type Listing, type Offer } from '../hooks/useNftMarket.ts'
 import { ExternalLink } from 'lucide-react'
 import { VerifiedBadge } from '../components/VerifiedBadge.tsx'
+import { FindNft } from '../components/FindNft.tsx'
 import { useShowSensitive } from '../hooks/useShowSensitive.ts'
 import { X } from 'lucide-react'
 import { NftImage } from '../components/NftImage.tsx'
@@ -185,7 +186,7 @@ export function NftMarket() {
           <div className="flex flex-wrap items-center gap-3 mb-4">
             <label className="relative flex-1 min-w-[200px] max-w-md">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-ergo-muted" />
-              <input value={query} onChange={(e) => { setQuery(e.target.value); setShown(PAGE) }} placeholder="Search by name or collection" className="w-full bg-ergo-panel border border-ergo-border rounded-md pl-8 pr-3 py-2 text-sm focus:outline-none focus:border-ergo-orange/60" />
+              <input value={query} onChange={(e) => { setQuery(e.target.value); setShown(PAGE) }} placeholder="Search listings, or find any NFT by name or token id" className="w-full bg-ergo-panel border border-ergo-border rounded-md pl-8 pr-3 py-2 text-sm focus:outline-none focus:border-ergo-orange/60" />
             </label>
             <div className="flex gap-1">
               {(['all', 'hub', 'skyharbor'] as const).map((s) => (
@@ -209,6 +210,7 @@ export function NftMarket() {
             </button>
             <span className="text-ergo-muted text-xs">{market.length.toLocaleString('en-US')} listed</span>
           </div>
+          <FindNft query={query} onOpen={(id) => setOpen(id)} onCollection={(id) => { setQuery(''); showCollection(id) }} />
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3">
             {market.slice(0, shown).map((l) => (
               <Card

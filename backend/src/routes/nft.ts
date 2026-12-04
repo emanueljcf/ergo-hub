@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { EXPLORER_URL } from '../ergo/explorerClient.js'
 import { addressToErgoTree, base58ToHex, decodeErgoAddressType } from '../ergo/address.js'
 import { getNftActivity } from '../nft/activity.js'
+import { findNfts } from '../nft/find.js'
 import { collectionRefOf } from '../nft/collections.js'
 import { issuerAddressOf, minterKeyOf } from '../nft/minter.js'
 import { NFT_OFFER_CONTRACT, NFT_SALE_CONTRACT } from '../nft/contractTrees.js'
@@ -39,6 +40,12 @@ export async function nftRoutes(app: FastifyInstance) {
     }
     reply.header('cache-control', 'no-store')
     return getNftActivity(list)
+  })
+
+  app.get('/find', async (req, reply) => {
+    const q = String((req.query as { q?: string }).q ?? '').trim()
+    if (q.length < 2 || q.length > 80) return reply.code(400).send({ error: 'q: 2-80 characters' })
+    return findNfts(q)
   })
 
   app.get('/collections', async (_req, reply) => {

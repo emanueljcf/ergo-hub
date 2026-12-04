@@ -287,6 +287,19 @@ db.exec(`
     fetched_at INTEGER NOT NULL
   );
 
+  -- Every token minted on chain (name, supply, decimals), recorded by the
+  -- activity walker as it reads each block: the NFT market's "Find NFT"
+  -- searches this instead of the public Explorer (~10s per search, and
+  -- prefix-only).
+  CREATE TABLE IF NOT EXISTS token_index (
+    token_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    name_lower TEXT NOT NULL,
+    emission INTEGER NOT NULL,
+    decimals INTEGER NOT NULL,
+    height INTEGER NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS chain_metric_progress (
     key TEXT PRIMARY KEY,
     height INTEGER NOT NULL

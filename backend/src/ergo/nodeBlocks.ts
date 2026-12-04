@@ -17,7 +17,7 @@ export interface NodeHeader {
 export interface NodeTx {
   id: string
   inputs: { boxId: string }[]
-  outputs: { boxId: string; value: number; ergoTree: string; assets?: { tokenId: string; amount: number }[] }[]
+  outputs: { boxId: string; value: number; ergoTree: string; assets?: { tokenId: string; amount: number }[]; additionalRegisters?: Record<string, string> }[]
 }
 
 export interface NodeFullBlock {
