@@ -1,0 +1,27 @@
+{
+ "headerId": "4886f146bc28a192efc94e65d9ed7a93f5b965c712e1ddda9bd5f4118f75a8f6",
+ "height": 1930605,
+ "txId": "524000bbf87aa7b921292a41410623ee7a28fc7085ad7c5d49fa24a0359b6025",
+ "levels": [
+  [
+   "5f721e6f1cd29a31d3216aa4943a6eb7ca0029a77b1daa95770c0c09de453ebb",
+   1
+  ],
+  [
+   "cd5df526f07b9a7912b5dc946698310f89d50e3b6f994a020f28cf676dcd64e1",
+   1
+  ],
+  [
+   "84a997f3661c52aff1731e585b927f48ef190fb26930012a606b1b812eeb6c54",
+   0
+  ],
+  [
+   "4c6e3c5fe57d79006fb7ec2e2286cce85350313abde2dd3a8d6c3efdbc7b934e",
+   0
+  ],
+  [
+   "f0c714bf3588acf48fcdc9768357b19aa2038e4d854e784150a0c46afa05467e",
+   0
+  ]
+ ]
+}

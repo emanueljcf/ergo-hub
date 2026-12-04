@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { NFT_OFFER_CONTRACT, NFT_SALE_CONTRACT, TOKEN_LOCK_CONTRACT } from './contractTrees.js'
+import { COLLECTION_DROP_CONTRACT, MINT_REQUEST_CONTRACT, NFT_OFFER_CONTRACT, NFT_SALE_CONTRACT, TOKEN_LOCK_CONTRACT } from './contractTrees.js'
 
 const require = createRequire(import.meta.url)
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -111,7 +111,7 @@ function signs(inputs: InstanceType<typeof w.ErgoBox>[], outputs: InstanceType<t
 }
 
 test('generated contract trees match the .es sources (run npm run compile:contracts after editing one)', () => {
-  for (const [name, c] of [['sale', NFT_SALE_CONTRACT], ['offer', NFT_OFFER_CONTRACT], ['lock', TOKEN_LOCK_CONTRACT]] as const) {
+  for (const [name, c] of [['sale', NFT_SALE_CONTRACT], ['offer', NFT_OFFER_CONTRACT], ['lock', TOKEN_LOCK_CONTRACT], ['drop', COLLECTION_DROP_CONTRACT], ['request', MINT_REQUEST_CONTRACT]] as const) {
     const src = readFileSync(new URL(`./contracts/${name}.es`, import.meta.url), 'utf8')
     assert.equal(createHash('sha256').update(src).digest('hex'), c.sourceSha256, `${name}.es changed since it was compiled`)
   }
