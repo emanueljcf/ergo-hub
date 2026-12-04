@@ -1,4 +1,66 @@
-export const EXPLORER_URL = process.env.ERGO_EXPLORER_URL ?? 'https://api.ergoplatform.com'
+// Primary: the Mew Finance chain gateway (Explorer-API compatible; it
+// routes each request to a source that is at the chain tip, and is what
+// ergexplorer.com uses). Measured 2026-12-04 against the official API: far
+// faster on heavy reads (an address's confirmed balance 0.7s vs 5.4s, a
+// token's unspent boxes 13s vs 22s), slower on light ones (~0.5s vs ~0.1s).
+// Fallback: the official public Explorer.
+export const EXPLORER_URL = process.env.ERGO_EXPLORER_URL ?? 'https://chain.mewfinance.com/explorer'
+export const EXPLORER_FALLBACK_URL = process.env.ERGO_EXPLORER_FALLBACK_URL ?? 'https://api.ergoplatform.com'
+
+// Every Explorer read in the backend builds its URL from EXPLORER_URL
+// (about 30 places, plus Rosen's fee library). Rather than thread a client
+// through all of them, fetch() itself retries a failed primary request on
+// the fallback: on a network error, a timeout, 404, 429 or 5xx. The primary
+// gets at most PRIMARY_TIMEOUT_MS so the fallback still has time; after
+// BREAKER_FAILURES failures in a row it is skipped for BREAKER_MS.
+const PRIMARY_TIMEOUT_MS = 15_000
+const BREAKER_FAILURES = 5
+const BREAKER_MS = 2 * 60_000
+// Straight to the fallback: what the gateway doesn't serve (boxes by token
+// id: 404 for any id), and single-transaction lookups, which the swap
+// backfill fires by the hundred: the gateway answered those with 502s and
+// timeouts (2026-12-04), while the official API serves them in ~0.1s. The
+// gateway keeps the heavy address and box reads it is fast at.
+const NOT_ON_PRIMARY = [/^\/api\/v1\/boxes\/byTokenId\//, /^\/api\/v1\/transactions\/[0-9a-f]{64}/]
+let primaryFailures = 0
+let primarySkippedUntil = 0
+let lastFailure = ''
+
+if (EXPLORER_URL !== EXPLORER_FALLBACK_URL && !(globalThis as { __explorerFallback?: boolean }).__explorerFallback) {
+  ;(globalThis as { __explorerFallback?: boolean }).__explorerFallback = true
+  const plainFetch = globalThis.fetch.bind(globalThis)
+  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    if (!url.startsWith(EXPLORER_URL) || (init?.method && init.method !== 'GET')) return plainFetch(input, init)
+    const fallbackUrl = EXPLORER_FALLBACK_URL + url.slice(EXPLORER_URL.length)
+    const callerSignal = init?.signal ?? undefined
+    const path = url.slice(EXPLORER_URL.length)
+    if (Date.now() < primarySkippedUntil || NOT_ON_PRIMARY.some((r) => r.test(path))) return plainFetch(fallbackUrl, init)
+    try {
+      const signal = callerSignal ? AbortSignal.any([callerSignal, AbortSignal.timeout(PRIMARY_TIMEOUT_MS)]) : AbortSignal.timeout(PRIMARY_TIMEOUT_MS)
+      const res = await plainFetch(url, { ...init, signal })
+      if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 404 && res.status !== 429)) {
+        primaryFailures = 0
+        return res
+      }
+      lastFailure = `HTTP ${res.status} on ${url.slice(EXPLORER_URL.length, EXPLORER_URL.length + 60)}`
+      void res.body?.cancel()
+    } catch (err) {
+      if (callerSignal?.aborted) throw err
+      lastFailure = `${(err as Error).name}: ${(err as Error).message.slice(0, 80)} on ${url.slice(EXPLORER_URL.length, EXPLORER_URL.length + 60)}`
+    }
+    // A 404 may just mean "not found" (or not served there): retried on the
+    // fallback, but it doesn't count against the gateway.
+    if (!lastFailure.startsWith('HTTP 404') && ++primaryFailures >= BREAKER_FAILURES) {
+      primarySkippedUntil = Date.now() + BREAKER_MS
+      primaryFailures = 0
+      console.warn(`[explorer] ${EXPLORER_URL} failing (last: ${lastFailure}); using ${EXPLORER_FALLBACK_URL} for ${BREAKER_MS / 60_000} min`)
+    }
+    // The caller's own timeout may be nearly spent by now; give the
+    // fallback a fresh 30s unless the caller cancelled outright.
+    return plainFetch(fallbackUrl, { ...init, signal: AbortSignal.timeout(30_000) })
+  }
+}
 const REQUEST_TIMEOUT_MS = 30_000
 
 // Plain fetch() has no timeout — a stuck/degraded connection to the public

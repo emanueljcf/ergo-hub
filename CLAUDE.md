@@ -89,7 +89,7 @@ scope — don't import the side-effecting module directly from a test.
 
 ## Data sources
 
-- **Explorer API** (`api.ergoplatform.com`) — addresses, token balances, box history, DEX. Public, no API key. Fallback source when the local node is unreachable.
+- **Explorer API** — addresses, token balances, box history, DEX. Public, no API key. Fallback source when the local node is unreachable. Primary since 2026-12-04: the Mew Finance chain gateway (`chain.mewfinance.com/explorer`, Explorer-API compatible, what ergexplorer.com uses; much faster on heavy address/box reads), with `api.ergoplatform.com` as automatic fallback: `ergo/explorerClient.ts` wraps `fetch` so any request built from `EXPLORER_URL` retries on the fallback (network error, timeout, 404, 429, 5xx; a breaker skips the gateway for 2 min after 5 failures). Boxes-by-token-id (not served by the gateway) and single-transaction lookups (the swap backfill's bursts got 502s there) go straight to the official API. Explorer links in the UI point to ergexplorer.com.
 - **Local node** (`~/ergo-node/`, via `ERGO_NODE_URL`) — same box-index data as Explorer, but local and fast (`extraIndex` routes). Preferred source — see the isolation note above.
 - **Spectrum Finance API** (`api.spectrum.fi`) — token prices/markets in ERG. `baseVolume` is cumulative, not a real 24h figure (confirmed by testing) — real 24h volume/period-change/candles come from our own trade ledger instead (`prices/history.ts`), built by detecting real AMM swaps on-chain (`prices/swapDetection.ts`).
 - **CoinGecko API** — ERG/USD/EUR/BTC rates and ERG market data. Free tier, no key (none is read by the code). Wired in (`prices/coingecko.ts`).
