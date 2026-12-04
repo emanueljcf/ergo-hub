@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ExternalLink, Loader2, Upload } from 'lucide-react'
+import { ExternalLink, Loader2, Upload, X } from 'lucide-react'
+import { defaultDraft, MyLocks, pkOfAddress, ScheduleEditor, scheduleOf, scheduleSummary, useChainHeight, type ScheduleDraft } from '../components/TokenLocks.tsx'
+import { lockExistingTx } from '../lib/tokenLock.ts'
+import { addressToErgoTree } from '../lib/rosenBridge.ts'
 import { useWallet } from '../hooks/useWallet.tsx'
-import { loadWallet, signAndSubmit } from '../hooks/useNftMarket.ts'
+import { loadWallet, signAndSubmit, useLightMeta } from '../hooks/useNftMarket.ts'
 import { fetchJson } from '../lib/api.ts'
 import { formatRawAmount } from '../lib/spectrumSwap.ts'
 import {
@@ -19,6 +22,8 @@ import {
 const TABS = [
   { key: 'nft', label: 'NFT', ready: true },
   { key: 'token', label: 'Token', ready: true },
+  { key: 'lock', label: 'Lock tokens', ready: true },
+  { key: 'locks', label: 'My locks', ready: true },
   { key: 'collection', label: 'Collection', ready: false },
   { key: 'airdrop', label: 'Airdrop', ready: false },
   { key: 'babel', label: 'Babel fees', ready: false },
@@ -86,22 +91,78 @@ function SubmitButton({ ready, busy, text }: { ready: boolean; busy: boolean; te
   )
 }
 
-function TokenForm() {
+interface AllocationDraft {
+  id: number
+  kind: 'send' | 'lock'
+  label: string
+  amount: string // in tokens, or a percentage ending in %
+  address: string
+  schedule: ScheduleDraft
+}
+
+// "25%" of the supply, or a token amount, in smallest units.
+function allocationUnits(amount: string, total: bigint | null, decimals: number): bigint | null {
+  const pct = amount.trim().match(/^(\d+(?:\.\d+)?)\s*%$/)
+  if (pct) {
+    if (total == null) return null
+    const bp = Math.round(Number(pct[1]) * 100)
+    return bp > 0 && bp <= 10_000 ? (total * BigInt(bp)) / 10_000n : null
+  }
+  return toUnits(amount, decimals)
+}
+
+function TokenForm({ config }: { config: MintConfig | null }) {
+  const wallet = useWallet()
+  const now = useChainHeight()
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [decimals, setDecimals] = useState(0)
   const [supply, setSupply] = useState('')
+  const [allocs, setAllocs] = useState<AllocationDraft[]>([])
   const [step, setStep] = useState<Step>({ kind: 'idle' })
   const units = toUnits(supply, decimals)
-  const ready = name.trim().length > 0 && units != null
+
+  const add = (kind: AllocationDraft['kind']) =>
+    setAllocs((a) => [...a, { id: Date.now(), kind, label: kind === 'lock' ? 'Team' : '', amount: '', address: wallet.address ?? '', schedule: defaultDraft() }])
+  const update = (id: number, p: Partial<AllocationDraft>) => setAllocs((a) => a.map((x) => (x.id === id ? { ...x, ...p } : x)))
+
+  // Each allocation resolved to on-chain form, or the reason it can't be.
+  const resolved = allocs.map((a) => {
+    const amount = allocationUnits(a.amount, units, decimals)
+    if (amount == null || amount <= 0n) return { a, error: 'Enter an amount (tokens, or a % of the supply)' }
+    if (a.kind === 'send') {
+      try {
+        return { a, amount, alloc: { kind: 'send' as const, ergoTree: addressToErgoTree(a.address.trim()), amount } }
+      } catch {
+        return { a, amount, error: 'Enter a valid Ergo address' }
+      }
+    }
+    const sched = scheduleOf(a.schedule, amount, pkOfAddress(a.address), now)
+    if (typeof sched === 'string') return { a, amount, error: sched }
+    if (!config?.lock) return { a, amount, error: 'Loading…' }
+    return { a, amount, schedule: sched, alloc: { kind: 'lock' as const, lockErgoTree: config.lock.ergoTree, schedule: sched } }
+  })
+  const allocated = resolved.reduce((sum, r) => sum + (r.amount ?? 0n), 0n)
+  const kept = units != null ? units - allocated : null
+  const allocProblem = resolved.find((r) => r.error)?.error ?? (kept != null && kept <= 0n ? 'Keep at least part of the supply in your own wallet' : null)
+  const ready = name.trim().length > 0 && units != null && !allocProblem
+  const pct = (v: bigint) => (units ? `${((Number(v) / Number(units)) * 100).toFixed(2).replace(/\.?0+$/, '')}%` : '')
+  const amt = (v: bigint) => formatRawAmount(v, decimals, Math.min(decimals, 4))
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     if (!ready || units == null) return
     try {
       setStep({ kind: 'busy', label: 'Waiting for your wallet…' })
-      const wallet = await loadWallet()
-      const { tx, tokenId } = mintTx({ wallet, name: name.trim(), description: description.trim(), decimals, amount: units })
+      const w = await loadWallet()
+      const { tx, tokenId } = mintTx({
+        wallet: w,
+        name: name.trim(),
+        description: description.trim(),
+        decimals,
+        amount: units,
+        allocations: resolved.map((r) => r.alloc!),
+      })
       const txId = await signAndSubmit(tx)
       setStep({ kind: 'done', txId, tokenId })
     } catch (err) {
@@ -130,12 +191,123 @@ function TokenForm() {
         </div>
       </div>
       {supply && units == null && <p className="text-ergo-down text-xs">Enter a whole supply with at most {decimals} decimal places.</p>}
+
+      <div className="rounded-md border border-ergo-border p-3 space-y-3">
+        <div className="flex items-center justify-between">
+          <span className="text-sm font-semibold">Supply distribution</span>
+          <div className="flex gap-1">
+            <button type="button" onClick={() => add('lock')} className="text-xs font-semibold px-2.5 py-1 rounded-md border border-ergo-border hover:border-ergo-orange/60">
+              + Locked allocation
+            </button>
+            <button type="button" onClick={() => add('send')} className="text-xs font-semibold px-2.5 py-1 rounded-md border border-ergo-border hover:border-ergo-orange/60">
+              + Send to address
+            </button>
+          </div>
+        </div>
+        {allocs.length === 0 && <p className="text-ergo-muted text-xs">Everything goes to your wallet. Add allocations to reserve part of the supply for a team, development or a treasury, sent elsewhere or locked on a schedule.</p>}
+        {resolved.map(({ a, amount, error, schedule }) => (
+          <div key={a.id} className="rounded-md bg-ergo-dark/60 p-2.5 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[0.65rem] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-ergo-orange/15 text-ergo-orange">{a.kind === 'lock' ? 'Locked' : 'Send'}</span>
+              <input className={`${input} !w-32 !py-1.5`} value={a.label} onChange={(e) => update(a.id, { label: e.target.value })} placeholder="Label (team, dev…)" />
+              <input className={`${input} !w-36 !py-1.5`} value={a.amount} onChange={(e) => update(a.id, { amount: e.target.value })} placeholder="Amount or 20%" />
+              {amount != null && units != null && <span className="text-xs text-ergo-muted">{pct(amount)}</span>}
+              <button type="button" onClick={() => setAllocs((x) => x.filter((y) => y.id !== a.id))} className="ml-auto text-ergo-muted hover:text-ergo-down" aria-label="Remove">
+                <X size={14} />
+              </button>
+            </div>
+            <input className={`${input} !py-1.5 font-mono text-xs`} value={a.address} onChange={(e) => update(a.id, { address: e.target.value })} placeholder={a.kind === 'lock' ? 'Beneficiary address (who can claim it)' : 'Address'} />
+            {a.kind === 'lock' && <ScheduleEditor draft={a.schedule} onChange={(d) => update(a.id, { schedule: d })} />}
+            {schedule && now != null && <p className="text-xs text-ergo-muted">{scheduleSummary(schedule, decimals, now)}</p>}
+            {error && (a.amount || a.address) && <p className="text-xs text-ergo-down">{error}</p>}
+          </div>
+        ))}
+        {allocs.length > 0 && kept != null && (
+          <p className="text-xs">
+            You keep <span className="font-mono">{kept > 0n ? amt(kept) : 0}</span> ({kept > 0n ? pct(kept) : '0%'}).
+          </p>
+        )}
+      </div>
+
       <p className="text-ergo-muted text-xs">
-        The whole supply is created at once and sent to your wallet; nobody can mint more later. Costs only the network fee (~0.0011 ERG) and 0.001 ERG kept
-        with the tokens. Ergo Hub charges nothing.
+        The whole supply is created at once; nobody can mint more later. Locks are irrevocable: not you, not Ergo Hub, nobody can cancel or speed them up; only
+        the beneficiary can claim, and only what has unlocked (Create → My locks). Anyone can see them on the token’s page. Release dates are estimated from
+        blocks (~2 minutes each) and may drift by hours over a year. Costs only the network fee and 0.001 ERG per output; Ergo Hub charges nothing.
       </p>
       <SubmitButton ready={ready} busy={step.kind === 'busy'} text="Create token" />
-      <Result step={step} onReset={() => (setStep({ kind: 'idle' }), setName(''), setDescription(''), setSupply(''))} />
+      <Result step={step} onReset={() => (setStep({ kind: 'idle' }), setName(''), setDescription(''), setSupply(''), setAllocs([]))} />
+    </form>
+  )
+}
+
+function LockExistingForm({ config }: { config: MintConfig | null }) {
+  const wallet = useWallet()
+  const now = useChainHeight()
+  const [balances, setBalances] = useState<Record<string, bigint> | null>(null)
+  const [tokenId, setTokenId] = useState('')
+  const [amount, setAmount] = useState('')
+  const [address, setAddress] = useState('')
+  const [draft, setDraft] = useState<ScheduleDraft>(defaultDraft)
+  const [step, setStep] = useState<Step>({ kind: 'idle' })
+  useEffect(() => {
+    if (wallet.status !== 'connected' || !window.ergo) return setBalances(null)
+    setAddress((a) => a || wallet.address || '')
+    window.ergo.get_utxos().then((u) => {
+      const t: Record<string, bigint> = {}
+      for (const b of u as { assets: { tokenId: string; amount: string | number }[] }[]) for (const x of b.assets) t[x.tokenId] = (t[x.tokenId] ?? 0n) + BigInt(x.amount)
+      setBalances(t)
+    })
+  }, [wallet.status, wallet.address])
+  const ids = useMemo(() => Object.keys(balances ?? {}), [balances])
+  const meta = useLightMeta(ids)
+  const decimals = Number(meta[tokenId]?.decimals ?? 0)
+  const units = tokenId ? (amount.trim() === 'max' ? (balances?.[tokenId] ?? null) : toUnits(amount, decimals)) : null
+  const sched = units != null ? scheduleOf(draft, units, pkOfAddress(address), now) : 'Enter an amount'
+  const problem = !tokenId ? 'Choose a token' : units == null ? 'Enter an amount' : units > (balances?.[tokenId] ?? 0n) ? 'More than this wallet holds' : typeof sched === 'string' ? sched : null
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (problem || typeof sched === 'string' || !config?.lock) return
+    try {
+      setStep({ kind: 'busy', label: 'Waiting for your wallet…' })
+      const w = await loadWallet()
+      const txId = await signAndSubmit(lockExistingTx({ wallet: w, lockErgoTree: config.lock.ergoTree, tokenId, schedule: sched }))
+      setStep({ kind: 'done', txId, tokenId })
+    } catch (err) {
+      setStep({ kind: 'error', message: err instanceof Error ? err.message : String(err) })
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      <p className="text-ergo-muted text-xs">
+        Lock tokens you already hold: team tokens, a treasury, or liquidity-pool (LP) tokens to prove liquidity can’t be pulled. Irrevocable; the beneficiary
+        claims on schedule from Create → My locks.
+      </p>
+      <div>
+        <span className={label}>Token</span>
+        <select className={input} value={tokenId} onChange={(e) => setTokenId(e.target.value)} disabled={!balances}>
+          <option value="">{wallet.status === 'connected' ? (balances ? 'Choose a token from your wallet' : 'Loading your wallet…') : 'Connect your wallet first'}</option>
+          {ids.map((id) => (
+            <option key={id} value={id}>
+              {meta[id]?.name ?? `${id.slice(0, 10)}…`} · {formatRawAmount(balances![id], Number(meta[id]?.decimals ?? 0), 4)}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <span className={label}>Amount (or “max”)</span>
+        <input className={input} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" />
+      </div>
+      <div>
+        <span className={label}>Beneficiary (who can claim it)</span>
+        <input className={`${input} font-mono text-xs`} value={address} onChange={(e) => setAddress(e.target.value)} />
+      </div>
+      <ScheduleEditor draft={draft} onChange={setDraft} />
+      {typeof sched !== 'string' && now != null && <p className="text-xs text-ergo-muted">{scheduleSummary(sched, decimals, now)}</p>}
+      {problem && (amount || tokenId) && <p className="text-xs text-ergo-muted">{problem}</p>}
+      <SubmitButton ready={!problem} busy={step.kind === 'busy'} text="Lock tokens" />
+      <Result step={step} onReset={() => (setStep({ kind: 'idle' }), setAmount(''))} />
     </form>
   )
 }
@@ -347,7 +519,7 @@ export function Create() {
           </button>
         ))}
       </div>
-      <div className="max-w-xl bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-4">{tab === 'token' ? <TokenForm /> : <NftForm config={config} />}</div>
+      <div className="max-w-xl bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-4">{tab === 'token' ? <TokenForm config={config} /> : tab === 'lock' ? <LockExistingForm config={config} /> : tab === 'locks' ? <MyLocks /> : <NftForm config={config} />}</div>
     </div>
   )
 }

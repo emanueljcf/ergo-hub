@@ -1,3 +1,4 @@
+import { LockedSupply } from '../components/TokenLocks.tsx'
 import { useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
@@ -675,6 +676,8 @@ export function TokenDetail() {
               </ErrorBoundary>
             </section>
           )}
+
+          {!isErg && data.tokenId && <LockedSupply tokenId={data.tokenId} symbol={data.symbol} />}
 
           {/* ERG's holder distribution lives on Chain Metrics. */}
           {!isErg && (

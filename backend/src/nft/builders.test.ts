@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { NFT_OFFER_CONTRACT, NFT_SALE_CONTRACT } from './contractTrees.js'
+import { NFT_OFFER_CONTRACT, NFT_SALE_CONTRACT, TOKEN_LOCK_CONTRACT } from './contractTrees.js'
 import { addressToErgoTree, base58ToHex } from '../ergo/address.js'
 import { SKYHARBOR_SALE_ADDRESS, SKYHARBOR_SERVICE_TREE_B58 } from './market.js'
 
@@ -232,5 +232,180 @@ describe('mint builders', () => {
     assert.equal(fee.ergoTree, hub.tree)
     assert.equal(fee.value, '200000000')
     assert.equal(fee.additionalRegisters.R4, `0e10${batchId}`)
+  })
+})
+
+// Token locks / vesting (contracts/lock.es, frontend/src/lib/tokenLock.ts).
+const lockPath = new URL('../../../frontend/src/lib/tokenLock.ts', import.meta.url).href
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const lk = (await import(lockPath)) as any
+const LOCK_TREE = TOKEN_LOCK_CONTRACT.ergoTree
+const CTX_HEIGHT = 1_930_610 // the test headers' tip
+
+function canSign(tx: BuiltTx, signers: Party[]) {
+  try {
+    sign(tx, signers)
+    return true
+  } catch (err) {
+    if (process.env.DEBUG_NFT_TESTS) console.error('sign failed:', String(err).slice(0, 400))
+    return false
+  }
+}
+
+const regsOf = (hexes: Record<string, string>) =>
+  Object.fromEntries(Object.entries(hexes).map(([k, v]) => [Number(k.slice(1)), w.Constant.decode_from_base16(v)]))
+
+// A lock box holding `held` of a fresh token under `schedule`.
+function lockBox(beneficiary: Party, schedule: { start: number; period: number; step: bigint; total: bigint }, held = schedule.total, tokenId = createHash('sha256').update(`tok${n++}`).digest('hex')) {
+  const s = { beneficiaryPk: beneficiary.pk, ...schedule }
+  const box = mkBox(1_000_000n, LOCK_TREE, [[tokenId, held]], regsOf(lk.lockRegisters(s)))
+  return { ...eip12(box), schedule: s, tokenId }
+}
+
+describe('token lock / vesting', () => {
+  const vesting = { start: CTX_HEIGHT - 250, period: 100, step: 10n, total: 100n } // 3 unlocks so far: 30 free
+
+  test('schedule math matches the contract', () => {
+    assert.equal(lk.unlockedAt(vesting, CTX_HEIGHT + 1), 30n)
+    assert.equal(lk.unlockedAt(vesting, vesting.start - 1), 0n)
+    assert.equal(lk.unlockedAt(vesting, vesting.start), 10n)
+    assert.equal(lk.unlockedAt(vesting, vesting.start + 10_000), 100n)
+    assert.equal(lk.fullyUnlockedAt(vesting), vesting.start + 900)
+    assert.equal(lk.unlockedAt({ start: 5, period: 1, step: 3n, total: 10n }, 8), 10n) // last release is partial
+  })
+
+  test('mint with allocations: creator first (with the EIP-4 name), then a send and a vesting lock', () => {
+    const creator = new Party()
+    const team = new Party()
+    const friend = new Party()
+    const schedule = { beneficiaryPk: team.pk, start: CTX_HEIGHT + 21_600, period: 21_600, step: 50_000n, total: 200_000n }
+    const { tx, tokenId } = mint.mintTx({
+      wallet: wallet(creator, ERG),
+      name: 'Vested',
+      description: '',
+      decimals: 0,
+      amount: 1_000_000n,
+      allocations: [
+        { kind: 'send', ergoTree: friend.tree, amount: 100_000n },
+        { kind: 'lock', lockErgoTree: LOCK_TREE, schedule },
+      ],
+    })
+    const signed = sign(tx, [creator])
+    const [mine, sent, locked] = [0, 1, 2].map((i) => outBox(signed, i))
+    assert.equal(text(mine.additionalRegisters.R4), 'Vested')
+    assert.deepEqual([mine, sent, locked].map((b) => b.assets[0]), [700_000n, 100_000n, 200_000n].map((a) => ({ tokenId, amount: String(a) })))
+    assert.equal(sent.ergoTree, friend.tree)
+    assert.equal(locked.ergoTree, LOCK_TREE)
+    assert.equal(locked.additionalRegisters.R4, `07${team.pk}`)
+  })
+
+  test('mint refuses to hand out the whole supply (the creator box carries the name)', () => {
+    const creator = new Party()
+    assert.throws(() =>
+      mint.mintTx({ wallet: wallet(creator, ERG), name: 'X', description: '', decimals: 0, amount: 10n, allocations: [{ kind: 'send', ergoTree: creator.tree, amount: 10n }] }),
+    )
+  })
+
+  test('beneficiary claims what has unlocked; the rest is re-locked, tagged', () => {
+    const team = new Party()
+    const lock = lockBox(team, vesting)
+    const tx = lk.claimTx({ wallet: wallet(team, ERG), lock })
+    const signed = sign(tx, [team])
+    const relock = outBox(signed, 0)
+    assert.equal(relock.ergoTree, LOCK_TREE)
+    assert.equal(relock.assets[0].amount, '70')
+    assert.equal(relock.additionalRegisters.R9, `0e20${lock.boxId}`)
+  })
+
+  test('a re-locked box keeps vesting: it can be claimed again later under the same schedule', () => {
+    const team = new Party()
+    const lock = lockBox(team, { ...vesting, start: CTX_HEIGHT - 650 }) // 7 unlocks: 70 free
+    const signed = sign(lk.claimTx({ wallet: wallet(team, ERG), lock }), [team])
+    assert.equal(outBox(signed, 0).assets[0].amount, '30')
+  })
+
+  test('once fully unlocked, everything can be taken and nothing re-locked', () => {
+    const team = new Party()
+    const lock = lockBox(team, { ...vesting, start: CTX_HEIGHT - 5_000 })
+    const tx = lk.claimTx({ wallet: wallet(team, ERG), lock })
+    assert.ok(!tx.outputs.some((o: { ergoTree: string }) => o.ergoTree === LOCK_TREE))
+    assert.ok(canSign(tx, [team]))
+  })
+
+  test('a plain time lock (step = total) frees nothing before its date', () => {
+    const team = new Party()
+    const lock = lockBox(team, { start: CTX_HEIGHT + 100, period: 1, step: 100n, total: 100n })
+    assert.throws(() => lk.claimTx({ wallet: wallet(team, ERG), lock }), /Nothing has unlocked/)
+  })
+
+  // ---- attacks: each must fail to sign ----
+
+  const tamper = (tx: BuiltTx & { outputs: { assets: { tokenId: string; amount: string }[]; additionalRegisters: Record<string, string> }[] }, f: (o: (typeof tx.outputs)[number]) => void) => {
+    const copy = JSON.parse(JSON.stringify(tx))
+    f(copy.outputs[0])
+    return copy
+  }
+
+  test('attack: taking more than has unlocked', () => {
+    const team = new Party()
+    const lock = lockBox(team, vesting)
+    const tx = lk.claimTx({ wallet: wallet(team, ERG), lock })
+    const bad = tamper(tx, (o) => (o.assets[0].amount = '60')) // 10 tokens too many to the change
+    bad.outputs[1].assets.find((a: { tokenId: string }) => a.tokenId === lock.tokenId).amount = '40'
+    assert.equal(canSign(bad, [team]), false)
+  })
+
+  test('attack: re-locking under a changed schedule (earlier start, bigger step)', () => {
+    const team = new Party()
+    const lock = lockBox(team, vesting)
+    const tx = lk.claimTx({ wallet: wallet(team, ERG), lock })
+    assert.equal(canSign(tamper(tx, (o) => (o.additionalRegisters.R5 = lk.encodeInt(vesting.start - 100_000))), [team]), false)
+    assert.equal(canSign(tamper(tx, (o) => (o.additionalRegisters.R7 = '05c801')), [team]), false)
+  })
+
+  test('attack: one re-lock standing for two identical lock boxes', () => {
+    const team = new Party()
+    const a = lockBox(team, vesting)
+    const b = lockBox(team, vesting, 100n, a.tokenId)
+    const tx = lk.claimTx({ wallet: wallet(team, ERG), lock: a })
+    // Spend b too, and send all its 100 tokens to the wallet with no re-lock
+    // of its own: a's re-lock (tagged with a's id) must not count for b.
+    const both = JSON.parse(JSON.stringify(tx))
+    const { schedule: _s, tokenId: _t, ...bBox } = b
+    both.inputs.splice(1, 0, { ...bBox, extension: {} })
+    const change = both.outputs[1]
+    const t = change.assets.find((x: { tokenId: string }) => x.tokenId === a.tokenId)
+    t.amount = String(BigInt(t.amount) + 100n)
+    change.value = String(BigInt(change.value) + 1_000_000n)
+    assert.equal(canSign(both, [team]), false)
+    // Control: the same two boxes, each with its own tagged re-lock, is fine.
+    const ok = JSON.parse(JSON.stringify(both))
+    ok.outputs[1] = JSON.parse(JSON.stringify(tx.outputs[1]))
+    ok.outputs.splice(1, 0, { ...JSON.parse(JSON.stringify(tx.outputs[0])), additionalRegisters: { ...tx.outputs[0].additionalRegisters, R9: `0e20${b.boxId}` } })
+    const okChange = ok.outputs[2]
+    okChange.assets.find((x: { tokenId: string }) => x.tokenId === a.tokenId).amount = String(BigInt(okChange.assets.find((x: { tokenId: string }) => x.tokenId === a.tokenId).amount) + 30n)
+    assert.equal(canSign(ok, [team]), true)
+  })
+
+  test('attack: someone other than the beneficiary claiming', () => {
+    const team = new Party()
+    const thief = new Party()
+    const lock = lockBox(team, { ...vesting, start: CTX_HEIGHT - 5_000 })
+    const tx = lk.claimTx({ wallet: wallet(thief, ERG), lock })
+    assert.equal(canSign(tx, [thief]), false)
+  })
+
+  test('lock tokens already in the wallet (e.g. LP tokens)', () => {
+    const owner = new Party()
+    const lp = '22'.repeat(32)
+    const tx = lk.lockExistingTx({
+      wallet: wallet(owner, ERG, [[lp, 500n]]),
+      lockErgoTree: LOCK_TREE,
+      tokenId: lp,
+      schedule: { beneficiaryPk: owner.pk, start: CTX_HEIGHT + 100_000, period: 1, step: 500n, total: 500n },
+    })
+    const signed = sign(tx, [owner])
+    assert.equal(outBox(signed, 0).ergoTree, LOCK_TREE)
+    assert.deepEqual(outBox(signed, 0).assets, [{ tokenId: lp, amount: '500' }])
   })
 })

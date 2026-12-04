@@ -5,6 +5,7 @@
 import { assembleTx, encodeBytes, MIN_BOX, type OutputSpec } from './ergoTx.ts'
 import type { Wallet } from './nftMarket.ts'
 import { addressToErgoTree } from './rosenBridge.ts'
+import { lockRegisters, validateSchedule, type LockSchedule } from './tokenLock.ts'
 
 const utf8Hex = (s: string) => [...new TextEncoder().encode(s)].map((b) => b.toString(16).padStart(2, '0')).join('')
 const vlqHex = (n: number) => {
@@ -42,6 +43,10 @@ export interface HostingFee {
   batchId: string
 }
 
+// Part of a new token's supply that doesn't go to the creator's wallet:
+// sent to another address, or locked under a schedule (lib/tokenLock.ts).
+export type Allocation = { kind: 'send'; ergoTree: string; amount: bigint } | { kind: 'lock'; lockErgoTree: string; schedule: LockSchedule }
+
 export interface MintParams {
   wallet: Wallet
   name: string
@@ -50,6 +55,7 @@ export interface MintParams {
   amount: bigint // smallest units (supply × 10^decimals)
   nft?: NftMedia
   hosting?: HostingFee
+  allocations?: Allocation[] // the creator keeps whatever these don't take
 }
 
 // A new token's id is its transaction's first input's box id, known only
@@ -65,14 +71,36 @@ export function mintTx(p: MintParams) {
     registers.R8 = encodeBytes(p.nft.sha256 ?? '')
     registers.R9 = p.nft.kind === 'audio' && p.nft.coverUrl ? encodeTextPair(p.nft.url, p.nft.coverUrl) : encodeText(p.nft.url)
   }
-  const outputs: OutputSpec[] = [{ value: MIN_BOX, ergoTree: p.wallet.changeErgoTree, registers }]
+  // Minted amounts per output, filled in once the token id is known.
+  const minted: bigint[] = []
+  const outputs: OutputSpec[] = []
+  const allocations = p.allocations ?? []
+  const allocated = allocations.reduce((sum, a) => sum + (a.kind === 'send' ? a.amount : a.schedule.total), 0n)
+  // The creator's box comes first and always holds some of the token:
+  // explorers and wallets read a token's name and decimals (EIP-4) from the
+  // first output that received it, and a lock box's registers mean
+  // something else.
+  if (allocated >= p.amount) throw new Error('Keep at least part of the supply in your own wallet')
+  outputs.push({ value: MIN_BOX, ergoTree: p.wallet.changeErgoTree, registers })
+  minted.push(p.amount - allocated)
+  for (const a of allocations) {
+    if (a.kind === 'send') {
+      outputs.push({ value: MIN_BOX, ergoTree: a.ergoTree })
+      minted.push(a.amount)
+    } else {
+      const problem = validateSchedule(a.schedule)
+      if (problem) throw new Error(problem)
+      outputs.push({ value: MIN_BOX, ergoTree: a.lockErgoTree, registers: lockRegisters(a.schedule) })
+      minted.push(a.schedule.total)
+    }
+  }
   if (p.hosting) {
     const tree = addressToErgoTree(p.hosting.address)
     outputs.push({ value: p.hosting.nano, ergoTree: tree, registers: { R4: encodeBytes(p.hosting.batchId) } })
   }
   const tx = assembleTx({ forcedInputs: [], outputs, utxos: p.wallet.utxos, changeErgoTree: p.wallet.changeErgoTree, height: p.wallet.height })
   const tokenId = tx.inputs[0].boxId
-  tx.outputs[0].assets = [{ tokenId, amount: p.amount.toString() }]
+  minted.forEach((amount, i) => (tx.outputs[i].assets = [{ tokenId, amount: amount.toString() }]))
   return { tx, tokenId }
 }
 
@@ -92,6 +120,7 @@ export function kindOfFile(f: File): NftKind | null {
 
 export interface MintConfig {
   hosting: { enabled: boolean; feeAddress: string | null; feePerNftNano: string; maxBytes: number }
+  lock: { ergoTree: string; address: string }
 }
 
 export async function newHostingBatch(): Promise<{ batchId: string; feeAddress: string }> {

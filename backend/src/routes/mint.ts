@@ -1,5 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { MAX_MEDIA_BYTES } from '../mint/media.js'
+import { getLocks } from '../mint/locks.js'
+import { TOKEN_LOCK_CONTRACT } from '../nft/contractTrees.js'
 import { batchStatus, FEE_ADDRESS, FEE_PER_NFT_NANO, hostingEnabled, isBatchId, newBatch, upload, UploadError } from '../mint/hosting.js'
 
 // Bytes uploaded per client per day, in memory only (never logged or
@@ -26,7 +28,24 @@ export async function mintRoutes(app: FastifyInstance) {
 
   app.get('/config', async () => ({
     hosting: { enabled: hostingEnabled(), feeAddress: FEE_ADDRESS, feePerNftNano: String(FEE_PER_NFT_NANO), maxBytes: MAX_MEDIA_BYTES },
+    lock: { ergoTree: TOKEN_LOCK_CONTRACT.ergoTree, address: TOKEN_LOCK_CONTRACT.address },
   }))
+
+  // Live token locks, for one token (?tokenId=) or for wallet keys
+  // (?beneficiary=<33-byte key hex>,… up to 10).
+  app.get<{ Querystring: { tokenId?: string; beneficiary?: string } }>('/locks', async (req, reply) => {
+    const { tokenId, beneficiary } = req.query
+    if (tokenId && !/^[0-9a-f]{64}$/.test(tokenId)) return reply.code(400).send({ error: 'Invalid token id' })
+    const keys = beneficiary ? beneficiary.split(',') : []
+    if (keys.length > 10 || keys.some((k) => !/^0[23][0-9a-f]{64}$/.test(k))) return reply.code(400).send({ error: 'Invalid beneficiary key' })
+    if (!tokenId && keys.length === 0) return reply.code(400).send({ error: 'Pass tokenId or beneficiary' })
+    try {
+      const locks = await getLocks()
+      return locks.filter((l) => (!tokenId || l.assets[0].tokenId === tokenId) && (keys.length === 0 || keys.includes(l.schedule.beneficiaryPk)))
+    } catch {
+      return reply.code(503).send({ error: 'Couldn’t read locks right now' })
+    }
+  })
 
   app.post('/batch', async (_req, reply) => {
     if (!hostingEnabled()) return reply.code(503).send({ error: 'Hosting is not available right now' })
