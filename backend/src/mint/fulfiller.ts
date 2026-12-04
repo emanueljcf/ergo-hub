@@ -102,6 +102,32 @@ async function fulfilOne(req: ExBox, drop: OpenDrop, headers: NodeHeader[]): Pro
   return txId
 }
 
+// A request nobody fulfilled within its window: after REFUND_AFTER blocks
+// the contract lets anyone send it back to the buyer (minus the network
+// fee), in an output tagged with the request's id. No signature needed.
+const REFUND_AFTER = 30
+const REFUND_FEE = 1_100_000n
+// Ergo's standard miner-fee contract.
+const MINER_FEE_TREE = '1005040004000e36100204a00b08cd0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798ea02d192a39a8cc7a701730073011001020402d19683030193a38cc7b2a57300000193c2b2a57301007473027303830108cdeeac93b1a57304'
+async function refund(req: ExBox, headers: NodeHeader[]): Promise<string | null> {
+  if (headers[0].height <= req.creationHeight + REFUND_AFTER) return null
+  const buyerTree = decodeBytes(req.additionalRegisters.R4?.serializedValue)
+  if (!buyerTree) return null
+  const tagHex = `0e20${req.boxId}`
+  const value = BigInt(req.value)
+  const tx = {
+    inputs: [{ ...toEip12(req), extension: {} }],
+    dataInputs: [],
+    outputs: [
+      { value: String(value - REFUND_FEE), ergoTree: buyerTree, creationHeight: headers[0].height, assets: [], additionalRegisters: { R4: tagHex } },
+      { value: String(REFUND_FEE), ergoTree: MINER_FEE_TREE, creationHeight: headers[0].height, assets: [], additionalRegisters: {} },
+    ],
+  }
+  const ctx = new w.ErgoStateContext(w.PreHeader.from_block_header(w.BlockHeader.from_json(JSON.stringify(headers[0]))), w.BlockHeaders.from_json(headers as object[]))
+  const signed = w.Wallet.from_secrets(new w.SecretKeys()).sign_transaction(ctx, w.UnsignedTransaction.from_json(JSON.stringify(tx)), new w.ErgoBoxes(w.ErgoBox.from_json(JSON.stringify(toEip12(req)))), w.ErgoBoxes.empty())
+  return submitTx(JSON.parse(signed.to_json()))
+}
+
 async function cycle(): Promise<void> {
   const page = await getJson<{ items: ExBox[] }>(`/api/v1/boxes/unspent/byErgoTree/${MINT_REQUEST_CONTRACT.ergoTree}?offset=0&limit=100`)
   if (!page?.items.length) return
@@ -111,7 +137,18 @@ async function cycle(): Promise<void> {
     if (done.has(req.boxId)) continue
     const collection = decodeBytes(req.additionalRegisters.R5?.serializedValue)
     const drop = drops.find((d) => d.collectionId === collection && d.state.params.mode === 'random')
-    if (!drop) continue
+    if (!drop || headers[0].height > req.creationHeight + REFUND_AFTER) {
+      try {
+        const txId = await refund(req, headers)
+        if (txId) {
+          done.add(req.boxId)
+          console.log(`refunded mint request ${req.boxId.slice(0, 10)}… in ${txId.slice(0, 10)}…`)
+        }
+      } catch (err) {
+        console.error(`mint request ${req.boxId.slice(0, 10)}… refund failed:`, String(err).slice(0, 200))
+      }
+      continue
+    }
     try {
       const txId = await fulfilOne(req, drop, headers)
       if (txId) {

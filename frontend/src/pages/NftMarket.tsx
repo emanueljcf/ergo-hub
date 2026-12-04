@@ -7,6 +7,7 @@ import { useLightMeta, useNftActivity, useNftCollections, useNftMarket, useWalle
 import { ExternalLink } from 'lucide-react'
 import { VerifiedBadge } from '../components/VerifiedBadge.tsx'
 import { FindNft } from '../components/FindNft.tsx'
+import { DropsList } from '../components/DropsList.tsx'
 import { useShowSensitive } from '../hooks/useShowSensitive.ts'
 import { X } from 'lucide-react'
 import { NftImage } from '../components/NftImage.tsx'
@@ -16,6 +17,7 @@ import { formatRawAmount } from '../lib/spectrumSwap.ts'
 const TABS = [
   { key: 'market', label: 'Market' },
   { key: 'collections', label: 'Collections' },
+  { key: 'drops', label: 'Drops' },
   { key: 'mine', label: 'My NFTs' },
   { key: 'offers', label: 'Offers' },
   { key: 'find', label: 'Find unlisted NFTs' },
@@ -163,8 +165,8 @@ export function NftMarket() {
         ))}
       </div>
 
-      {error && !data && <p className="text-ergo-down text-sm">Couldn’t load the market right now.</p>}
-      {!data && !error && <p className="text-ergo-muted text-sm">Loading the market…</p>}
+      {error && !data && tab !== 'drops' && tab !== 'find' && <p className="text-ergo-down text-sm">Couldn’t load the market right now.</p>}
+      {!data && !error && tab !== 'drops' && tab !== 'find' && <p className="text-ergo-muted text-sm">Loading the market…</p>}
       {needWallet && (
         <div className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-6 text-center">
           <p className="text-ergo-muted text-sm mb-3">Connect your wallet to see your NFTs and offers.</p>
@@ -249,6 +251,8 @@ export function NftMarket() {
           )}
         </>
       )}
+
+      {tab === 'drops' && <DropsList />}
 
       {tab === 'find' && (
         <>

@@ -3,7 +3,7 @@ import { MAX_MEDIA_BYTES } from '../mint/media.js'
 import { getLocks } from '../mint/locks.js'
 import { dropDetail, DropError, listDrops, registerItems, requestStatus } from '../mint/drops.js'
 import { getServableMedia, isMediaLink } from '../nft/image.js'
-import { TOKEN_LOCK_CONTRACT } from '../nft/contractTrees.js'
+import { COLLECTION_DROP_CONTRACT, MINT_REQUEST_CONTRACT, TOKEN_LOCK_CONTRACT } from '../nft/contractTrees.js'
 import { batchStatus, FEE_ADDRESS, FEE_PER_NFT_NANO, hostingEnabled, isBatchId, newBatch, upload, UploadError } from '../mint/hosting.js'
 
 // Bytes uploaded per client per day, in memory only (never logged or
@@ -31,6 +31,8 @@ export async function mintRoutes(app: FastifyInstance) {
   app.get('/config', async () => ({
     hosting: { enabled: hostingEnabled(), feeAddress: FEE_ADDRESS, feePerNftNano: String(FEE_PER_NFT_NANO), maxBytes: MAX_MEDIA_BYTES },
     lock: { ergoTree: TOKEN_LOCK_CONTRACT.ergoTree, address: TOKEN_LOCK_CONTRACT.address },
+    drop: { ergoTree: COLLECTION_DROP_CONTRACT.ergoTree },
+    request: { ergoTree: MINT_REQUEST_CONTRACT.ergoTree },
   }))
 
   // Live token locks, for one token (?tokenId=) or for wallet keys

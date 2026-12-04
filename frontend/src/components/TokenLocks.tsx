@@ -30,7 +30,7 @@ export function useChainHeight(): number | null {
 }
 
 export const heightToDate = (height: number, now: number) => new Date(Date.now() + (height - now) * MS_PER_BLOCK)
-const dateToHeight = (date: Date, now: number) => now + Math.max(0, Math.round((date.getTime() - Date.now()) / MS_PER_BLOCK))
+export const dateToHeight = (date: Date, now: number) => now + Math.max(0, Math.round((date.getTime() - Date.now()) / MS_PER_BLOCK))
 const fmtDate = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 const isoDay = (d: Date) => d.toISOString().slice(0, 10)
 

@@ -185,6 +185,8 @@ export function kindOfFile(f: File): NftKind | null {
 export interface MintConfig {
   hosting: { enabled: boolean; feeAddress: string | null; feePerNftNano: string; maxBytes: number }
   lock: { ergoTree: string; address: string }
+  drop: { ergoTree: string }
+  request: { ergoTree: string }
 }
 
 export async function newHostingBatch(): Promise<{ batchId: string; feeAddress: string }> {

@@ -181,7 +181,7 @@ export interface CollectionInfo {
 const encText = (s: string) => encodeBytes(hex(utf8(s)))
 export const DROP_BOX_VALUE = 2_000_000n
 
-export function collectionIssuerTx(p: { wallet: Wallet; info: CollectionInfo }) {
+export function collectionIssuerTx(p: { wallet: Wallet; info: CollectionInfo; hosting?: { ergoTree: string; nano: bigint; batchId: string } }) {
   const r5 = encCollCollBytes([p.info.logoUrl, p.info.logoUrl, p.info.bannerUrl, p.info.category].map((s) => hex(utf8(s))))
   const value = MIN_BOX + DROP_BOX_VALUE + TX_FEE
   const issuer: OutputSpec = {
@@ -189,7 +189,9 @@ export function collectionIssuerTx(p: { wallet: Wallet; info: CollectionInfo }) 
     ergoTree: p.wallet.changeErgoTree,
     registers: { R4: encInt(1), R5: r5, R6: '0c3c0e0e00', R7: '05' + zz(-1n), R8: R8_EMPTY_INFO },
   }
-  return assembleTx({ forcedInputs: [], outputs: [issuer], utxos: p.wallet.utxos, changeErgoTree: p.wallet.changeErgoTree, height: p.wallet.height })
+  // Ergo Hub hosting of the item media, paid here (lib/mint.ts explains).
+  const fee: OutputSpec[] = p.hosting ? [{ value: p.hosting.nano, ergoTree: p.hosting.ergoTree, registers: { R4: encodeBytes(p.hosting.batchId) } }] : []
+  return assembleTx({ forcedInputs: [], outputs: [issuer, ...fee], utxos: p.wallet.utxos, changeErgoTree: p.wallet.changeErgoTree, height: p.wallet.height })
 }
 
 export function openDropTx(p: {

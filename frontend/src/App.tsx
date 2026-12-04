@@ -13,6 +13,7 @@ const AddressView = lazy(() => import('./pages/AddressView.tsx').then((m) => ({ 
 const ChainMetrics = lazy(() => import('./pages/ChainMetrics.tsx').then((m) => ({ default: m.ChainMetrics })))
 const RosenBridge = lazy(() => import('./pages/RosenBridge.tsx').then((m) => ({ default: m.RosenBridge })))
 const NftMarket = lazy(() => import('./pages/NftMarket.tsx').then((m) => ({ default: m.NftMarket })))
+const Drop = lazy(() => import('./pages/Drop.tsx').then((m) => ({ default: m.Drop })))
 const Create = lazy(() => import('./pages/Create.tsx').then((m) => ({ default: m.Create })))
 const Status = lazy(() => import('./pages/Status.tsx').then((m) => ({ default: m.Status })))
 
@@ -50,6 +51,7 @@ export default function App() {
         <Route path="/rosen" element={<RosenBridge />} />
         <Route path="/nfts" element={<NftMarket />} />
         <Route path="/create" element={<Create />} />
+        <Route path="/drop/:collectionId" element={<Drop />} />
         {/* Linked from the status dot in the sidebar/header, not the nav. */}
         <Route path="/status" element={<Status />} />
         {/* Hidden: reachable only by clicking a wallet address, not from the sidebar. */}
