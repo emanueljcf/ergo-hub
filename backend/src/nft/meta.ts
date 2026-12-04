@@ -38,6 +38,9 @@ export interface NftMeta {
   // not, so buying a SkyHarbor listing needs exactly these.
   issuerErgoTree: string | null
   issuerR4: number | null
+  // Tokens in the issuer box: under EIP-34, an NFT belongs to a collection
+  // when that collection's token is here (only its holder could mint it).
+  issuerTokens: string[]
 }
 
 interface Row {
@@ -52,12 +55,13 @@ interface Row {
   issuer_register: string | null
   issuer_tree: string | null
   issuer_r4: number | null
+  issuer_tokens: string | null
 }
 
 const getStmt = db.prepare<{ id: string }, Row>('SELECT * FROM nft_meta WHERE token_id = @id')
 const putStmt = db.prepare(
-  `INSERT OR REPLACE INTO nft_meta (token_id, name, description, image, collection, emission, decimals, royalties, issuer_register, issuer_tree, issuer_r4, fetched_at)
-   VALUES (@tokenId, @name, @description, @image, @collection, @emission, @decimals, @royalties, @issuerRegister, @issuerErgoTree, @issuerR4, @fetchedAt)`,
+  `INSERT OR REPLACE INTO nft_meta (token_id, name, description, image, collection, emission, decimals, royalties, issuer_register, issuer_tree, issuer_r4, issuer_tokens, fetched_at)
+   VALUES (@tokenId, @name, @description, @image, @collection, @emission, @decimals, @royalties, @issuerRegister, @issuerErgoTree, @issuerR4, @issuerTokensJson, @fetchedAt)`,
 )
 
 const fromRow = (r: Row): NftMeta => ({
@@ -72,11 +76,36 @@ const fromRow = (r: Row): NftMeta => ({
   issuerRegister: r.issuer_register,
   issuerErgoTree: r.issuer_tree,
   issuerR4: r.issuer_r4,
+  issuerTokens: r.issuer_tokens ? (JSON.parse(r.issuer_tokens) as string[]) : [],
 })
 
 export function getCachedMeta(tokenId: string): NftMeta | null {
   const r = getStmt.get({ id: tokenId })
+  if (r && r.issuer_tokens == null) queueIssuerTokens(tokenId)
   return r ? fromRow(r) : null
+}
+
+// Rows cached before issuer_tokens existed get it from one issuer-box read,
+// in the background.
+const setIssuerTokensStmt = db.prepare('UPDATE nft_meta SET issuer_tokens = @tokens WHERE token_id = @id')
+const issuerQueue = new Set<string>()
+let issuerDraining = false
+function queueIssuerTokens(tokenId: string): void {
+  issuerQueue.add(tokenId)
+  if (issuerDraining) return
+  issuerDraining = true
+  void (async () => {
+    try {
+      while (issuerQueue.size) {
+        const id = issuerQueue.values().next().value as string
+        issuerQueue.delete(id)
+        const issuer = await explorer<ExplorerBox>(`/api/v1/boxes/${id}`).catch(() => null)
+        setIssuerTokensStmt.run({ id, tokens: JSON.stringify(issuer ? issuer.assets.map((a) => a.tokenId) : []) })
+      }
+    } finally {
+      issuerDraining = false
+    }
+  })()
 }
 
 interface ExplorerBox {
@@ -196,8 +225,9 @@ async function fetchMeta(tokenId: string): Promise<NftMeta> {
       const r4 = issuer ? decode(issuer.additionalRegisters.R4?.serializedValue) : undefined
       return typeof r4 === 'number' ? r4 : null
     })(),
+    issuerTokens: issuer ? issuer.assets.map((a) => a.tokenId) : [],
   }
-  putStmt.run({ ...meta, royalties: JSON.stringify(meta.royalties), fetchedAt: Date.now() })
+  putStmt.run({ ...meta, royalties: JSON.stringify(meta.royalties), issuerTokensJson: JSON.stringify(meta.issuerTokens), fetchedAt: Date.now() })
   return meta
 }
 

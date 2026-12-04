@@ -183,12 +183,17 @@ for (const col of ['p2pk_total_nano', 'top10_nano', 'top100_nano']) {
   if (!holderSnapshotColumns.some((c) => c.name === col)) db.exec(`ALTER TABLE erg_holder_snapshots ADD COLUMN ${col} INTEGER`)
 }
 
-// nft_meta gained issuer_tree/issuer_r4 the day it was created; also add
-// them to a table created before that.
+// nft_meta gained issuer_tree/issuer_r4 (rows dropped and re-fetched), then
+// issuer_tokens (EIP-34 collection tokens; rows backfilled in place), the
+// day it was created.
 {
   const cols = db.prepare('PRAGMA table_info(nft_meta)').all() as { name: string }[]
   if (cols.length && !cols.some((c) => c.name === 'issuer_tree')) {
     db.exec('ALTER TABLE nft_meta ADD COLUMN issuer_tree TEXT; ALTER TABLE nft_meta ADD COLUMN issuer_r4 INTEGER; DELETE FROM nft_meta;')
+  }
+  if (cols.length && !cols.some((c) => c.name === 'issuer_tokens')) {
+    // Filled in per row by nft/meta.ts (one issuer-box read each), not dropped.
+    db.exec('ALTER TABLE nft_meta ADD COLUMN issuer_tokens TEXT')
   }
 }
 
@@ -278,6 +283,7 @@ db.exec(`
     issuer_register TEXT,
     issuer_tree TEXT,
     issuer_r4 INTEGER,
+    issuer_tokens TEXT,
     fetched_at INTEGER NOT NULL
   );
 

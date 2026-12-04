@@ -67,6 +67,7 @@ export function NftTradeModal({ nftId, listings, offers, ownedByMe, onClose, onD
   const myOffer = offers.find((o) => mine.has(o.buyer))
   const sortedOffers = [...offers].sort((a, b) => Number(BigInt(b.bidNano) - BigInt(a.bidNano)))
   const isOwner = ownedByMe || !!myListing
+  const onSkyHarbor = listings.some((l) => l.source === 'skyharbor')
   const royaltyPm = meta?.royalties.reduce((s, r) => s + r.perMille, 0) ?? 0
   const usd = (nano: string | bigint) => (ergUsd != null ? ` ≈ $${((Number(nano) / 1e9) * ergUsd).toFixed(2)}` : '')
 
@@ -212,13 +213,31 @@ export function NftTradeModal({ nftId, listings, offers, ownedByMe, onClose, onD
               </section>
             )}
 
-            {/* Offering */}
-            {!isOwner && (
+            {/* Offering. Not for NFTs listed on SkyHarbor: accepting an offer
+                means delivering the NFT, which their contract only releases
+                to the seller in a transaction of at most 3 outputs, too few
+                for a delivery plus royalties. */}
+            {!isOwner && onSkyHarbor && !myOffer && (
+              <section className="rounded-lg border border-ergo-border/60 p-3 opacity-60" aria-disabled="true">
+                <div className="text-xs text-ergo-muted mb-1">Make an offer</div>
+                <div className="flex gap-2">
+                  <input className={input} disabled placeholder="ERG" />
+                  <button type="button" disabled className={primary}>
+                    Offer
+                  </button>
+                </div>
+                <p className="text-ergo-muted text-[0.7rem] mt-2">
+                  Offers and counter-offers aren’t available for NFTs listed on SkyHarbor: their listings can only be bought at
+                  the listed price. If the owner moves it to Ergo Hub, offers open up.
+                </p>
+              </section>
+            )}
+            {!isOwner && (!onSkyHarbor || myOffer) && (
               <section className="rounded-lg border border-ergo-border p-3">
                 <div className="text-xs text-ergo-muted mb-1">{myOffer ? `Your offer: ${erg(myOffer.bidNano)} ERG` : 'Make an offer'}</div>
                 <div className="flex gap-2">
                   <input className={input} inputMode="decimal" placeholder="ERG" value={bidText} onChange={(e) => setBidText(e.target.value)} />
-                  <button type="button" disabled={busy || !meta || !bid} className={primary} onClick={() => bid && offer(bid)}>
+                  <button type="button" disabled={busy || !meta || !bid || onSkyHarbor} className={primary} onClick={() => bid && offer(bid)}>
                     {myOffer ? 'Change' : 'Offer'}
                   </button>
                 </div>
