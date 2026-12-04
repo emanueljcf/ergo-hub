@@ -38,7 +38,7 @@ export function FindNft({ query, onOpen, onCollection }: { query: string; onOpen
   return (
     <div className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-3 mb-4">
       <div className="flex items-center gap-2 text-xs text-ergo-muted mb-2">
-        Find NFT: everything on chain named “{q}”, listed or not
+        Everything on chain named “{q}”, listed or not
         {loading && <Loader2 size={12} className="animate-spin" />}
       </div>
       {data && data.collections.length > 0 && (
@@ -51,7 +51,7 @@ export function FindNft({ query, onOpen, onCollection }: { query: string; onOpen
           ))}
         </div>
       )}
-      {data && data.nfts.length === 0 && !loading && <p className="text-ergo-muted text-xs">No NFT on chain starts with that name.</p>}
+      {data && data.nfts.length === 0 && !loading && <p className="text-ergo-muted text-xs">No NFT on chain matches that name.</p>}
       {data && data.nfts.length > 0 && (
         <ul className="grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
           {data.nfts.map((n) => (

@@ -18,6 +18,7 @@ const TABS = [
   { key: 'collections', label: 'Collections' },
   { key: 'mine', label: 'My NFTs' },
   { key: 'offers', label: 'Offers' },
+  { key: 'find', label: 'Find unlisted NFTs' },
 ] as const
 type TabKey = (typeof TABS)[number]['key']
 
@@ -78,6 +79,7 @@ export function NftMarket() {
   const [verifiedOnly, setVerifiedOnly] = useState(false)
   const [showSensitive, setShowSensitive] = useShowSensitive()
   const [query, setQuery] = useState('')
+  const [findQuery, setFindQuery] = useState('')
   const [sort, setSort] = useState<SortKey>('new')
   const [source, setSource] = useState<'all' | 'hub' | 'skyharbor'>('all')
   const [shown, setShown] = useState(PAGE)
@@ -186,7 +188,7 @@ export function NftMarket() {
           <div className="flex flex-wrap items-center gap-3 mb-4">
             <label className="relative flex-1 min-w-[200px] max-w-md">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-ergo-muted" />
-              <input value={query} onChange={(e) => { setQuery(e.target.value); setShown(PAGE) }} placeholder="Search listings, or find any NFT by name or token id" className="w-full bg-ergo-panel border border-ergo-border rounded-md pl-8 pr-3 py-2 text-sm focus:outline-none focus:border-ergo-orange/60" />
+              <input value={query} onChange={(e) => { setQuery(e.target.value); setShown(PAGE) }} placeholder="Search listings by name, collection or token id" className="w-full bg-ergo-panel border border-ergo-border rounded-md pl-8 pr-3 py-2 text-sm focus:outline-none focus:border-ergo-orange/60" />
             </label>
             <div className="flex gap-1">
               {(['all', 'hub', 'skyharbor'] as const).map((s) => (
@@ -210,7 +212,6 @@ export function NftMarket() {
             </button>
             <span className="text-ergo-muted text-xs">{market.length.toLocaleString('en-US')} listed</span>
           </div>
-          <FindNft query={query} onOpen={(id) => setOpen(id)} onCollection={(id) => { setQuery(''); showCollection(id) }} />
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3">
             {market.slice(0, shown).map((l) => (
               <Card
@@ -245,6 +246,20 @@ export function NftMarket() {
               </button>
             </div>
           )}
+        </>
+      )}
+
+      {tab === 'find' && (
+        <>
+          <p className="text-ergo-muted text-sm mb-3 max-w-3xl">
+            Any NFT on chain, listed or not: search by name or paste a token id. Each result shows its collection; open it to make an offer, or follow the arrow to the
+            token on the chain explorer.
+          </p>
+          <label className="relative block max-w-md mb-4">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-ergo-muted" />
+            <input autoFocus value={findQuery} onChange={(e) => setFindQuery(e.target.value)} placeholder="NFT name or token id (3+ characters)" className="w-full bg-ergo-panel border border-ergo-border rounded-md pl-8 pr-3 py-2 text-sm focus:outline-none focus:border-ergo-orange/60" />
+          </label>
+          <FindNft query={findQuery} onOpen={(id) => setOpen(id)} onCollection={(id) => showCollection(id)} />
         </>
       )}
 

@@ -16,6 +16,12 @@ const searchStmt = db.prepare<{ like: string; prefix: string }, { token_id: stri
    WHERE name_lower LIKE @like ESCAPE '\\' AND decimals = 0 AND emission <= 10000
    ORDER BY (name_lower LIKE @prefix ESCAPE '\\') DESC, height ASC LIMIT 12`,
 )
+// NFTs this site has already seen (listings, wallets, earlier searches),
+// matched in any casing: covers names the Explorer's case-sensitive search
+// misses ("cyberegg" → "CyberEgg #184") until the token index is ready.
+const seenStmt = db.prepare<{ like: string }, { token_id: string; name: string }>(
+  `SELECT token_id, name FROM nft_meta WHERE lower(name) LIKE @like ESCAPE '\\' AND decimals = 0 LIMIT 12`,
+)
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`)
 
 export interface FoundNft {
@@ -85,9 +91,9 @@ async function search(q: string): Promise<FindResult> {
     const casings = [...new Set([query, titled, titled.replace(/\b(\p{L}{2,3})\b/gu, (w) => w.toUpperCase()), lower, query.toUpperCase()])]
     const lists = await Promise.all(casings.map(explorerSearch))
     const seen = new Set<string>()
+    const local = seenStmt.all({ like: `%${escapeLike(lower)}%` }).map((r) => ({ id: r.token_id, name: r.name, decimals: 0, emissionAmount: 1 }))
     // NFTs and small editions (serums, emotes), not fungible tokens.
-    candidates = lists
-      .flat()
+    candidates = [...lists.flat(), ...local]
       .filter((t) => t.decimals === 0 && t.emissionAmount <= 10_000 && !seen.has(t.id) && seen.add(t.id))
       .slice(0, 12)
       .map((t) => ({ id: t.id, name: t.name ?? 'Unnamed' }))
