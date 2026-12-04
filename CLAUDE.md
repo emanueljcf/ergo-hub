@@ -52,9 +52,14 @@ directly (no build step), without watch mode. **After changing backend code,
 restart it.** `npm run dev`/`dev:backend` would collide with it on :3002, so
 only run the frontend in dev:
 
+The frontend dev server (Vite, :5180) is a user service too, `ergo-hub-frontend`
+(`deploy/ergo-hub-frontend.service`), so the site stays up when a terminal or
+Claude session closes. Vite hot-reloads frontend edits; no restart needed.
+
 ```bash
 npm run install:all
-npm run dev:frontend     # frontend :5180, proxies /api to the service on :3002
+npm run site:restart     # frontend service (:5180, proxies /api to :3002)
+npm run site:logs
 npm run hub:restart      # after backend changes
 npm run hub:logs         # journalctl -f
 npm run hub:status

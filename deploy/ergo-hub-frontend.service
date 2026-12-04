@@ -1,0 +1,15 @@
+[Unit]
+Description=Ergo Hub frontend (Vite dev server on :5180, proxies /api to the backend)
+# Kept as a service so the site doesn't go down when a terminal or Claude
+# session that started `npm run dev:frontend` is closed.
+After=network-online.target ergo-hub-backend.service
+
+[Service]
+WorkingDirectory=/home/submarine/ergo-hub/frontend
+Environment=PATH=/home/submarine/.nvm/versions/node/v22.23.0/bin:/usr/bin:/bin
+ExecStart=/home/submarine/.nvm/versions/node/v22.23.0/bin/node node_modules/vite/bin/vite.js
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
