@@ -7,7 +7,9 @@ import { useWallet } from './useWallet.tsx'
 
 export interface ListingMeta {
   name: string
-  collection: string | null
+  collection: string
+  collectionId: string
+  verified: boolean
   hasImage: boolean
   royaltyPerMille: number
 }
@@ -115,7 +117,9 @@ export function useWalletSingles() {
 export interface LightMeta {
   name: string
   description: string | null
-  collection: string | null
+  collection: string
+  collectionId: string
+  verified: boolean
   hasImage: boolean
   emission: string | number | null
   decimals: string | number | null
@@ -149,4 +153,29 @@ export function useLightMeta(ids: string[]) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
   return meta
+}
+
+export interface CollectionSummary {
+  id: string
+  name: string
+  verified: boolean
+  listed: number
+  floorNano: string
+  coverNftId: string | null
+  coverHasImage: boolean
+}
+
+export function useNftCollections() {
+  const [data, setData] = useState<CollectionSummary[] | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    const load = () => fetchJson<CollectionSummary[]>('/api/nft/collections').then((d) => !cancelled && setData(d)).catch(() => {})
+    load()
+    const t = setInterval(load, 60_000)
+    return () => {
+      cancelled = true
+      clearInterval(t)
+    }
+  }, [])
+  return data
 }

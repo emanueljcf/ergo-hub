@@ -8,6 +8,7 @@ import { EXPLORER_URL } from '../ergo/explorerClient.js'
 import { ergoTreeToAddress } from '../ergo/address.js'
 import { NFT_OFFER_CONTRACT, NFT_SALE_CONTRACT } from './contractTrees.js'
 import { getCachedMeta, queueMeta } from './meta.js'
+import { collectionOf } from './collections.js'
 
 const require = createRequire(import.meta.url)
 const w = require('ergo-lib-wasm-nodejs') as typeof import('ergo-lib-wasm-nodejs')
@@ -152,11 +153,45 @@ export function getMarket() {
   if (!state) return null
   const metaOf = (id: string) => {
     const m = getCachedMeta(id)
-    return m ? { name: m.name, collection: m.collection, hasImage: !!m.image, royaltyPerMille: m.royalties.reduce((s, r) => s + r.perMille, 0) } : null
+    if (!m) return null
+    const c = collectionOf(m.name, m.issuerErgoTree ? addressOf(m.issuerErgoTree) : null)
+    return {
+      name: m.name,
+      collection: c.name,
+      collectionId: c.id,
+      verified: c.verified,
+      hasImage: !!m.image,
+      royaltyPerMille: m.royalties.reduce((s, r) => s + r.perMille, 0),
+    }
   }
   return {
     syncedAt: state.syncedAt,
     listings: state.listings.map((l) => ({ ...l, meta: metaOf(l.nftId) })),
     offers: state.offers.map((o) => ({ ...o, meta: metaOf(o.nftId) })),
   }
+}
+
+// One row per collection that has NFTs listed right now: cover, floor
+// price, how many are listed. Verified first, then busiest.
+export function getCollections() {
+  const market = getMarket()
+  if (!market) return null
+  const groups = new Map<string, { id: string; name: string; verified: boolean; listed: number; floorNano: bigint; coverNftId: string | null; coverHasImage: boolean }>()
+  for (const l of market.listings) {
+    if (!l.meta || l.reservedFor) continue
+    let g = groups.get(l.meta.collectionId)
+    if (!g) {
+      g = { id: l.meta.collectionId, name: l.meta.collection, verified: l.meta.verified, listed: 0, floorNano: BigInt(l.priceNano), coverNftId: null, coverHasImage: false }
+      groups.set(g.id, g)
+    }
+    g.listed++
+    if (BigInt(l.priceNano) < g.floorNano) g.floorNano = BigInt(l.priceNano)
+    if (!g.coverHasImage && l.meta.hasImage) {
+      g.coverNftId = l.nftId
+      g.coverHasImage = true
+    } else if (!g.coverNftId) g.coverNftId = l.nftId
+  }
+  return [...groups.values()]
+    .map((g) => ({ ...g, floorNano: g.floorNano.toString() }))
+    .sort((a, b) => Number(b.verified) - Number(a.verified) || b.listed - a.listed || a.name.localeCompare(b.name))
 }

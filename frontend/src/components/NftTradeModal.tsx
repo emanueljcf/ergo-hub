@@ -4,6 +4,7 @@ import { useWallet } from '../hooks/useWallet.tsx'
 import { usePrices } from '../hooks/usePrices.ts'
 import { getFreshBox, getFullMeta, getMarketConfig, loadWallet, signAndSubmit, type Listing, type Offer } from '../hooks/useNftMarket.ts'
 import { NftImage } from './NftImage.tsx'
+import { VerifiedBadge } from './VerifiedBadge.tsx'
 import { describeWalletError, formatRawAmount, parseDecimalToRaw } from '../lib/spectrumSwap.ts'
 import { addressToErgoTree, type WalletBox } from '../lib/rosenBridge.ts'
 import {
@@ -144,7 +145,12 @@ export function NftTradeModal({ nftId, listings, offers, ownedByMe, onClose, onD
         <div className="flex items-center justify-between px-4 py-3 border-b border-ergo-border">
           <div className="min-w-0">
             <h2 className="font-semibold truncate">{meta?.name ?? listings[0]?.meta?.name ?? offers[0]?.meta?.name ?? 'NFT'}</h2>
-            {meta?.collection && <div className="text-ergo-muted text-xs truncate">{meta.collection}</div>}
+            {meta?.collectionRef && (
+              <div className="flex items-center gap-1 text-ergo-muted text-xs min-w-0">
+                <span className="truncate">{meta.collectionRef.name}</span>
+                {meta.collectionRef.verified ? <VerifiedBadge size={13} /> : <span className="text-[0.65rem]">· unverified</span>}
+              </div>
+            )}
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-md hover:bg-white/5 text-ergo-muted" aria-label="Close">
             <X size={18} />
@@ -156,6 +162,14 @@ export function NftTradeModal({ nftId, listings, offers, ownedByMe, onClose, onD
             <NftImage tokenId={nftId} name={meta?.name ?? 'NFT'} hasImage={meta ? !!meta.image : true} className="w-full aspect-square rounded-lg" />
             <div className="text-xs text-ergo-muted mt-2 space-y-1">
               <div>Creator royalty: {meta ? `${(royaltyPm / 10).toFixed(1)}%` : '…'}</div>
+              {meta?.minter && (
+                <div>
+                  Minted by{' '}
+                  <a href={`https://explorer.ergoplatform.com/en/addresses/${meta.minter}`} target="_blank" rel="noopener noreferrer" className="font-mono hover:text-ergo-orange">
+                    {short(meta.minter)}
+                  </a>
+                </div>
+              )}
               <a href={`https://explorer.ergoplatform.com/en/token/${nftId}`} target="_blank" rel="noopener noreferrer" className="hover:text-ergo-orange inline-flex items-center gap-1 font-mono">
                 {short(nftId)} <ExternalLink size={10} />
               </a>

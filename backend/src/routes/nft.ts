@@ -1,8 +1,9 @@
 import type { FastifyInstance } from 'fastify'
 import { EXPLORER_URL } from '../ergo/explorerClient.js'
-import { addressToErgoTree, base58ToHex } from '../ergo/address.js'
+import { addressToErgoTree, base58ToHex, ergoTreeToAddress } from '../ergo/address.js'
+import { collectionOf } from '../nft/collections.js'
 import { NFT_OFFER_CONTRACT, NFT_SALE_CONTRACT } from '../nft/contractTrees.js'
-import { getMarket, SKYHARBOR_SALE_ADDRESS, SKYHARBOR_SERVICE_TREE_B58 } from '../nft/market.js'
+import { getCollections, getMarket, SKYHARBOR_SALE_ADDRESS, SKYHARBOR_SERVICE_TREE_B58 } from '../nft/market.js'
 import { getCachedMeta, getMeta, queueMeta } from '../nft/meta.js'
 import { getNftImage } from '../nft/image.js'
 
@@ -27,6 +28,12 @@ export async function nftRoutes(app: FastifyInstance) {
     return market
   })
 
+  app.get('/collections', async (_req, reply) => {
+    const c = getCollections()
+    if (!c) return reply.code(503).send({ error: 'The marketplace is still loading' })
+    return c
+  })
+
   // Light metadata for a grid (no issuer register), for up to 100 tokens.
   // Missing ones are fetched in the background; poll again.
   app.get('/meta', async (req, reply) => {
@@ -39,7 +46,10 @@ export async function nftRoutes(app: FastifyInstance) {
     const out: Record<string, unknown> = {}
     for (const id of ids) {
       const m = getCachedMeta(id)
-      if (m) out[id] = { name: m.name, description: m.description, collection: m.collection, hasImage: !!m.image, emission: m.emission, decimals: m.decimals, royalties: m.royalties }
+      if (m) {
+        const c = collectionOf(m.name, m.issuerErgoTree ? ergoTreeToAddress(m.issuerErgoTree, m.issuerErgoTree.startsWith('0008cd') ? 1 : 3) : null)
+        out[id] = { name: m.name, description: m.description, collection: c.name, collectionId: c.id, verified: c.verified, hasImage: !!m.image, emission: m.emission, decimals: m.decimals, royalties: m.royalties }
+      }
     }
     return out
   })
@@ -51,7 +61,8 @@ export async function nftRoutes(app: FastifyInstance) {
     if (!HEX64.test(tokenId)) return reply.code(400).send({ error: 'invalid token id' })
     const m = await getMeta(tokenId)
     if (!m) return reply.code(502).send({ error: 'Couldn’t load this token’s metadata right now' })
-    return m
+    const minter = m.issuerErgoTree ? ergoTreeToAddress(m.issuerErgoTree, m.issuerErgoTree.startsWith('0008cd') ? 1 : 3) : null
+    return { ...m, minter, collectionRef: collectionOf(m.name, minter) }
   })
 
   app.get('/image/:tokenId', async (req, reply) => {

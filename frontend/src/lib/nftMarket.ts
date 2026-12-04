@@ -32,6 +32,8 @@ export interface FullMeta {
   issuerRegister: string | null
   issuerErgoTree: string | null
   issuerR4: number | null
+  minter?: string | null
+  collectionRef?: { id: string; name: string; verified: boolean }
 }
 
 export interface Wallet {

@@ -3,13 +3,16 @@ import { useSearchParams } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { usePrices } from '../hooks/usePrices.ts'
-import { useLightMeta, useNftMarket, useWalletSingles, type Listing, type Offer } from '../hooks/useNftMarket.ts'
+import { useLightMeta, useNftCollections, useNftMarket, useWalletSingles, type Listing, type Offer } from '../hooks/useNftMarket.ts'
+import { VerifiedBadge } from '../components/VerifiedBadge.tsx'
+import { X } from 'lucide-react'
 import { NftImage } from '../components/NftImage.tsx'
 import { NftTradeModal } from '../components/NftTradeModal.tsx'
 import { formatRawAmount } from '../lib/spectrumSwap.ts'
 
 const TABS = [
   { key: 'market', label: 'Market' },
+  { key: 'collections', label: 'Collections' },
   { key: 'mine', label: 'My NFTs' },
   { key: 'offers', label: 'Offers' },
 ] as const
@@ -54,6 +57,11 @@ export function NftMarket() {
   const [params, setParams] = useSearchParams()
   const tab: TabKey = TABS.some((t) => t.key === params.get('tab')) ? (params.get('tab') as TabKey) : 'market'
   const setTab = (k: TabKey) => setParams(k === 'market' ? {} : { tab: k }, { replace: true })
+  // ?c=<collection id>: the Market tab showing one collection only.
+  const collectionFilter = params.get('c')
+  const showCollection = (id: string | null) => setParams(id ? { c: id } : {}, { replace: false })
+  const collections = useNftCollections()
+  const [verifiedOnly, setVerifiedOnly] = useState(false)
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<SortKey>('new')
   const [source, setSource] = useState<'all' | 'hub' | 'skyharbor'>('all')
@@ -75,6 +83,8 @@ export function NftMarket() {
   const market = useMemo(() => {
     const q = query.trim().toLowerCase()
     let list = listings.filter((l) => !l.reservedFor || mine.has(l.reservedFor))
+    if (collectionFilter) list = list.filter((l) => l.meta?.collectionId === collectionFilter)
+    if (verifiedOnly) list = list.filter((l) => l.meta?.verified)
     if (source !== 'all') list = list.filter((l) => l.source === source)
     if (q) list = list.filter((l) => (l.meta?.name ?? '').toLowerCase().includes(q) || (l.meta?.collection ?? '').toLowerCase().includes(q) || l.nftId.startsWith(q))
     const price = (l: Listing) => BigInt(l.priceNano)
@@ -82,7 +92,7 @@ export function NftMarket() {
     else if (sort === 'high') list = [...list].sort((a, b) => (price(a) > price(b) ? -1 : 1))
     else list = [...list].sort((a, b) => b.creationHeight - a.creationHeight)
     return list
-  }, [listings, mine, query, sort, source])
+  }, [listings, mine, query, sort, source, collectionFilter, verifiedOnly])
 
   // Names and images for the cards on screen load first (the backend fills
   // the rest of the market's metadata in the background).
@@ -109,7 +119,7 @@ export function NftMarket() {
   const hasImageOf = (id: string) => byNft.get(id)?.listings[0]?.meta?.hasImage ?? byNft.get(id)?.offers[0]?.meta?.hasImage ?? walletMeta[id]?.hasImage ?? true
 
   const pill = (on: boolean) => `text-xs font-semibold px-2.5 py-1 rounded-full transition-colors ${on ? 'bg-ergo-orange/15 text-ergo-orange' : 'text-ergo-muted hover:text-ergo-text'}`
-  const needWallet = wallet.status !== 'connected' && tab !== 'market'
+  const needWallet = wallet.status !== 'connected' && (tab === 'mine' || tab === 'offers')
 
   return (
     <div className="px-3 py-4 md:px-6 md:py-6">
@@ -141,6 +151,16 @@ export function NftMarket() {
 
       {data && tab === 'market' && (
         <>
+          {collectionFilter && (
+            <div className="flex items-center gap-2 mb-3">
+              <span className="text-ergo-muted text-sm">Collection:</span>
+              <span className="font-semibold">{collections?.find((c) => c.id === collectionFilter)?.name ?? listings.find((l) => l.meta?.collectionId === collectionFilter)?.meta?.collection ?? '…'}</span>
+              {(collections?.find((c) => c.id === collectionFilter)?.verified ?? false) && <VerifiedBadge size={16} />}
+              <button type="button" onClick={() => showCollection(null)} className="ml-1 p-1 rounded hover:bg-white/5 text-ergo-muted" aria-label="Show all collections">
+                <X size={14} />
+              </button>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-3 mb-4">
             <label className="relative flex-1 min-w-[200px] max-w-md">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-ergo-muted" />
@@ -160,6 +180,9 @@ export function NftMarket() {
                 </option>
               ))}
             </select>
+            <button type="button" className={pill(verifiedOnly)} onClick={() => setVerifiedOnly((v) => !v)}>
+              Verified only
+            </button>
             <span className="text-ergo-muted text-xs">{market.length.toLocaleString('en-US')} listed</span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3">
@@ -170,7 +193,14 @@ export function NftMarket() {
                 name={l.meta?.name ?? visibleMeta[l.nftId]?.name ?? `${l.nftId.slice(0, 8)}…`}
                 hasImage={l.meta?.hasImage ?? visibleMeta[l.nftId]?.hasImage ?? true}
                 badge={l.reservedFor ? 'Counter-offer' : l.source === 'skyharbor' ? 'SkyHarbor' : undefined}
-                top={(l.meta?.collection ?? visibleMeta[l.nftId]?.collection) ? <div className="text-ergo-muted text-[0.7rem] truncate">{l.meta?.collection ?? visibleMeta[l.nftId]?.collection}</div> : null}
+                top={
+                  (l.meta?.collection ?? visibleMeta[l.nftId]?.collection) ? (
+                    <div className="flex items-center gap-1 text-ergo-muted text-[0.7rem] min-w-0">
+                      <span className="truncate">{l.meta?.collection ?? visibleMeta[l.nftId]?.collection}</span>
+                      {(l.meta?.verified ?? visibleMeta[l.nftId]?.verified) && <VerifiedBadge size={12} />}
+                    </div>
+                  ) : null
+                }
                 bottom={
                   <div className="flex items-baseline justify-between gap-1">
                     <span className="font-mono text-sm">{erg(l.priceNano)} ERG</span>
@@ -188,6 +218,46 @@ export function NftMarket() {
               </button>
             </div>
           )}
+        </>
+      )}
+
+      {tab === 'collections' && (
+        <>
+          <div className="flex items-center gap-3 mb-4">
+            <button type="button" className={pill(verifiedOnly)} onClick={() => setVerifiedOnly((v) => !v)}>
+              Verified only
+            </button>
+            <span className="text-ergo-muted text-xs">Collections with NFTs for sale right now</span>
+          </div>
+          {!collections ? (
+            <p className="text-ergo-muted text-sm">Loading collections…</p>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3">
+              {collections
+                .filter((c) => (verifiedOnly ? c.verified : c.listed >= 2 || c.verified))
+                .map((c) => (
+                  <Card
+                    key={c.id}
+                    id={c.coverNftId ?? ''}
+                    name={c.name}
+                    hasImage={!!c.coverNftId && c.coverHasImage}
+                    top={c.verified ? <div className="flex items-center gap-1 text-[0.7rem] text-ergo-orange"><VerifiedBadge size={12} /> Verified</div> : null}
+                    bottom={
+                      <div className="flex items-baseline justify-between gap-1 text-xs">
+                        <span className="text-ergo-muted">Floor <span className="font-mono text-ergo-text">{erg(c.floorNano)} ERG</span></span>
+                        <span className="text-ergo-muted">{c.listed} listed</span>
+                      </div>
+                    }
+                    onClick={() => showCollection(c.id)}
+                  />
+                ))}
+            </div>
+          )}
+          <p className="text-ergo-muted text-[0.7rem] mt-4 max-w-3xl">
+            A collection is the NFTs sharing a base name (minus their numbering) that were minted from the same address, so a
+            copycat using a known name shows up separately. Verified collections are checked by this site and can span several
+            minting addresses. Single listings are left out here; they’re all in Market.
+          </p>
         </>
       )}
 
