@@ -47,3 +47,16 @@ test('verified: by collection token, by minter + name, or by exact token list', 
   assert.equal(collectionOf(nft('Diver #1', 'script:service'), verified).id, 'divers')
   assert.equal(collectionOf({ ...nft('Diver #1', 'script:service'), tokenId: 'copy' }, verified).verified, false)
 })
+
+// Against the real verified list (data/verifiedCollections.ts).
+test('a Jackhammer the game mints later is verified with no list update; copies are not', () => {
+  const fresh = collectionOf(nft('Ergonium Jackhammer #2731', 'script:2a3f0d94786d98e6', { tokenId: 'brand-new-token' }))
+  assert.deepEqual([fresh.id, fresh.verified], ['cyberverse-tradable-items', true])
+  const copy = collectionOf(nft('Ergonium Jackhammer #5', 'script:bc310626e06a6cef', { tokenId: 'someone-elses-copy' }))
+  assert.equal(copy.verified, false)
+})
+
+test('Mini Champs: only the wallet the owner confirmed', () => {
+  assert.equal(collectionOf(nft('Mini Champs #1', '9fwW7V1kYtktNg91wyW6n9TTFUCTgjqhiceiGYp3fFPevrNNZ7r')).id, 'mini-champs')
+  assert.equal(collectionOf(nft('Mini Champs #1', '9h4mVa5wA6NjKqn75eSx9LmSF2xo4wjx7onV3Xc5')).verified, false)
+})

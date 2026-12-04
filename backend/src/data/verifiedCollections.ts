@@ -65,12 +65,19 @@ export const VERIFIED_COLLECTIONS: VerifiedCollection[] = [
       '106c5f873492748c3a8b59a87dfccc6492bf9225640c23cb2d544389cf085e6e', // [CyberVerse] Emotes
       '172a0859fee36d4692976ddc383bc1eb10cba7b476978647e597684530344bfc', // CyberEgg (Mew)
     ],
-    // CyberEgg #0-#298 and #301-#3000 from the project's wallets; Jackhammers
-    // from the game contract. (Mints reusing the eggs' numbers are copies.)
+    // CyberEgg #0-#298 and #301-#3000 from the project's wallets (598 eggs
+    // from another wallet repeating #0-#298 are copies, confirmed by the
+    // owner); Jackhammers #101-#2600 and any new ones from the game contract.
     minters: [GAME_CONTRACT, '9ewZeC2oQxHWD5A81xSkcW5gVPDySx5pDaUNXC8vQQLm2RwhWkD', '9heWKeEcLG7D2V6dTFM1SoE2UpTL2jYCbDFC64nVUfnLNMtEhHX'],
     names: [/^cyberegg\b/i, /jackhammer/i],
-    // [CyberVerse] emotes and CyberVerse skins minted through a shared
-    // minting service before the emotes collection token existed: by id.
+    // By id, everything the project minted through a shared minting
+    // service (not safe to match by name): [CyberVerse] emotes and
+    // CyberVerse skins from before the emotes collection token; Ergonium and
+    // Cyberium Jackhammer #1-#100 (minted first, block ~1,059,100) and
+    // Ergonium #2601-#2630 (block 1,251,649, from the emotes' issuer), none
+    // reusing a number the game minted; Cyberium VIP Membership Cards #30
+    // and #81, the only two that exist. New Jackhammers the game mints are
+    // matched by the game contract above, no list update needed.
     tokenIds: ids('cyberverse-tradable-items'),
   },
   {
@@ -78,6 +85,15 @@ export const VERIFIED_COLLECTIONS: VerifiedCollection[] = [
     name: 'CyberPet',
     minters: ['9hGSejCfjTcwiKCAPPMMDhvCgFF33VJvmSdMAALHuSxFJkE5u88'],
     names: [/^cyberpet #/i],
+  },
+  {
+    // The owner pointed to a known-legit Mini Champ (#1, wallet 9ekLJf…):
+    // minted by 9fwW7V…, the wallet with #1-#600. A second wallet's #1-#200
+    // repeat those numbers: copies.
+    slug: 'mini-champs',
+    name: 'Mini Champs',
+    minters: ['9fwW7V1kYtktNg91wyW6n9TTFUCTgjqhiceiGYp3fFPevrNNZ7r'],
+    names: [/^mini champs\b/i],
   },
   {
     slug: 'mage-champions',
