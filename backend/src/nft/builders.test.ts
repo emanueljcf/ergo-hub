@@ -463,3 +463,43 @@ describe('mint with royalties', () => {
     assert.throws(() => m2.royaltyRegisters([{ ergoTree: creator.tree, perMille: 600 }], creator.tree))
   })
 })
+
+// Airdrops (frontend/src/lib/airdrop.ts): batches chained through change.
+describe('airdrop', () => {
+  const airdropPath = new URL('../../../frontend/src/lib/airdrop.ts', import.meta.url).href
+  test('200 recipients: two batches, the second spending the first one’s change', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const a = (await import(airdropPath)) as any
+    const sender = new Party()
+    const token = '33'.repeat(32)
+    const w0 = wallet(sender, 2n * ERG, [[token, 1_000_000n]])
+    const recipients = Array.from({ length: 200 }, () => {
+      const p = new Party()
+      return { address: '', ergoTree: p.tree, amount: 1000n }
+    })
+    const [b1, b2] = a.batches(recipients)
+    assert.equal(b1.length, 150)
+    const tx1 = a.airdropBatchTx({ wallet: w0, utxos: w0.utxos, tokenId: token, recipients: b1 })
+    const s1 = sign(tx1, [sender])
+    assert.ok(s1.sigma_serialize_bytes().length < 64 * 1024)
+    const signed1 = { id: s1.id().to_str(), outputs: s1.to_js_eip12().outputs }
+    const utxos2 = a.changeOf(signed1, sender.tree, w0.utxos.filter((b: { boxId: string }) => !tx1.inputs.some((i: { boxId: string }) => i.boxId === b.boxId)))
+    const s2 = sign(a.airdropBatchTx({ wallet: w0, utxos: utxos2, tokenId: token, recipients: b2 }), [sender])
+    const received = [s1, s2].flatMap((s) => Array.from({ length: s.outputs().len() }, (_, i) => outBox(s, i))).filter((o) => o.ergoTree !== sender.tree && o.assets.some((x) => x.tokenId === token))
+    assert.equal(received.length, 200)
+  })
+
+  test('proportional split: floor shares, zero shares dropped', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const a = (await import(airdropPath)) as any
+    const r = a.proportional(
+      [
+        { address: 'a', ergoTree: 'aa', balance: 700n },
+        { address: 'b', ergoTree: 'bb', balance: 299n },
+        { address: 'c', ergoTree: 'cc', balance: 1n },
+      ],
+      100n,
+    )
+    assert.deepEqual(r.map((x: { address: string; amount: bigint }) => [x.address, x.amount]), [['a', 70n], ['b', 29n]])
+  })
+})

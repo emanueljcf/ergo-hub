@@ -3,6 +3,7 @@ import { ExternalLink, Loader2, Upload, X } from 'lucide-react'
 import { defaultDraft, MyLocks, pkOfAddress, ScheduleEditor, scheduleOf, useChainHeight, type ScheduleDraft } from '../components/TokenLocks.tsx'
 import { lockExistingTx } from '../lib/tokenLock.ts'
 import { CollectionForm } from '../components/CollectionForm.tsx'
+import { AirdropForm } from '../components/AirdropForm.tsx'
 import { addressToErgoTree, type WalletBox } from '../lib/rosenBridge.ts'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { loadWallet, signAndSubmit, useLightMeta } from '../hooks/useNftMarket.ts'
@@ -31,7 +32,7 @@ const TABS = [
   { key: 'lock', label: 'Lock tokens', ready: true },
   { key: 'locks', label: 'My locks', ready: true },
   { key: 'collection', label: 'Collection', ready: true },
-  { key: 'airdrop', label: 'Airdrop', ready: false },
+  { key: 'airdrop', label: 'Airdrop', ready: true },
   { key: 'babel', label: 'Babel fees', ready: false },
 ] as const
 type TabKey = (typeof TABS)[number]['key']
@@ -604,7 +605,7 @@ export function Create() {
           </button>
         ))}
       </div>
-      <div className="max-w-xl bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-4">{tab === 'collection' ? <CollectionForm config={config} /> : tab === 'token' ? <TokenForm config={config} /> : tab === 'lock' ? <LockExistingForm config={config} /> : tab === 'locks' ? <MyLocks /> : <NftForm config={config} />}</div>
+      <div className="max-w-xl bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-4">{tab === 'collection' ? <CollectionForm config={config} /> : tab === 'airdrop' ? <AirdropForm /> : tab === 'token' ? <TokenForm config={config} /> : tab === 'lock' ? <LockExistingForm config={config} /> : tab === 'locks' ? <MyLocks /> : <NftForm config={config} />}</div>
     </div>
   )
 }

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { MAX_MEDIA_BYTES } from '../mint/media.js'
 import { getLocks } from '../mint/locks.js'
+import { getHolders } from '../mint/holders.js'
 import { dropDetail, DropError, listDrops, registerItems, requestStatus } from '../mint/drops.js'
 import { getServableMedia, isMediaLink } from '../nft/image.js'
 import { COLLECTION_DROP_CONTRACT, MINT_REQUEST_CONTRACT, TOKEN_LOCK_CONTRACT } from '../nft/contractTrees.js'
@@ -48,6 +49,16 @@ export async function mintRoutes(app: FastifyInstance) {
       return locks.filter((l) => (!tokenId || l.assets[0].tokenId === tokenId) && (keys.length === 0 || keys.includes(l.schedule.beneficiaryPk)))
     } catch {
       return reply.code(503).send({ error: 'Couldn’t read locks right now' })
+    }
+  })
+
+  // A token's holders (Create → Airdrop, proportional mode).
+  app.get<{ Params: { tokenId: string } }>('/holders/:tokenId', async (req, reply) => {
+    if (!/^[0-9a-f]{64}$/.test(req.params.tokenId)) return reply.code(400).send({ error: 'Invalid token id' })
+    try {
+      return await getHolders(req.params.tokenId)
+    } catch {
+      return reply.code(503).send({ error: 'Couldn’t read the holders right now' })
     }
   })
 
