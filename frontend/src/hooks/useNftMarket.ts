@@ -5,6 +5,7 @@ import { addressToErgoTree, type WalletBox } from '../lib/rosenBridge.ts'
 import { pkOfTree } from '../lib/ergoTx.ts'
 import type { FullMeta, MarketConfig, Wallet } from '../lib/nftMarket.ts'
 import { useWallet } from './useWallet.tsx'
+import { useRefreshKey } from '../lib/refresh.ts'
 
 export interface ListingMeta {
   name: string
@@ -59,11 +60,12 @@ export function useNftMarket() {
         .catch(() => setError(true)),
     [],
   )
+  const refresh = useRefreshKey()
   useEffect(() => {
     load()
     const t = setInterval(load, 60_000)
     return () => clearInterval(t)
-  }, [load])
+  }, [load, refresh])
   return { data, error, reload: load }
 }
 
@@ -102,6 +104,7 @@ export function useWalletSingles() {
   const wallet = useWallet()
   const [ids, setIds] = useState<string[] | null>(null)
   const [tick, setTick] = useState(0)
+  const refresh = useRefreshKey()
   useEffect(() => {
     if (wallet.status !== 'connected' || !window.ergo) return setIds(null)
     window.ergo
@@ -112,7 +115,7 @@ export function useWalletSingles() {
         setIds([...totals].filter(([, v]) => v === 1n).map(([id]) => id))
       })
       .catch(() => setIds([]))
-  }, [wallet.status, wallet.address, tick])
+  }, [wallet.status, wallet.address, tick, refresh])
   return { ids, refresh: () => setTick((t) => t + 1) }
 }
 
@@ -134,6 +137,7 @@ export interface LightMeta {
 export function useLightMeta(ids: string[]) {
   const [meta, setMeta] = useState<Record<string, LightMeta>>({})
   const key = ids.join(',')
+  const refresh = useRefreshKey()
   useEffect(() => {
     if (!ids.length) return
     let cancelled = false
@@ -155,7 +159,7 @@ export function useLightMeta(ids: string[]) {
       clearTimeout(timer)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
+  }, [key, refresh])
   return meta
 }
 
@@ -171,6 +175,7 @@ export interface CollectionSummary {
 
 export function useNftCollections() {
   const [data, setData] = useState<CollectionSummary[] | null>(null)
+  const refresh = useRefreshKey()
   useEffect(() => {
     let cancelled = false
     const load = () => fetchJson<CollectionSummary[]>('/api/nft/collections').then((d) => !cancelled && setData(d)).catch(() => {})
@@ -180,7 +185,7 @@ export function useNftCollections() {
       cancelled = true
       clearInterval(t)
     }
-  }, [])
+  }, [refresh])
   return data
 }
 
@@ -200,6 +205,7 @@ export function useNftActivity(addresses: string[], enabled: boolean) {
   const [data, setData] = useState<NftTrade[] | null>(null)
   const [error, setError] = useState(false)
   const key = addresses.slice(0, 10).join(',')
+  const refresh = useRefreshKey()
   useEffect(() => {
     if (!enabled || !key) return
     let cancelled = false
@@ -210,6 +216,6 @@ export function useNftActivity(addresses: string[], enabled: boolean) {
     return () => {
       cancelled = true
     }
-  }, [key, enabled])
+  }, [key, enabled, refresh])
   return { data, error }
 }

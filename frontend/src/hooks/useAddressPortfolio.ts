@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useRefreshKey } from '../lib/refresh.ts'
 
 export interface PortfolioToken {
   tokenId: string
@@ -42,6 +43,7 @@ export function useAddressPortfolio(addresses: string[] | undefined) {
 
   const addressKey = addresses?.join(',')
 
+  const refresh = useRefreshKey()
   useEffect(() => {
     if (!addressKey) {
       setData(null)
@@ -57,7 +59,7 @@ export function useAddressPortfolio(addresses: string[] | undefined) {
       .then(setData)
       .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load portfolio'))
       .finally(() => setLoading(false))
-  }, [addressKey])
+  }, [addressKey, refresh])
 
   return { data, loading, error }
 }

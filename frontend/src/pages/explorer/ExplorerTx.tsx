@@ -62,7 +62,8 @@ export function ExplorerTx() {
 
 function EasyTx({ tx }: { tx: XTx }) {
   const story = useMemo(() => storyOf(tx), [tx])
-  const tags = tx.tags.filter((t) => t.kind === 'burn' || (t.kind === 'contract' && t.text !== 'Miner fee'))
+  // The headline already names a marketplace action; otherwise show which contracts took part.
+  const tags = tx.tags.filter((t) => t.kind === 'burn' || (!tx.action && t.kind === 'contract' && t.text !== 'Miner fee'))
   return (
     <div className="space-y-4">
       <section className="rounded-2xl border border-ergo-border bg-gradient-to-br from-ergo-raised to-ergo-dark p-4 md:p-6 space-y-5">

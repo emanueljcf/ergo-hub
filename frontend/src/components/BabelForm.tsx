@@ -8,6 +8,7 @@ import { pkOfTree } from '../lib/ergoTx.ts'
 import { addressToErgoTree, type WalletBox } from '../lib/rosenBridge.ts'
 import { formatRawAmount, parseDecimalToRaw } from '../lib/spectrumSwap.ts'
 import { createBabelTx, withdrawBabelTx, type BabelBoxInfo } from '../lib/babel.ts'
+import { useRefreshKey } from '../lib/refresh.ts'
 
 const input = 'w-full bg-ergo-dark border border-ergo-border rounded-md px-3 py-2 text-sm focus:outline-none focus:border-ergo-orange/60'
 const label = 'block text-xs font-semibold text-ergo-muted mb-1'
@@ -29,9 +30,10 @@ export function BabelForm() {
   const [busy, setBusy] = useState<string | null>(null)
   const [msg, setMsg] = useState<{ ok: boolean; text: string; txId?: string } | null>(null)
 
+  const refresh = useRefreshKey()
   useEffect(() => {
     fetchJson<BabelBoxInfo[]>('/api/mint/babel').then(setBoxes).catch(() => setBoxes([]))
-  }, [tick])
+  }, [tick, refresh])
   const tokenIds = useMemo(() => [...new Set([...(boxes ?? []).map((b) => b.tokenId), ...(/^[0-9a-f]{64}$/.test(tokenId) ? [tokenId] : [])])], [boxes, tokenId])
   const meta = useLightMeta(tokenIds)
   const marketErg = (id: string) => Object.values(prices?.tokens ?? {}).find((t) => t.tokenId === id)?.priceErg ?? null

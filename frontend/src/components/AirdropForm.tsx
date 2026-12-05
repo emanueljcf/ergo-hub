@@ -6,6 +6,7 @@ import { fetchJson } from '../lib/api.ts'
 import { addressToErgoTree, type WalletBox } from '../lib/rosenBridge.ts'
 import { formatRawAmount, parseDecimalToRaw } from '../lib/spectrumSwap.ts'
 import { airdropBatchTx, airdropCost, batches, changeOf, proportional, BATCH, type Recipient } from '../lib/airdrop.ts'
+import { useRefreshKey } from '../lib/refresh.ts'
 
 type Mode = 'equal' | 'custom' | 'holders'
 type Run = { kind: 'idle' } | { kind: 'running'; done: number; total: number; txIds: string[] } | { kind: 'done'; txIds: string[] } | { kind: 'error'; message: string; txIds: string[] }
@@ -60,6 +61,7 @@ export function AirdropForm() {
   const decimals = asset === ERG ? 9 : Number(meta[asset]?.decimals ?? 0)
   const amt = (v: bigint) => formatRawAmount(v, decimals, Math.min(decimals, 4))
 
+  const refresh = useRefreshKey()
   useEffect(() => {
     setHolders(null)
     if (mode !== 'holders' || !/^[0-9a-f]{64}$/.test(holdersOf)) return setHoldersState('idle')
@@ -70,7 +72,7 @@ export function AirdropForm() {
         setHoldersState(r.complete ? 'idle' : 'partial')
       })
       .catch(() => setHoldersState('error'))
-  }, [mode, holdersOf])
+  }, [mode, holdersOf, refresh])
 
   const mine = useMemo(() => new Set(wallet.addresses ?? (wallet.address ? [wallet.address] : [])), [wallet.addresses, wallet.address])
 

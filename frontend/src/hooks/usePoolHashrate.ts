@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { fetchJson } from '../lib/api.ts'
+import { useRefreshKey } from '../lib/refresh.ts'
 
 export interface PoolHashrateRow {
   name: string | null
@@ -30,6 +31,7 @@ export function usePoolHashrate() {
   const [data, setData] = useState<PoolHashrateData | null>(null)
   const [loading, setLoading] = useState(false)
 
+  const refresh = useRefreshKey()
   useEffect(() => {
     let cancelled = false
     const load = () => {
@@ -49,7 +51,7 @@ export function usePoolHashrate() {
       cancelled = true
       clearInterval(id)
     }
-  }, [])
+  }, [refresh])
 
   return { data, loading }
 }

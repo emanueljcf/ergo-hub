@@ -12,6 +12,7 @@ import { addressToErgoTree, type WalletBox } from '../lib/rosenBridge.ts'
 import { heightToDate, useChainHeight } from '../components/TokenLocks.tsx'
 import { NftImage } from '../components/NftImage.tsx'
 import type { NftTraits } from '../lib/traits.ts'
+import { useRefreshKey } from '../lib/refresh.ts'
 
 interface Detail {
   collectionId: string
@@ -62,12 +63,13 @@ export function Drop() {
       .then(setD)
       .catch(() => setError('This drop isn’t open (or isn’t confirmed yet). New drops appear about 2 minutes after opening.'))
   }, [collectionId])
+  const refresh = useRefreshKey()
   useEffect(() => {
     load()
     fetchJson<MintConfig>('/api/mint/config').then(setConfig).catch(() => null)
     const t = setInterval(load, 60_000)
     return () => clearInterval(t)
-  }, [load])
+  }, [load, refresh])
 
   // This browser's random-mint requests, followed until they resolve.
   useEffect(() => {
@@ -87,7 +89,7 @@ export function Drop() {
       if (next.some((r, i) => r.status === 'fulfilled' && requests[i].status !== 'fulfilled')) load()
     }, 15_000)
     return () => clearInterval(t)
-  }, [requests, collectionId, load])
+  }, [requests, collectionId, load, refresh])
 
   const drop: DropBox | null = useMemo(
     () => (d ? { ...d.box, state: { ...d.state, params: { ...d.state.params, price: BigInt(d.state.params.price) } } } : null),

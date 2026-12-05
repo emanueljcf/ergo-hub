@@ -12,6 +12,7 @@ import { getWalletTier } from '../lib/walletTiers.ts'
 import { formatFiat, formatCompactFiat, formatHashrate } from '../lib/tokens.ts'
 import { CurrencySelector } from './CurrencySelector.tsx'
 import { SearchBar } from './SearchBar.tsx'
+import { RefreshButton } from './RefreshButton.tsx'
 import { StatusIndicator } from './StatusIndicator.tsx'
 
 interface Props {
@@ -163,6 +164,7 @@ export function Layout({ children }: Props) {
           </div>
 
           <div className="flex items-center gap-2 md:gap-3 flex-1 md:flex-none justify-end min-w-0">
+            <RefreshButton />
             <CurrencySelector />
             <SearchBar markets={prices?.list ?? []} />
             {wallet.status === 'connected' && wallet.address ? (

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { fetchJson } from '../lib/api.ts'
+import { onRefresh } from '../lib/refresh.ts'
 import type { FxRates } from '../lib/tokens.ts'
 
 export interface HolderEntry {
@@ -152,6 +153,9 @@ function load() {
     .catch(() => shared.loading && emit({ ...shared, loading: false }))
     .finally(() => (inFlight = false))
 }
+
+// The header's refresh button: fetch now (only while someone is listening).
+onRefresh(() => listeners.size > 0 && load())
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)

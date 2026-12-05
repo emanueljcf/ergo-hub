@@ -3,16 +3,18 @@
 // balance changes (deltas: change coming back to the sender cancels out),
 // or, when those can't be worked out (inputs without tokens: `partial`),
 // from the outputs that didn't go back to an input's address.
-import { assetAmount, ergOf, isFeeAddress, shortId, type XAsset, type XTx } from './explorer.ts'
+import { assetAmount, ergOf, isFeeAddress, shortId, type XAction, type XAsset, type XDelta, type XTx, type XWallet } from './explorer.ts'
 
 export interface Party {
   address: string
   label: string | null
   erg: bigint // always ≥ 0: what this party sent (from) or got (to)
   tokens: XAsset[] // amounts ≥ 0
+  also?: string[] // other addresses of the same wallet
+  sure?: boolean // false: "probably" the same wallet
 }
 
-export type StoryKind = 'transfer' | 'self' | 'reward' | 'mint' | 'swap' | 'contract'
+export type StoryKind = 'transfer' | 'self' | 'reward' | 'mint' | 'swap' | 'nft' | 'contract'
 
 export interface TxStory {
   kind: StoryKind
@@ -23,6 +25,45 @@ export interface TxStory {
   // What reached the receivers, all together.
   moved: { erg: bigint; tokens: XAsset[] }
   exact: boolean // false when built from outputs (amounts may include change)
+  // Addresses of one wallet shown as one party, for the "same wallet" note.
+  wallet: XWallet | null
+  // What the contract did, in a sentence (marketplace actions).
+  explain: string | null
+}
+
+type StoryTx = Pick<XTx, 'deltas' | 'tags' | 'inputs' | 'outputs' | 'fee' | 'partial' | 'action' | 'wallets'>
+
+// One delta per wallet: the addresses of a wallet group added together,
+// under its main address.
+export function mergeWallets(deltas: XDelta[], wallets: XWallet[] = []): (XDelta & { also?: string[]; sure?: boolean })[] {
+  const mainOf = new Map<string, XWallet>()
+  for (const w of wallets) for (const a of w.addresses) mainOf.set(a, w)
+  const out = new Map<string, XDelta & { also?: string[]; sure?: boolean }>()
+  for (const d of deltas) {
+    const w = mainOf.get(d.address)
+    const key = w ? w.addresses[0] : d.address
+    const cur = out.get(key)
+    if (!cur) {
+      out.set(key, { ...d, address: key, label: w ? (deltas.find((x) => x.address === key)?.label ?? d.label) : d.label, ...(w ? { also: w.addresses.slice(1), sure: w.sure } : {}) })
+      continue
+    }
+    cur.erg = String(BigInt(cur.erg) + BigInt(d.erg))
+    cur.tokens = sumTokens([cur.tokens, d.tokens]).filter((t) => BigInt(t.amount) !== 0n)
+  }
+  return [...out.values()].filter((d) => BigInt(d.erg) !== 0n || d.tokens.length > 0 || d.also)
+}
+
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
+
+const EXPLAIN: Record<XAction['kind'], string> = {
+  'nft-list': 'Listing puts the NFT in a sale contract, which hands it to whoever pays the price.',
+  'nft-delist': 'While listed, the NFT sat in a sale contract. Cancelling the sale gave it back to the seller.',
+  'nft-reprice': 'The sale contract was closed and opened again with the new price; the NFT stayed listed.',
+  'nft-buy': 'The sale contract released the NFT to the buyer once the seller (and any creator royalties) were paid.',
+  'offer-make': 'The bid now waits in an offer contract until the NFT’s owner accepts it or the bidder takes it back.',
+  'offer-change': 'The offer contract was closed and opened again with the new bid.',
+  'offer-withdraw': 'The bidder took the ERG back out of the offer contract.',
+  'offer-accept': 'The NFT’s owner accepted a standing offer: the NFT went to the bidder and the bid (minus any royalties) to the owner.',
 }
 
 export const nameOf = (p: { address: string; label: string | null }) => p.label ?? shortId(p.address, 5)
@@ -55,23 +96,34 @@ function sumTokens(lists: XAsset[][]): XAsset[] {
 
 const many = (ps: Party[], what: string) => (ps.length === 1 ? nameOf(ps[0]) : `${ps.length} ${what}`)
 
-export function storyOf(tx: Pick<XTx, 'deltas' | 'tags' | 'inputs' | 'outputs' | 'fee' | 'partial'>): TxStory {
+export function storyOf(tx: StoryTx): TxStory {
   const fee = BigInt(tx.fee)
   let from: Party[] = []
   let to: Party[] = []
   let exact = true
 
+  const wallet = tx.wallets?.[0] ?? null
   if (!tx.partial && tx.deltas.length > 0) {
-    for (const d of tx.deltas) {
+    const deltas = mergeWallets(tx.deltas, tx.wallets)
+    // Who paid the fee: the one wallet that signed (its key-protected
+    // inputs), when there's exactly one. Its own balance change includes
+    // the fee; what it sent or got is that change without it.
+    const mainOf = new Map<string, string>()
+    for (const w of tx.wallets ?? []) for (const a of w.addresses) mainOf.set(a, w.addresses[0])
+    const payers = new Set(tx.inputs.filter((i) => i.address && !isFeeAddress(i.address) && /^9/.test(i.address)).map((i) => mainOf.get(i.address) ?? i.address))
+    const payer = payers.size === 1 ? [...payers][0] : null
+    for (const d of deltas) {
       if (isFeeAddress(d.address)) continue
-      const erg = BigInt(d.erg)
+      const erg = BigInt(d.erg) + (d.address === payer ? fee : 0n)
       const out = d.tokens.filter((t) => BigInt(t.amount) < 0n).map((t) => ({ ...t, amount: String(-BigInt(t.amount)) }))
       const inn = d.tokens.filter((t) => BigInt(t.amount) > 0n)
-      if (erg < 0n || out.length) from.push({ address: d.address, label: d.label, erg: erg < 0n ? -erg : 0n, tokens: out })
-      if (erg > 0n || inn.length) to.push({ address: d.address, label: d.label, erg: erg > 0n ? erg : 0n, tokens: inn })
+      const extra = d.also ? { also: d.also, sure: d.sure } : {}
+      if (erg < 0n || out.length) from.push({ address: d.address, label: d.label, erg: erg < 0n ? -erg : 0n, tokens: out, ...extra })
+      if (erg > 0n || inn.length) to.push({ address: d.address, label: d.label, erg: erg > 0n ? erg : 0n, tokens: inn, ...extra })
     }
-    // The fee came out of the senders: what they *sent* is what's left.
-    let feeLeft = fee
+    // Without a single payer, the fee came out of the senders: what they
+    // *sent* is what's left.
+    let feeLeft = payer ? 0n : fee
     for (const p of [...from].sort((a, b) => (b.erg > a.erg ? 1 : -1))) {
       const take = p.erg < feeLeft ? p.erg : feeLeft
       p.erg -= take
@@ -105,7 +157,15 @@ export function storyOf(tx: Pick<XTx, 'deltas' | 'tags' | 'inputs' | 'outputs' |
   const bank = tag('sigmausd')
   const rosen = tag('rosen')
   const who = from[0] ? nameOf(from[0]) : 'Someone'
-  if (reward) {
+  const act = tx.action ?? null
+  let explain: string | null = null
+  if (act) {
+    kind = 'nft'
+    const actor = act.actor ? nameOf([...from, ...to].find((p) => p.address === act.actor) ?? { address: act.actor, label: null }) : 'Someone'
+    headline = `${actor} ${lowerFirst(act.text)}`
+    if (act.kind === 'nft-buy' && act.counterparty) headline += ` from ${shortId(act.counterparty, 5)}`
+    explain = EXPLAIN[act.kind]
+  } else if (reward) {
     kind = 'reward'
     const miner = to.find((p) => p.erg > 0n)
     headline = miner ? `${nameOf(miner)} ${reward.kind === 'fees' ? 'collected the fees of a block' : 'mined a block and collected'}: ${ergOf(miner.erg)} ERG` : reward.text
@@ -130,7 +190,7 @@ export function storyOf(tx: Pick<XTx, 'deltas' | 'tags' | 'inputs' | 'outputs' |
     kind = contractInvolved ? 'contract' : 'transfer'
     headline = `${senders} sent ${assetsText(moved.erg, moved.tokens)} to ${many(to, 'addresses')}`
   }
-  return { kind, headline, from, to, fee, moved, exact }
+  return { kind, headline, from, to, fee, moved, exact, wallet, explain }
 }
 
 // One line of an address's history, from that address's point of view.
@@ -144,9 +204,12 @@ export interface Activity {
   gaveTokens: XAsset[]
 }
 
-export function activityOf(tx: Pick<XTx, 'deltas' | 'tags' | 'inputs' | 'outputs' | 'fee' | 'partial'>, address: string): Activity {
-  const own = tx.deltas.find((d) => d.address === address)
-  const others = tx.deltas.filter((d) => d.address !== address && !isFeeAddress(d.address))
+export function activityOf(tx: StoryTx, address: string): Activity {
+  // This address and its wallet's other addresses in this tx count as one.
+  const merged = mergeWallets(tx.deltas, tx.wallets)
+  const own = merged.find((d) => d.address === address || d.also?.includes(address))
+  const mine = new Set(own ? [own.address, ...(own.also ?? [])] : [address])
+  const others = merged.filter((d) => d !== own && !isFeeAddress(d.address))
   const empty = { gotErg: 0n, gotTokens: [] as XAsset[], gaveErg: 0n, gaveTokens: [] as XAsset[] }
   if (!own) {
     const story = storyOf(tx)
@@ -158,7 +221,7 @@ export function activityOf(tx: Pick<XTx, 'deltas' | 'tags' | 'inputs' | 'outputs
   const gaveTokens = own.tokens.filter((t) => BigInt(t.amount) < 0n).map((t) => ({ ...t, amount: String(-BigInt(t.amount)) }))
   const gotErg = erg > 0n ? erg : 0n
   // A sender's ERG change includes the fee it paid: what it *gave* is the rest.
-  const paidFee = erg < 0n && tx.inputs.some((i) => i.address === address)
+  const paidFee = erg < 0n && tx.inputs.some((i) => mine.has(i.address))
   const gaveErg = erg < 0n ? (paidFee && -erg >= fee ? -erg - fee : -erg) : 0n
   const receivers = others.filter((d) => BigInt(d.erg) > 0n || d.tokens.some((t) => BigInt(t.amount) > 0n))
   const senders = others.filter((d) => BigInt(d.erg) < 0n || d.tokens.some((t) => BigInt(t.amount) < 0n))
@@ -167,6 +230,11 @@ export function activityOf(tx: Pick<XTx, 'deltas' | 'tags' | 'inputs' | 'outputs
   const gave = gaveErg > 0n || gaveTokens.length > 0
   const got = gotErg > 0n || gotTokens.length > 0
   const base = { gotErg, gotTokens, gaveErg, gaveTokens }
+  if (tx.action) {
+    const nftIn = gotTokens.some((t) => t.tokenId === tx.action!.nftId)
+    const nftOut = gaveTokens.some((t) => t.tokenId === tx.action!.nftId)
+    return { direction: nftIn ? 'in' : nftOut ? 'out' : gave && got ? 'swap' : got ? 'in' : gave ? 'out' : 'self', text: tx.action.text, counterparties: [...senders, ...receivers], ...base }
+  }
   if (tag?.kind === 'reward') return { direction: 'in', text: `Block reward: ${ergOf(gotErg)} ERG`, counterparties: [], ...base }
   if (tag?.kind === 'mint' && got) return { direction: 'in', text: tag.text.replace(/^Minted/, 'Created'), counterparties: [], ...base }
   if (gave && got)

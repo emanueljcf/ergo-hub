@@ -15,6 +15,7 @@ import {
   type BankBoxes,
   type Coin,
 } from '../lib/sigmaUsd.ts'
+import { useRefreshKey } from '../lib/refresh.ts'
 
 const COINS: Record<Coin, { label: string; decimals: number; tokenId: string }> = {
   sigusd: { label: 'SigUSD', decimals: 2, tokenId: SIGUSD_ID },
@@ -51,11 +52,12 @@ export function SigmaUsdTradeForm() {
         return null
       })
 
+  const refresh = useRefreshKey()
   useEffect(() => {
     loadBoxes()
     const t = setInterval(loadBoxes, 60_000)
     return () => clearInterval(t)
-  }, [])
+  }, [refresh])
 
   useEffect(() => {
     if (wallet.status !== 'connected' || !window.ergo) return setUtxos(null)

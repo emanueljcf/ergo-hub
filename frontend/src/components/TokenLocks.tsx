@@ -7,12 +7,14 @@ import { pkOfTree } from '../lib/ergoTx.ts'
 import { BLOCKS_PER_DAY, BLOCKS_PER_MONTH, claimTx, fullyUnlockedAt, unlockedAt, type LockBox, type LockSchedule } from '../lib/tokenLock.ts'
 import { loadWallet, signAndSubmit, useLightMeta } from '../hooks/useNftMarket.ts'
 import { useWallet } from '../hooks/useWallet.tsx'
+import { useRefreshKey } from '../lib/refresh.ts'
 
 const MS_PER_BLOCK = 120_000
 
 // The chain's current height (from the backend's status), refreshed every minute.
 export function useChainHeight(): number | null {
   const [h, setH] = useState<number | null>(null)
+  const refresh = useRefreshKey()
   useEffect(() => {
     let alive = true
     const load = () =>
@@ -25,7 +27,7 @@ export function useChainHeight(): number | null {
       alive = false
       clearInterval(t)
     }
-  }, [])
+  }, [refresh])
   return h
 }
 
@@ -203,6 +205,7 @@ const toLockBox = (l: ApiLock): LockBox & { beneficiaryAddress: string } => ({
 function useLocks(query: string | null) {
   const [locks, setLocks] = useState<(LockBox & { beneficiaryAddress: string })[] | null>(null)
   const [tick, setTick] = useState(0)
+  const refresh = useRefreshKey()
   useEffect(() => {
     if (!query) return setLocks(null)
     let alive = true
@@ -212,7 +215,7 @@ function useLocks(query: string | null) {
     return () => {
       alive = false
     }
-  }, [query, tick])
+  }, [query, tick, refresh])
   return { locks, reload: () => setTick((t) => t + 1) }
 }
 

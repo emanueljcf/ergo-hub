@@ -12,6 +12,7 @@ import { useExplorerSite } from '../../hooks/useExplorerSite.tsx'
 import { CopyButton } from '../../components/explorer/Visual.tsx'
 import { NftTraitsView } from '../../components/NftTraits.tsx'
 import { fetchJson } from '../../lib/api.ts'
+import { useRefreshKey } from '../../lib/refresh.ts'
 
 interface XToken {
   id: string
@@ -40,6 +41,7 @@ export function ExplorerToken() {
   const [rarity, setRarity] = useState<{ rank: number; of: number } | null>(null)
 
   // Rarity within its drop, when it came from one (the full metadata has it).
+  const refresh = useRefreshKey()
   useEffect(() => {
     if (!isNft) return
     let live = true
@@ -49,7 +51,7 @@ export function ExplorerToken() {
     return () => {
       live = false
     }
-  }, [isNft, tokenId])
+  }, [isNft, tokenId, refresh])
 
   // The image proxy flags nudity in a header: blur those until revealed.
   useEffect(() => {

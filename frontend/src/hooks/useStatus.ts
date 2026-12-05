@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { fetchJson } from '../lib/api.ts'
+import { onRefresh } from '../lib/refresh.ts'
 
 export type NodeState = 'ok' | 'indexing' | 'syncing' | 'stalled' | 'down'
 
@@ -67,6 +68,9 @@ export function refreshStatus() {
     .catch(() => emit({ ...shared, overall: 'down' }))
     .finally(() => (inFlight = false))
 }
+
+// The header's refresh button: fetch now (only while someone is listening).
+onRefresh(() => listeners.size > 0 && refreshStatus())
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)

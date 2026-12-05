@@ -15,6 +15,7 @@ import {
   type BridgeFeeConfig,
   type WalletBox,
 } from '../lib/rosenBridge.ts'
+import { useRefreshKey } from '../lib/refresh.ts'
 
 type Step = { kind: 'idle' } | { kind: 'signing' } | { kind: 'done'; txId: string } | { kind: 'error'; message: string }
 
@@ -35,9 +36,10 @@ export function RosenBridgeForm() {
   const [confirmed, setConfirmed] = useState(false)
   const [step, setStep] = useState<Step>({ kind: 'idle' })
 
+  const refresh = useRefreshKey()
   useEffect(() => {
     fetchJson<BridgeConfig | null>('/api/chain-metrics/rosen/bridge-config').then(setConfig).catch(() => setConfig(null))
-  }, [])
+  }, [refresh])
 
   useEffect(() => {
     if (wallet.status !== 'connected' || !window.ergo) return setUtxos(null)
@@ -76,7 +78,7 @@ export function RosenBridgeForm() {
     return () => {
       cancelled = true
     }
-  }, [token, target])
+  }, [token, target, refresh])
 
   const decimals = token?.decimals ?? 0
   const amount = amountText ? parseDecimalToRaw(amountText, decimals) : null

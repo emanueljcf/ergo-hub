@@ -6,6 +6,7 @@ import { ErrorBoundary } from '../components/ErrorBoundary.tsx'
 import { ExplorerSearch } from '../components/explorer/ExplorerSearch.tsx'
 import { ModeToggle } from '../components/explorer/Visual.tsx'
 import { StatusIndicator } from '../components/StatusIndicator.tsx'
+import { RefreshButton } from '../components/RefreshButton.tsx'
 import { useExplorerSite } from '../hooks/useExplorerSite.tsx'
 import { ExplorerAddress } from '../pages/explorer/ExplorerAddress.tsx'
 import { ExplorerBlock, ExplorerBox } from '../pages/explorer/ExplorerBlock.tsx'
@@ -44,6 +45,7 @@ export function ExplorerApp() {
           </nav>
           <div className="flex-1 min-w-0 hidden md:block">{pathname !== '/' && <ExplorerSearch size="sm" />}</div>
           <div className="flex-1 md:hidden" />
+          <RefreshButton />
           <ModeToggle className="flex-none" />
           <a href={site.hub('/')} className="hidden lg:inline-flex items-center gap-1 text-xs text-ergo-muted hover:text-ergo-orange flex-none">
             Ergo Hub <ExternalLink size={11} />

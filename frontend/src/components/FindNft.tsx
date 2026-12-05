@@ -3,6 +3,7 @@ import { ExternalLink, Loader2 } from 'lucide-react'
 import { fetchJson } from '../lib/api.ts'
 import { NftImage } from './NftImage.tsx'
 import { VerifiedBadge } from './VerifiedBadge.tsx'
+import { useRefreshKey } from '../lib/refresh.ts'
 
 interface Found {
   collections: { id: string; name: string; verified: boolean }[]
@@ -17,6 +18,7 @@ export function FindNft({ query, onOpen, onCollection }: { query: string; onOpen
   const [loading, setLoading] = useState(false)
   const q = query.trim()
 
+  const refresh = useRefreshKey()
   useEffect(() => {
     setData(null)
     if (q.length < 3) return
@@ -32,7 +34,7 @@ export function FindNft({ query, onOpen, onCollection }: { query: string; onOpen
       cancelled = true
       clearTimeout(t)
     }
-  }, [q])
+  }, [q, refresh])
 
   if (q.length < 3) return null
   return (

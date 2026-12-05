@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { fetchJson } from '../lib/api.ts'
+import { useRefreshKey } from '../lib/refresh.ts'
 
 // Present only when this transaction is a real, detected swap by this
 // address — same ledger TokenDetail's own trade feed reads (see
@@ -26,6 +27,7 @@ export interface AddressTxSummary {
 export function useAddressTransactions(address: string | undefined) {
   const [transactions, setTransactions] = useState<AddressTxSummary[]>([])
 
+  const refresh = useRefreshKey()
   useEffect(() => {
     if (!address) return
     // Guards against a stale response landing after `address` has already
@@ -39,7 +41,7 @@ export function useAddressTransactions(address: string | undefined) {
     return () => {
       cancelled = true
     }
-  }, [address])
+  }, [address, refresh])
 
   return transactions
 }

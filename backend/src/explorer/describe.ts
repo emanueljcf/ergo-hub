@@ -3,6 +3,7 @@
 // mints and burns, DEX swaps, SigmaUSD, Rosen, known contracts). Pure: the
 // database facts (swaps, bank and bridge transactions) come in as `facts`.
 import { FEE_ADDRESS, type XAsset, type XTx } from './model.js'
+import { actionsOf, poolSwapsOf, SIGMAUSD_BANK_NFT, type XAction, type XWallet } from './actions.js'
 
 // Ergo's emission contract: coinbase transactions spend it.
 export const EMISSION_ADDRESS =
@@ -15,7 +16,7 @@ export interface XDelta {
   tokens: (XAsset & { amount: string })[] // signed amounts
 }
 
-export type XTagKind = 'reward' | 'fees' | 'swap' | 'mint' | 'burn' | 'sigmausd' | 'rosen' | 'contract'
+export type XTagKind = 'reward' | 'fees' | 'swap' | 'mint' | 'burn' | 'sigmausd' | 'rosen' | 'nft' | 'contract'
 
 export interface XTag {
   kind: XTagKind
@@ -37,6 +38,10 @@ export interface DescribeContext {
 export interface XSummary {
   tags: XTag[]
   deltas: XDelta[]
+  // A recognized marketplace action, and addresses that are one wallet
+  // (explorer/actions.ts).
+  action: XAction | null
+  wallets: XWallet[]
 }
 
 const fmt = (n: number) => (Math.abs(n) >= 1000 ? Math.round(n).toLocaleString('en-US') : Number(n.toPrecision(4)).toString())
@@ -85,8 +90,19 @@ export function describeTx(tx: XTx, facts: TxFacts, ctx: DescribeContext): XSumm
       text: s.type === 'buy' ? `Swap: bought ${fmt(s.amountToken)} ${sym} for ${fmt(s.amountErg)} ERG` : `Swap: sold ${fmt(s.amountToken)} ${sym} for ${fmt(s.amountErg)} ERG`,
     })
   }
-  if (facts.sigmausd) tags.push({ kind: 'sigmausd', text: 'SigmaUSD bank: mint or redeem' })
+  // Not in the database yet (pending): read the swap off the pool box.
+  if (facts.swaps.length === 0)
+    for (const s of poolSwapsOf(tx)) {
+      const sym = s.name ?? `${s.tokenId.slice(0, 6)}…`
+      const amount = Number(s.amountToken) / 10 ** (s.decimals ?? 0)
+      const erg = Number(s.amountErg) / 1e9
+      tags.push({ kind: 'swap', tokenId: s.tokenId, text: s.type === 'buy' ? `Swap: bought ${fmt(amount)} ${sym} for ${fmt(erg)} ERG` : `Swap: sold ${fmt(amount)} ${sym} for ${fmt(erg)} ERG` })
+    }
+  if (facts.sigmausd || tx.inputs.some((i) => i.assets.some((a) => a.tokenId === SIGMAUSD_BANK_NFT))) tags.push({ kind: 'sigmausd', text: 'SigmaUSD bank: mint or redeem' })
   if (facts.rosen) tags.push({ kind: 'rosen', text: `Rosen bridge: to ${facts.rosen.toChain}` })
+
+  const { action, wallets } = actionsOf(tx)
+  if (action) tags.push({ kind: 'nft', tokenId: action.nftId, text: action.text })
 
   // A token is minted when its id is the first input's box id.
   const firstInput = tx.inputs[0]?.boxId
@@ -127,5 +143,5 @@ export function describeTx(tx: XTx, facts: TxFacts, ctx: DescribeContext): XSumm
     }
   }
 
-  return { tags, deltas: tx.partial ? [] : netDeltas(tx, ctx.labelOf) }
+  return { tags, deltas: tx.partial ? [] : netDeltas(tx, ctx.labelOf), action, wallets }
 }

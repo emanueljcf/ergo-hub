@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { fetchJson } from '../lib/api.ts'
+import { useRefreshKey } from '../lib/refresh.ts'
 
 export interface HolderCounts {
   totalHolders: number
@@ -53,6 +54,7 @@ export function useErgHolders(enabled = true): { data: ErgHoldersResponse | null
   const [data, setData] = useState<ErgHoldersResponse | null>(null)
   const [loading, setLoading] = useState(enabled)
 
+  const refresh = useRefreshKey()
   useEffect(() => {
     if (!enabled) return
     let cancelled = false
@@ -72,7 +74,7 @@ export function useErgHolders(enabled = true): { data: ErgHoldersResponse | null
       cancelled = true
       clearInterval(id)
     }
-  }, [enabled])
+  }, [enabled, refresh])
 
   return { data, loading }
 }

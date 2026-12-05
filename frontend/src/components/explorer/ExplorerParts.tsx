@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronDown, ChevronRight, ExternalLink } from 'lucide-react'
 import { assetAmount, ergOf, ExplorerError, explorerFetch, shortId, signedErg, type XBox, type XDelta, type XTag, type XTx } from '../../lib/explorer.ts'
+import { useRefreshKey } from '../../lib/refresh.ts'
 
 // Fetches an /api/explorer path. A 404 is reported as "not found"; any
 // other failure (our backend or both its sources down) sends the visitor to
@@ -16,6 +17,7 @@ export function useExplorer<T>(path: string | null, retryMs?: number, keepRetryi
   keep.current = keepRetrying
   const [error, setError] = useState<ExplorerError | null>(null)
   const [tick, setTick] = useState(0)
+  const refresh = useRefreshKey()
   useEffect(() => {
     if (!path) return
     let live = true
@@ -37,7 +39,7 @@ export function useExplorer<T>(path: string | null, retryMs?: number, keepRetryi
     return () => {
       live = false
     }
-  }, [path, tick])
+  }, [path, tick, refresh])
   useEffect(() => {
     setData(null)
     setError(null)
@@ -93,6 +95,7 @@ const TAG_STYLE: Record<XTag['kind'], string> = {
   burn: 'bg-ergo-down/15 text-ergo-down',
   sigmausd: 'bg-emerald-500/15 text-emerald-300',
   rosen: 'bg-violet-500/15 text-violet-300',
+  nft: 'bg-pink-500/15 text-pink-300',
   contract: 'bg-white/5 text-ergo-muted',
 }
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { fetchJson } from '../lib/api.ts'
+import { useRefreshKey } from '../lib/refresh.ts'
 
 // One Chain Metrics endpoint, fetched on mount and re-polled, for the
 // tabs whose data the backend caches for a minute or more.
@@ -7,6 +8,7 @@ export function useChainMetric<T>(path: string, pollMs = 60_000): { data: T | nu
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState(false)
 
+  const refresh = useRefreshKey()
   useEffect(() => {
     let cancelled = false
     const load = () =>
@@ -23,7 +25,7 @@ export function useChainMetric<T>(path: string, pollMs = 60_000): { data: T | nu
       cancelled = true
       clearInterval(timer)
     }
-  }, [path, pollMs])
+  }, [path, pollMs, refresh])
 
   return { data, error }
 }

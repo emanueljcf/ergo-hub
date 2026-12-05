@@ -29,6 +29,7 @@ import {
   type MintConfig,
   type NftKind,
 } from '../lib/mint.ts'
+import { useRefreshKey } from '../lib/refresh.ts'
 
 const TABS = [
   { key: 'nft', label: 'NFT', ready: true },
@@ -612,9 +613,10 @@ function NftForm({ config }: { config: MintConfig | null }) {
 export function Create() {
   const [tab, setTab] = useState<TabKey>('nft')
   const [config, setConfig] = useState<MintConfig | null>(null)
+  const refresh = useRefreshKey()
   useEffect(() => {
     fetchJson<MintConfig>('/api/mint/config').then(setConfig).catch(() => setConfig(null))
-  }, [])
+  }, [refresh])
   return (
     <div className="px-3 py-4 md:px-6 md:py-6">
       <h1 className="text-xl font-bold tracking-tight">Create</h1>

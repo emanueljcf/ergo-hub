@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { fetchJson } from '../lib/api.ts'
+import { useRefreshKey } from '../lib/refresh.ts'
 
 export interface SwapTrade {
   txId: string
@@ -19,6 +20,7 @@ const POLL_MS = 25_000
 export function useTokenTrades(tokenId: string | undefined) {
   const [trades, setTrades] = useState<SwapTrade[]>([])
 
+  const refresh = useRefreshKey()
   useEffect(() => {
     if (!tokenId) return
     let cancelled = false
@@ -37,7 +39,7 @@ export function useTokenTrades(tokenId: string | undefined) {
       cancelled = true
       clearInterval(interval)
     }
-  }, [tokenId])
+  }, [tokenId, refresh])
 
   return trades
 }

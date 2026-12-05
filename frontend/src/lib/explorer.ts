@@ -42,7 +42,7 @@ export interface XBox {
   label?: string | null
 }
 
-export type XTagKind = 'reward' | 'fees' | 'swap' | 'mint' | 'burn' | 'sigmausd' | 'rosen' | 'contract'
+export type XTagKind = 'reward' | 'fees' | 'swap' | 'mint' | 'burn' | 'sigmausd' | 'rosen' | 'nft' | 'contract'
 
 export interface XTag {
   kind: XTagKind
@@ -72,6 +72,29 @@ export interface XTx {
   fee: string
   tags: XTag[]
   deltas: XDelta[]
+  // A recognized marketplace action, and addresses that are one wallet
+  // (backend explorer/actions.ts). Absent from older cached answers.
+  action?: XAction | null
+  wallets?: XWallet[]
+}
+
+export type XActionKind = 'nft-buy' | 'nft-list' | 'nft-reprice' | 'nft-delist' | 'offer-make' | 'offer-change' | 'offer-withdraw' | 'offer-accept'
+
+export interface XAction {
+  kind: XActionKind
+  venue: 'Ergo Hub' | 'SkyHarbor'
+  nftId: string
+  nftName: string | null
+  price: string
+  oldPrice?: string
+  actor: string | null
+  counterparty: string | null
+  text: string
+}
+
+export interface XWallet {
+  addresses: string[] // the main one first
+  sure: boolean
 }
 
 export interface XBlockSummary {

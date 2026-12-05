@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useRefreshKey } from '../lib/refresh.ts'
 
 export interface NftMetadata {
   tokenId: string
@@ -17,6 +18,7 @@ export function useNftMetadata(tokenId: string | null) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const refresh = useRefreshKey()
   useEffect(() => {
     setData(null)
     setError(null)
@@ -40,7 +42,7 @@ export function useNftMetadata(tokenId: string | null) {
     return () => {
       cancelled = true
     }
-  }, [tokenId])
+  }, [tokenId, refresh])
 
   return { data, loading, error }
 }

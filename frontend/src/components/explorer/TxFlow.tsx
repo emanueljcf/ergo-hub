@@ -1,12 +1,12 @@
 // Easy mode's picture of a transaction: who sent, what moved, who got it,
 // and the fee, without boxes or change (lib/txStory.ts works that out).
 import { Link } from 'react-router-dom'
-import { ArrowRight, Flame, Pickaxe, Repeat, Sparkles, Shuffle } from 'lucide-react'
+import { ArrowRight, Flame, Info, Pickaxe, Repeat, Sparkles, Shuffle, Tag, Wallet } from 'lucide-react'
 import { ergOf, shortId } from '../../lib/explorer.ts'
 import { nameOf, type Party, type TxStory } from '../../lib/txStory.ts'
 import { AssetChip, Identicon, isContractAddress, usd, useUsd } from './Visual.tsx'
 
-const KIND_ICON = { transfer: ArrowRight, self: Repeat, reward: Pickaxe, mint: Sparkles, swap: Shuffle, contract: ArrowRight } as const
+const KIND_ICON = { transfer: ArrowRight, self: Repeat, reward: Pickaxe, mint: Sparkles, swap: Shuffle, nft: Tag, contract: ArrowRight } as const
 
 export function PartyCard({ p, side }: { p: Party; side: 'from' | 'to' }) {
   const contract = isContractAddress(p.address)
@@ -18,7 +18,7 @@ export function PartyCard({ p, side }: { p: Party; side: 'from' | 'to' }) {
         <span className="min-w-0">
           <span className="block font-semibold truncate group-hover:text-ergo-orange">{nameOf(p)}</span>
           <span className="block text-[11px] text-ergo-muted">
-            {p.label ? shortId(p.address, 5) : contract ? 'Smart contract' : 'Wallet'}
+            {p.label ? shortId(p.address, 5) : contract ? 'Smart contract' : p.also?.length ? `Wallet · ${p.also.length + 1} addresses` : 'Wallet'}
           </span>
         </span>
       </Link>
@@ -74,6 +74,43 @@ export function TxFlow({ story }: { story: TxStory }) {
         </span>
         {!story.exact && <span>Amounts are what each receiver got in this transaction; part of it may be change going back.</span>}
       </div>
+      {(story.explain || story.wallet) && (
+        <div className="space-y-1.5 text-xs text-ergo-muted">
+          {story.explain && (
+            <p className="flex gap-1.5">
+              <Info size={13} className="flex-none mt-0.5 text-ergo-orange" /> {story.explain}
+            </p>
+          )}
+          {story.wallet && <SameWallet wallet={story.wallet} />}
+        </div>
+      )}
     </div>
+  )
+}
+
+// Why one wallet shows up as several addresses: UTXO wallets spend whole
+// coins and take the change back, often at another of their addresses.
+function SameWallet({ wallet }: { wallet: NonNullable<TxStory['wallet']> }) {
+  const [main, ...rest] = wallet.addresses
+  const link = (a: string) => (
+    <Link key={a} to={`/address/${a}`} className="font-mono text-ergo-text hover:text-ergo-orange">
+      {shortId(a, 5)}
+    </Link>
+  )
+  return (
+    <p className="flex gap-1.5">
+      <Wallet size={13} className="flex-none mt-0.5 text-ergo-orange" />
+      <span>
+        {link(main)}
+        {rest.map((a, i) => (
+          <span key={a}>
+            {i === rest.length - 1 ? ' and ' : ', '}
+            {link(a)}
+          </span>
+        ))}{' '}
+        {wallet.sure ? 'are' : 'are most likely'} addresses of the same wallet, shown above as one. On Ergo a wallet spends whole coins and takes the change
+        back, here at another of its own addresses, so coins moving between them aren’t a payment to anyone.
+      </span>
+    </p>
   )
 }

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Shuffle, LayoutGrid } from 'lucide-react'
 import { fetchJson } from '../lib/api.ts'
 import { formatRawAmount } from '../lib/spectrumSwap.ts'
+import { useRefreshKey } from '../lib/refresh.ts'
 
 interface DropSummary {
   collectionId: string
@@ -17,9 +18,10 @@ interface DropSummary {
 // NFT Market → Drops: every open collection drop (Create → Collection).
 export function DropsList() {
   const [drops, setDrops] = useState<DropSummary[] | null>(null)
+  const refresh = useRefreshKey()
   useEffect(() => {
     fetchJson<DropSummary[]>('/api/mint/drops').then(setDrops).catch(() => setDrops([]))
-  }, [])
+  }, [refresh])
   if (!drops) return <p className="text-ergo-muted text-sm">Loading drops…</p>
   if (drops.length === 0)
     return (
