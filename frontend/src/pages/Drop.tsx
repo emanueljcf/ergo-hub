@@ -167,7 +167,11 @@ export function Drop() {
       <p className="text-xs text-ergo-muted">
         {notYet && now != null ? `Opens ~${fmtDate(heightToDate(p.start, now))}. ` : ''}
         {p.end >= 0 && now != null ? `${over ? 'Closed' : 'Closes'} ~${fmtDate(heightToDate(p.end, now))}. ` : ''}
-        Sales go to <span className="font-mono">{d.payoutAddress.slice(0, 8)}…{d.payoutAddress.slice(-4)}</span>.{' '}
+        Sales go to{' '}
+        <Link to={`/address/${d.payoutAddress}`} className="font-mono text-ergo-orange hover:underline" title={d.payoutAddress}>
+          {d.payoutAddress.slice(0, 8)}…{d.payoutAddress.slice(-4)}
+        </Link>
+        .{' '}
         {d.itemsUri && (
           <>
             Item list published at <span className="font-mono">{d.itemsUri.slice(0, 22)}…</span> and fixed on chain: the creator can’t change it.
