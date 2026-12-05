@@ -78,14 +78,34 @@ export interface XTx {
   wallets?: XWallet[]
 }
 
-export type XActionKind = 'nft-buy' | 'nft-list' | 'nft-reprice' | 'nft-delist' | 'offer-make' | 'offer-change' | 'offer-withdraw' | 'offer-accept'
+export type XActionKind =
+  | 'nft-buy'
+  | 'nft-list'
+  | 'nft-reprice'
+  | 'nft-delist'
+  | 'offer-make'
+  | 'offer-change'
+  | 'offer-withdraw'
+  | 'offer-accept'
+  | 'drop-open'
+  | 'drop-mint'
+  | 'drop-random'
+  | 'drop-close'
+  | 'drop-request'
+  | 'drop-refund'
+  | 'lock-create'
+  | 'lock-claim'
+  | 'swap'
+  | 'sigmausd-mint'
+  | 'sigmausd-redeem'
+  | 'rosen-out'
 
 export interface XAction {
   kind: XActionKind
-  venue: 'Ergo Hub' | 'SkyHarbor'
-  nftId: string
-  nftName: string | null
-  price: string
+  venue: string
+  tokenId: string | null
+  tokenName: string | null
+  price: string | null
   oldPrice?: string
   actor: string | null
   counterparty: string | null

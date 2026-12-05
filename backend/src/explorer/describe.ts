@@ -3,7 +3,7 @@
 // mints and burns, DEX swaps, SigmaUSD, Rosen, known contracts). Pure: the
 // database facts (swaps, bank and bridge transactions) come in as `facts`.
 import { FEE_ADDRESS, type XAsset, type XTx } from './model.js'
-import { actionsOf, poolSwapsOf, SIGMAUSD_BANK_NFT, type XAction, type XWallet } from './actions.js'
+import { actionsOf, poolSwapsOf, SIGMAUSD_BANK_NFT, type ActionContext, type XAction, type XWallet } from './actions.js'
 
 // Ergo's emission contract: coinbase transactions spend it.
 export const EMISSION_ADDRESS =
@@ -30,7 +30,7 @@ export interface TxFacts {
   rosen: { toChain: string } | null
 }
 
-export interface DescribeContext {
+export interface DescribeContext extends ActionContext {
   // Name of a known contract or labelled address, if any.
   labelOf: (address: string) => string | null
 }
@@ -90,19 +90,26 @@ export function describeTx(tx: XTx, facts: TxFacts, ctx: DescribeContext): XSumm
       text: s.type === 'buy' ? `Swap: bought ${fmt(s.amountToken)} ${sym} for ${fmt(s.amountErg)} ERG` : `Swap: sold ${fmt(s.amountToken)} ${sym} for ${fmt(s.amountErg)} ERG`,
     })
   }
-  // Not in the database yet (pending): read the swap off the pool box.
+  // Not in the database yet (pending), or a pool we don't track: read the
+  // swap off the pool box.
   if (facts.swaps.length === 0)
     for (const s of poolSwapsOf(tx)) {
-      const sym = s.name ?? `${s.tokenId.slice(0, 6)}…`
-      const amount = Number(s.amountToken) / 10 ** (s.decimals ?? 0)
-      const erg = Number(s.amountErg) / 1e9
-      tags.push({ kind: 'swap', tokenId: s.tokenId, text: s.type === 'buy' ? `Swap: bought ${fmt(amount)} ${sym} for ${fmt(erg)} ERG` : `Swap: sold ${fmt(amount)} ${sym} for ${fmt(erg)} ERG` })
+      const amount = (n: bigint, d: number | null, name: string | null, id: string | null) => `${fmt(Number(n) / 10 ** (d ?? 0))} ${name ?? `${(id ?? '').slice(0, 6)}…`}`
+      tags.push({ kind: 'swap', tokenId: s.tokenId, text: `Swap: ${amount(s.gave, s.gaveDecimals, s.gaveName, s.gaveTokenId)} for ${amount(s.got, s.gotDecimals, s.gotName, s.gotTokenId)}` })
     }
   if (facts.sigmausd || tx.inputs.some((i) => i.assets.some((a) => a.tokenId === SIGMAUSD_BANK_NFT))) tags.push({ kind: 'sigmausd', text: 'SigmaUSD bank: mint or redeem' })
   if (facts.rosen) tags.push({ kind: 'rosen', text: `Rosen bridge: to ${facts.rosen.toChain}` })
 
-  const { action, wallets } = actionsOf(tx)
-  if (action) tags.push({ kind: 'nft', tokenId: action.nftId, text: action.text })
+  const { action, wallets } = actionsOf(tx, ctx)
+  if (action) {
+    // SigmaUSD and Rosen have a tag of their own: say exactly what happened
+    // there. Swaps are already tagged above.
+    const own = action.venue === 'SigmaUSD' ? 'sigmausd' : action.venue === 'Rosen' ? 'rosen' : null
+    const existing = own ? tags.find((t) => t.kind === own) : null
+    if (existing) existing.text = action.text
+    else if (own) tags.push({ kind: own, tokenId: action.tokenId ?? undefined, text: action.text })
+    else if (action.kind !== 'swap') tags.push({ kind: action.kind.startsWith('lock') ? 'contract' : 'nft', tokenId: action.tokenId ?? undefined, text: action.text })
+  }
 
   // A token is minted when its id is the first input's box id.
   const firstInput = tx.inputs[0]?.boxId

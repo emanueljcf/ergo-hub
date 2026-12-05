@@ -145,9 +145,25 @@ function factsOf(txId: string): TxFacts {
 export type XBoxView = XTx['inputs'][number] & { label: string | null }
 export type XTxView = Omit<XTx, 'inputs' | 'outputs' | 'dataInputs'> & XSummary & { inputs: XBoxView[]; outputs: XBoxView[]; dataInputs: XBoxView[] }
 
+// Rosen's lock address (it changes with their releases): read from the
+// bridge config, refreshed every 10 minutes, so bridge-outs get named.
+let rosenLockAddress: string | null = null
+async function loadRosenLock() {
+  try {
+    const { getBridgeConfig } = await import('../prices/rosen.js')
+    rosenLockAddress = (await getBridgeConfig())?.lockAddress ?? rosenLockAddress
+  } catch {
+    // keep the last one
+  }
+}
+if (process.env.ERGO_HUB_DB_PATH !== ':memory:') {
+  void loadRosenLock()
+  setInterval(() => void loadRosenLock(), 10 * 60_000).unref()
+}
+
 export function view(tx: XTx): XTxView {
   const named = (boxes: XTx['inputs']) => boxes.map((b) => ({ ...b, label: b.address ? labelOf(b.address) : null }))
-  return { ...tx, ...describeTx(tx, factsOf(tx.id), { labelOf }), inputs: named(tx.inputs), outputs: named(tx.outputs), dataInputs: named(tx.dataInputs) }
+  return { ...tx, ...describeTx(tx, factsOf(tx.id), { labelOf, rosenLockAddress }), inputs: named(tx.inputs), outputs: named(tx.outputs), dataInputs: named(tx.dataInputs) }
 }
 
 // ---- token names for node answers (the node's boxes carry none) ----

@@ -64,6 +64,19 @@ const EXPLAIN: Record<XAction['kind'], string> = {
   'offer-change': 'The offer contract was closed and opened again with the new bid.',
   'offer-withdraw': 'The bidder took the ERG back out of the offer contract.',
   'offer-accept': 'The NFT’s owner accepted a standing offer: the NFT went to the bidder and the bid (minus any royalties) to the owner.',
+  'drop-open': 'A drop contract now holds the collection and mints each NFT for whoever pays the price.',
+  'drop-mint': 'The drop contract minted a new NFT for the buyer and passed the payment to the creator (and any royalties).',
+  'drop-random':
+    'The buyer had paid into a request earlier; the drop contract drew an NFT from a block hash nobody knew at the time, minted it and sent it to them. Anyone may fulfil a request, so the fee was paid by whoever did.',
+  'drop-close': 'The creator closed the drop: the contract gave the collection token back, and nothing more can be minted from it.',
+  'drop-request': 'The payment waits in a request contract until the drop mints a random NFT for it (or, if nobody does, it can be refunded later).',
+  'drop-refund': 'The request waited long enough without being fulfilled, so its ERG went back to the buyer.',
+  'lock-create': 'A lock contract holds the tokens; only the beneficiary can take them out, and only as the schedule frees them.',
+  'lock-claim': 'The lock contract released what the schedule had freed; anything still locked went back into the same contract.',
+  swap: 'An automated pool (AMM) traded one asset for the other at its current price; the pool keeps a small fee.',
+  'sigmausd-mint': 'The SigmaUSD bank created the tokens in exchange for ERG, at the price its oracle gives.',
+  'sigmausd-redeem': 'The SigmaUSD bank took the tokens back and paid out ERG, at the price its oracle gives.',
+  'rosen-out': 'The tokens are now in Rosen’s lock contract; Rosen’s watchers see it and release the same amount on the other chain.',
 }
 
 export const nameOf = (p: { address: string; label: string | null }) => p.label ?? shortId(p.address, 5)
@@ -165,6 +178,11 @@ export function storyOf(tx: StoryTx): TxStory {
     headline = `${actor} ${lowerFirst(act.text)}`
     if (act.kind === 'nft-buy' && act.counterparty) headline += ` from ${shortId(act.counterparty, 5)}`
     explain = EXPLAIN[act.kind]
+    // The token landed at another address of the same wallet: say so, so it
+    // doesn't read as going to someone else.
+    const landed = act.tokenId ? tx.outputs.find((o) => o.assets.some((a) => a.tokenId === act.tokenId))?.address : undefined
+    if (landed && wallet && wallet.addresses.includes(landed) && landed !== wallet.addresses[0])
+      explain += ` ${act.tokenName ?? 'It'} arrived at ${shortId(landed, 5)}, another address of the same wallet.`
   } else if (reward) {
     kind = 'reward'
     const miner = to.find((p) => p.erg > 0n)
@@ -231,8 +249,8 @@ export function activityOf(tx: StoryTx, address: string): Activity {
   const got = gotErg > 0n || gotTokens.length > 0
   const base = { gotErg, gotTokens, gaveErg, gaveTokens }
   if (tx.action) {
-    const nftIn = gotTokens.some((t) => t.tokenId === tx.action!.nftId)
-    const nftOut = gaveTokens.some((t) => t.tokenId === tx.action!.nftId)
+    const nftIn = gotTokens.some((t) => t.tokenId === tx.action!.tokenId)
+    const nftOut = gaveTokens.some((t) => t.tokenId === tx.action!.tokenId)
     return { direction: nftIn ? 'in' : nftOut ? 'out' : gave && got ? 'swap' : got ? 'in' : gave ? 'out' : 'self', text: tx.action.text, counterparties: [...senders, ...receivers], ...base }
   }
   if (tag?.kind === 'reward') return { direction: 'in', text: `Block reward: ${ergOf(gotErg)} ERG`, counterparties: [], ...base }

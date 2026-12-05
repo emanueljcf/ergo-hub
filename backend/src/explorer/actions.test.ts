@@ -29,12 +29,12 @@ describe('marketplace actions', () => {
   test('a delisting, and the change address joins the wallet', () => {
     const { action, wallets } = actionsOf(DELIST)
     assert.equal(action?.kind, 'nft-delist')
-    assert.equal(action?.nftName, 'Mage Champions #131')
+    assert.equal(action?.tokenName, 'Mage Champions #131')
     assert.equal(action?.text, 'Took Mage Champions #131 off sale on Ergo Hub')
     assert.equal(wallets.length, 1)
     assert.deepEqual(new Set(wallets[0].addresses), new Set([W1, W2]))
-    assert.equal(wallets[0].addresses[0], W2, 'main address: where the coins are now')
-    assert.equal(action?.actor, W2)
+    assert.equal(wallets[0].addresses[0], W1, 'main address: the seller named in the sale box, the address its owner knows')
+    assert.equal(action?.actor, W1)
     assert.equal(wallets[0].sure, true)
   })
 
@@ -49,6 +49,47 @@ describe('marketplace actions', () => {
     assert.equal(action?.kind, 'nft-reprice')
     assert.equal(action?.price, '9000000000')
     assert.equal(action?.oldPrice, '7000000000')
+  })
+})
+
+describe('Ergo Hub drops, SigmaUSD, token/token swaps', () => {
+  test('closing a drop (a real one, tx a6478ef9…): the creator gets the collection token back', () => {
+    const tx: XTx = JSON.parse(readFileSync(new URL('./testDropCloseTx.json', import.meta.url), 'utf8'))
+    const { action, wallets } = actionsOf(tx)
+    assert.equal(action?.kind, 'drop-close')
+    assert.match(action!.text, /^Closed the Huberino drop/)
+    assert.equal(action?.actor, W1, 'the creator key in R9')
+    assert.deepEqual(wallets, [{ addresses: [W1, W2], sure: true }])
+  })
+
+  test('the SigmaUSD bank giving SigUSD out is a mint', () => {
+    const bankNft = { tokenId: '7d672d1def471720ca5782fd6473e47e796d9ac0c138d9911346f118b2f6d9d9', amount: '1', name: null, decimals: 0 }
+    const usd = (n: string) => ({ tokenId: '03faf2cb329f2e90d6d23b58d91bbb6c046aa143261cc21f52fbe2824bfcbf04', amount: n, name: 'SigUSD', decimals: 2 })
+    const rsv = { tokenId: '003bd19d0187117f130b62e1bcab0939929ff5c7709f843c5c4dd158949285d0', amount: '1000', name: 'SigRSV', decimals: 0 }
+    const BANK = 'MUbV38YgqHy7XbsoXWF5z7EZm524Ybdwe5p9WDrbhruZRtehkRPT92imXer2eTkjwPDfboa1pR3zb3deVKVq3H7Xt98qcTqLuSBSbHb7izzo5jphEpcnqyKJ2xhmpNPVvmtbdJNdvdopPrHHDBbAGGeW7XYTQwEeoRfosXzcDtiGgw97b2aqjTsNFmZk7khBEQywjYfmoDc9nUCJMZ3vbSspnYo3LarLe55mh2Np8MNJqUN9APA6XkhZCrTTDRZb1B4krgFY1sVMswg2ceqguZRvC9pqt3tUUxmSnB24N6dowfVJKhLXwHPbrkHViBv1AKAJTmEaQW2DN1fRmD9ypXxZk8GXmYtxTtrj3BiunQ4qzUCu1eGzxSREjpkFSi2ATLSSDqUwxtRz639sHM6Lav4axoJNPCHbY8pvuBKUxgnGRex8LEGM8DeEJwaJCaoy8dBw9Lz49nq5mSsXLeoC4xpTUmp47Bh7GAZtwkaNreCu74m9rcZ8Di4w1cmdsiK1NWuDh9pJ2Bv7u3EfcurHFVqCkT3P86JUbKnXeNxCypfrWsFuYNKYqmjsix82g9vWcGMmAcu5nagxD4iET86iE2tMMfZZ5vqZNvntQswJyQqv2Wc6MTh4jQx1q2qJZCQe4QdEK63meTGbZNNKMctHQbp3gRkZYNrBtxQyVtNLR8xEY8zGp85GeQKbb37vqLXxRpGiigAdMe3XZA4hhYPmAAU5hpSMYaRAjtvvMT3bNiHRACGrfjvSsEG9G2zY5in2YWz5X9zXQLGTYRsQ4uNFkYoQRCBdjNxGv6R58Xq74zCgt19TxYZ87gPWxkXpWwTaHogG1eps8WXt8QzwJ9rVx6Vu9a5GjtcGsQxHovWmYixgBU8X9fPNJ9UQhYyAWbjtRSuVBtDAmoV1gCBEPwnYVP5GCGhCocbwoYhZkZjFZy6ws4uxVLid3FxuvhWvQrVEDYp7WRvGXbNdCbcSXnbeTrPMey1WPaXX'
+    const tx: XTx = {
+      ...clone(DELIST),
+      inputs: [box(BANK, '1000000000000', [bankNft, usd('500000'), rsv]), box(W1, '700000000000')],
+      outputs: [box(BANK, '1061000000000', [bankNft, usd('490000'), rsv]), box(W1, '638900000000', [usd('10000')])],
+    }
+    const { action } = actionsOf(tx)
+    assert.equal(action?.kind, 'sigmausd-mint')
+    assert.equal(action?.text, 'Minted 100 SigUSD for 61 ERG at the SigmaUSD bank')
+  })
+
+  test('a token/token pool: one token in, the other out, ERG dust ignored', () => {
+    const POOL = '3gb1RZucekcRddYd4ZYMPcaACAZUFGfhGzyTkxHVTdLaSHpXy1qAZRmfR3CwQrqQKsRnvTi7xBpnz8XqBMp7Zx9iZtSV5jrvMXrDhdBvM6HUZG'
+    const id = { tokenId: 'f'.repeat(64), amount: '1', name: null, decimals: 0 }
+    const lp = { tokenId: 'e'.repeat(64), amount: '9223372036854753430', name: 'LP', decimals: 0 }
+    const a = (n: string) => ({ tokenId: 'a'.repeat(64), amount: n, name: 'SigUSD', decimals: 2 })
+    const b = (n: string) => ({ tokenId: 'b'.repeat(64), amount: n, name: 'RSN', decimals: 0 })
+    const tx: XTx = { ...clone(DELIST), inputs: [box(POOL, '10000000', [id, lp, a('625'), b('1000')]), box(W1, '5000000000', [b('500')])], outputs: [box(POOL, '10000001', [id, lp, a('613'), b('1300')]), box(W1, '4998899999', [a('12'), b('200')])] }
+    const [s] = poolSwapsOf(tx)
+    assert.equal(s.gaveName, 'RSN')
+    assert.equal(s.gave, 300n)
+    assert.equal(s.gotName, 'SigUSD')
+    assert.equal(s.got, 12n)
+    assert.equal(actionsOf(tx).action?.text, 'Swapped 300 RSN for 0.12 SigUSD on a DEX')
   })
 })
 
