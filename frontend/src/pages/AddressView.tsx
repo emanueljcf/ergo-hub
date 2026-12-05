@@ -1,6 +1,5 @@
 import { Link, useParams } from 'react-router-dom'
 import { WalletOverview } from '../components/WalletOverview.tsx'
-import { AddressTxs } from '../components/explorer/AddressTxs.tsx'
 
 // Not linked from the sidebar — reachable only by clicking a wallet address
 // (e.g. from a token's trade feed), same as TokenDetail is reachable only
@@ -14,10 +13,10 @@ export function AddressView() {
       <WalletOverview addresses={address ? [address] : []} fallbackTitle="Wallet" showBackButton />
       {address && (
         <div className="px-3 pb-6 md:px-6 space-y-2">
-          <Link to={`/explorer/address/${address}`} className="text-xs text-ergo-orange hover:underline">
-            Explorer view: history in plain words, unspent boxes, script →
+          {/* The full history lives on our explorer site (or the official one). */}
+          <Link to={`/explorer/address/${address}`} className="inline-flex items-center gap-1 rounded-md border border-ergo-border px-3 py-2 text-sm hover:border-ergo-orange/60 hover:text-ergo-orange">
+            All transactions, in the explorer →
           </Link>
-          <AddressTxs address={address} />
         </div>
       )}
     </>

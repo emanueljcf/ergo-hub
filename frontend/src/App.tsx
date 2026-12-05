@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react'
-import { Routes, Route, useParams } from 'react-router-dom'
-import { OnExplorerSite } from './components/explorer/UseExplorerSite.tsx'
+import { Routes, Route } from 'react-router-dom'
+import { ToExplorer } from './components/explorer/UseExplorerSite.tsx'
 import { Layout } from './components/Layout.tsx'
 import { ErrorBoundary } from './components/ErrorBoundary.tsx'
 import { Home } from './pages/Home.tsx'
@@ -16,12 +16,6 @@ const RosenBridge = lazy(() => import('./pages/RosenBridge.tsx').then((m) => ({ 
 const NftMarket = lazy(() => import('./pages/NftMarket.tsx').then((m) => ({ default: m.NftMarket })))
 const Drop = lazy(() => import('./pages/Drop.tsx').then((m) => ({ default: m.Drop })))
 const Create = lazy(() => import('./pages/Create.tsx').then((m) => ({ default: m.Create })))
-const ExplorerHome = lazy(() => import('./pages/explorer/ExplorerHome.tsx').then((m) => ({ default: m.ExplorerHome })))
-const ExplorerAddress = lazy(() => import('./pages/explorer/ExplorerAddress.tsx').then((m) => ({ default: m.ExplorerAddress })))
-const ExplorerTx = lazy(() => import('./pages/explorer/ExplorerTx.tsx').then((m) => ({ default: m.ExplorerTx })))
-const ExplorerBlock = lazy(() => import('./pages/explorer/ExplorerBlock.tsx').then((m) => ({ default: m.ExplorerBlock })))
-const ExplorerToken = lazy(() => import('./pages/explorer/ExplorerToken.tsx').then((m) => ({ default: m.ExplorerToken })))
-const ExplorerBox = lazy(() => import('./pages/explorer/ExplorerBlock.tsx').then((m) => ({ default: m.ExplorerBox })))
 const Status = lazy(() => import('./pages/Status.tsx').then((m) => ({ default: m.Status })))
 
 function PageFallback() {
@@ -39,16 +33,6 @@ function PageFallback() {
 const SwapTest = import.meta.env.DEV
   ? lazy(() => import('./pages/SwapTest.tsx').then((m) => ({ default: m.SwapTest })))
   : null
-
-// The explorer address view: on the standalone site it's /address/:address.
-function ExplorerAddressOnSite() {
-  const { address = '' } = useParams()
-  return (
-    <OnExplorerSite to={`/address/${address}`}>
-      <ExplorerAddress />
-    </OnExplorerSite>
-  )
-}
 
 export default function App() {
   return (
@@ -71,14 +55,14 @@ export default function App() {
         <Route path="/drop/:collectionId" element={<Drop />} />
         {/* Linked from the status dot in the sidebar/header, not the nav. */}
         <Route path="/status" element={<Status />} />
-        <Route path="/explorer" element={<OnExplorerSite to="/"><ExplorerHome /></OnExplorerSite>} />
-        <Route path="/tx/:id" element={<OnExplorerSite><ExplorerTx /></OnExplorerSite>} />
-        <Route path="/block/:id" element={<OnExplorerSite><ExplorerBlock /></OnExplorerSite>} />
-        <Route path="/box/:id" element={<OnExplorerSite><ExplorerBox /></OnExplorerSite>} />
-        <Route path="/token/:id" element={<OnExplorerSite><ExplorerToken /></OnExplorerSite>} />
+        <Route path="/explorer" element={<ToExplorer kind="home" />} />
+        <Route path="/tx/:id" element={<ToExplorer kind="tx" />} />
+        <Route path="/block/:id" element={<ToExplorer kind="block" />} />
+        <Route path="/box/:id" element={<ToExplorer kind="box" />} />
+        <Route path="/token/:id" element={<ToExplorer kind="token" />} />
         {/* Hidden: reachable only by clicking a wallet address, not from the sidebar. */}
         <Route path="/address/:address" element={<AddressView />} />
-        <Route path="/explorer/address/:address" element={<ExplorerAddressOnSite />} />
+        <Route path="/explorer/address/:address" element={<ToExplorer kind="address" />} />
         {/* Hidden: isolated diagnostic page for the Spectrum swap
         integration (see SwapTest.tsx) — deliberately not reachable from
         any nav or button, so it can be iterated on without needing it to

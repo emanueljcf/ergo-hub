@@ -650,7 +650,7 @@ export function TokenDetail() {
             )}
             {data.tokenId && (
               <a
-                href={`https://explorer.ergoplatform.com/en/token/${data.tokenId}`}
+                href={`/token/${data.tokenId}`}
                 target="_blank"
                 rel="noreferrer"
                 className="flex items-center justify-center gap-1.5 text-xs text-ergo-muted hover:text-ergo-orange transition-colors pt-1.5 mt-1 border-t border-ergo-border"

@@ -1,9 +1,9 @@
 import { createContext, useContext } from 'react'
 
-// Explorer pages run in two places: inside the Hub (/explorer, /tx/…) and
-// as the standalone explorer site. This says where they are, so links to
-// the explorer's own home/live pages, and to Hub-only pages (markets,
-// portfolio, NFT market), point to the right site.
+// Explorer pages run on the standalone explorer site only (the Hub sends
+// its explorer links there: components/explorer/UseExplorerSite.tsx). This
+// says where the explorer's own pages are and how to reach Hub-only pages
+// (markets, portfolio, NFT market).
 export interface ExplorerSite {
   standalone: boolean
   home: string
@@ -21,6 +21,6 @@ export const EXPLORER_SITE_URL = (import.meta.env.VITE_EXPLORER_URL as string | 
 export const HUB_SITE: ExplorerSite = { standalone: false, home: '/explorer', live: '/chain-metrics?tab=live', blocks: '/explorer', hub: (p) => p }
 export const STANDALONE_SITE: ExplorerSite = { standalone: true, home: '/', live: '/mempool', blocks: '/blocks', hub: (p) => `${HUB_URL}${p}` }
 
-const Ctx = createContext<ExplorerSite>(HUB_SITE)
+const Ctx = createContext<ExplorerSite>(STANDALONE_SITE)
 export const ExplorerSiteProvider = Ctx.Provider
 export const useExplorerSite = () => useContext(Ctx)

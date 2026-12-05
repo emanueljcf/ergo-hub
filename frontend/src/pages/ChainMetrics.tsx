@@ -6,11 +6,9 @@ import { HoldersTab } from './chainMetrics/HoldersTab.tsx'
 import { ActivityTab } from './chainMetrics/ActivityTab.tsx'
 import { DexTab } from './chainMetrics/DexTab.tsx'
 import { SigmaUsdTab } from './chainMetrics/SigmaUsdTab.tsx'
-import { LivePanel } from './explorer/LivePanel.tsx'
 
 const TABS = [
   { key: 'network', label: 'Network' },
-  { key: 'live', label: 'Live' },
   { key: 'pools', label: 'Mining Pools' },
   { key: 'supply', label: 'Supply' },
   { key: 'holders', label: 'Holders' },
@@ -55,7 +53,6 @@ export function ChainMetrics() {
       </div>
 
       {tab === 'network' && <NetworkTab />}
-      {tab === 'live' && <LivePanel />}
       {tab === 'pools' && <PoolHashratePanel />}
       {tab === 'supply' && <SupplyTab />}
       {tab === 'holders' && <HoldersTab />}
