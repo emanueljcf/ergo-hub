@@ -15,6 +15,7 @@ import { chainNetworkSyncLoop } from './prices/chainNetwork.js'
 import { chainActivitySyncLoop } from './prices/chainActivity.js'
 import { refreshSigmaUsdState } from './prices/sigmausd.js'
 import { rosenSyncLoop } from './prices/rosen.js'
+import { explorerRoutes } from './routes/explorer.js'
 import { mintRoutes } from './routes/mint.js'
 import { hostingLoop } from './mint/hosting.js'
 import { dropsLoop } from './mint/drops.js'
@@ -59,6 +60,7 @@ await app.register(chainMetricsRoutes, { prefix: '/api/chain-metrics' })
 await app.register(statusRoutes, { prefix: '/api/status' })
 await app.register(nftRoutes, { prefix: '/api/nft' })
 await app.register(mintRoutes, { prefix: '/api/mint' })
+await app.register(explorerRoutes, { prefix: '/api/explorer' })
 
 const port = Number(process.env.PORT ?? 3002)
 // Loopback by default: both the dev proxy and Caddy reach it locally, so

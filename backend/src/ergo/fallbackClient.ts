@@ -67,7 +67,7 @@ async function withNodeSlot<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-async function nodeFirst<T>(fromNode: () => Promise<T>, fromExplorer: () => Promise<T>): Promise<T> {
+export async function nodeFirst<T>(fromNode: () => Promise<T>, fromExplorer: () => Promise<T>): Promise<T> {
   if (await nodeIndexHealthy()) {
     try {
       return await withNodeSlot(fromNode)

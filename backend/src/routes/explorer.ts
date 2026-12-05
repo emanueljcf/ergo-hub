@@ -1,0 +1,90 @@
+import type { FastifyInstance, FastifyReply } from 'fastify'
+import { decodeErgoAddressType } from '../ergo/address.js'
+import { getAddressPending, getAddressTxs, getBlock, getBlocks, getBox, getMempool, getTx, NotFound, search, tipHeight } from '../explorer/source.js'
+
+const HEX64 = /^[0-9a-f]{64}$/
+
+// Our own explorer (blocks, transactions, addresses, the live mempool).
+// Node first, public Explorer API as fallback (explorer/source.ts). Errors
+// are 404 (not on chain), 502 (both sources failed): the frontend sends the
+// visitor to the public explorer's page on a 502.
+export async function explorerRoutes(app: FastifyInstance) {
+  const fail = (reply: FastifyReply, err: unknown, what: string) => {
+    if (err instanceof NotFound) return reply.code(404).send({ error: `${what} not found` })
+    app.log.warn({ err: (err as Error).message }, `explorer: ${what} failed`)
+    return reply.code(502).send({ error: `Couldn’t read this ${what.toLowerCase()} right now` })
+  }
+
+  app.get<{ Querystring: { offset?: string; limit?: string } }>('/blocks', async (req, reply) => {
+    const offset = Math.max(0, Math.min(Number(req.query.offset ?? 0) || 0, 5_000_000))
+    const limit = Math.max(1, Math.min(Number(req.query.limit ?? 20) || 20, 50))
+    try {
+      return { tip: await tipHeight(), items: await getBlocks(offset, limit) }
+    } catch (err) {
+      return fail(reply, err, 'Blocks')
+    }
+  })
+
+  app.get<{ Params: { id: string } }>('/block/:id', async (req, reply) => {
+    const id = req.params.id.toLowerCase()
+    if (!HEX64.test(id) && !/^\d{1,9}$/.test(id)) return reply.code(400).send({ error: 'Invalid block id or height' })
+    try {
+      return await getBlock(id)
+    } catch (err) {
+      return fail(reply, err, 'Block')
+    }
+  })
+
+  app.get<{ Params: { id: string } }>('/tx/:id', async (req, reply) => {
+    const id = req.params.id.toLowerCase()
+    if (!HEX64.test(id)) return reply.code(400).send({ error: 'Invalid transaction id' })
+    try {
+      return await getTx(id)
+    } catch (err) {
+      return fail(reply, err, 'Transaction')
+    }
+  })
+
+  app.get<{ Params: { id: string } }>('/box/:id', async (req, reply) => {
+    const id = req.params.id.toLowerCase()
+    if (!HEX64.test(id)) return reply.code(400).send({ error: 'Invalid box id' })
+    try {
+      return await getBox(id)
+    } catch (err) {
+      return fail(reply, err, 'Box')
+    }
+  })
+
+  app.get<{ Params: { address: string }; Querystring: { offset?: string; limit?: string } }>('/address/:address/txs', async (req, reply) => {
+    const { address } = req.params
+    if (address.length > 10_000 || decodeErgoAddressType(address) == null) return reply.code(400).send({ error: 'Invalid address' })
+    const offset = Math.max(0, Math.min(Number(req.query.offset ?? 0) || 0, 10_000_000))
+    const limit = Math.max(1, Math.min(Number(req.query.limit ?? 20) || 20, 50))
+    try {
+      const [page, pending] = await Promise.all([getAddressTxs(address, offset, limit), offset === 0 ? getAddressPending(address) : Promise.resolve([])])
+      return { ...page, pending }
+    } catch (err) {
+      return fail(reply, err, 'Address')
+    }
+  })
+
+  // Chain Metrics → Live: the mempool and the newest blocks, polled.
+  app.get('/live', async (_req, reply) => {
+    try {
+      const [mempool, blocks] = await Promise.all([getMempool(), getBlocks(0, 12)])
+      return { mempool, blocks, tip: blocks[0]?.height ?? null }
+    } catch (err) {
+      return fail(reply, err, 'Mempool')
+    }
+  })
+
+  app.get<{ Querystring: { q?: string } }>('/search', async (req, reply) => {
+    const q = (req.query.q ?? '').trim()
+    if (q.length === 0 || q.length > 10_000) return reply.code(400).send({ error: 'Empty search' })
+    try {
+      return await search(q)
+    } catch (err) {
+      return fail(reply, err, 'Search')
+    }
+  })
+}
