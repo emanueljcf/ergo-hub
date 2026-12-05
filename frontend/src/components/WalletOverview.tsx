@@ -191,7 +191,7 @@ export function WalletOverview({ addresses, fallbackTitle, showBackButton }: Pro
         </div>
         {primaryAddress && (
           <a
-            href={`https://explorer.ergoplatform.com/en/addresses/${primaryAddress}`}
+            href={`/address/${primaryAddress}`}
             target="_blank"
             rel="noreferrer"
             className="flex items-center gap-1.5 text-xs text-ergo-muted hover:text-ergo-orange transition-colors border border-ergo-chrome/20 rounded-md px-3 py-1.5"
@@ -254,7 +254,7 @@ export function WalletOverview({ addresses, fallbackTitle, showBackButton }: Pro
                   </span>
                   <span className="text-ergo-muted text-xs flex-none">{formatTime(tx.timestamp)}</span>
                   <a
-                    href={`https://explorer.ergoplatform.com/en/transactions/${tx.id}`}
+                    href={`/tx/${tx.id}`}
                     target="_blank"
                     rel="noreferrer"
                     title="View on Explorer"
@@ -269,7 +269,7 @@ export function WalletOverview({ addresses, fallbackTitle, showBackButton }: Pro
                     {NFT_ROLE[tx.nft.role]?.[0] ?? tx.nft.role}
                   </span>
                   <span className="flex-1 min-w-0 truncate">
-                    <a href={`https://explorer.ergoplatform.com/en/token/${tx.nft.nftId}`} target="_blank" rel="noreferrer" className="text-ergo-orange hover:underline">
+                    <a href={`/token/${tx.nft.nftId}`} target="_blank" rel="noreferrer" className="text-ergo-orange hover:underline">
                       {tx.nft.name ?? `${tx.nft.nftId.slice(0, 8)}…`}
                     </a>
                     {tx.nft.priceNano !== '0' && (
@@ -280,14 +280,14 @@ export function WalletOverview({ addresses, fallbackTitle, showBackButton }: Pro
                     )}
                   </span>
                   <span className="text-ergo-muted text-xs flex-none">{formatTime(tx.timestamp)}</span>
-                  <a href={`https://explorer.ergoplatform.com/en/transactions/${tx.id}`} target="_blank" rel="noreferrer" title="View on Explorer" className="text-ergo-muted hover:text-ergo-orange transition-colors flex-none">
+                  <a href={`/tx/${tx.id}`} target="_blank" rel="noreferrer" title="View on Explorer" className="text-ergo-muted hover:text-ergo-orange transition-colors flex-none">
                     <ExternalLink size={13} />
                   </a>
                 </div>
               ) : (
                 <a
                   key={tx.id}
-                  href={`https://explorer.ergoplatform.com/en/transactions/${tx.id}`}
+                  href={`/tx/${tx.id}`}
                   target="_blank"
                   rel="noreferrer"
                   className="flex items-center justify-between px-5 py-2.5 text-sm hover:bg-white/[0.025] transition-colors"

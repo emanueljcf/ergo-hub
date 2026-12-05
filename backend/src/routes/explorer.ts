@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { decodeErgoAddressType } from '../ergo/address.js'
-import { getAddressPending, getAddressTxs, getBlock, getBlocks, getBox, getMempool, getTx, NotFound, search, tipHeight } from '../explorer/source.js'
+import { getAddressPending, getAddressTxs, getBlock, getBlocks, getBox, getMempool, getToken, getTx, NotFound, search, tipHeight } from '../explorer/source.js'
 
 const HEX64 = /^[0-9a-f]{64}$/
 
@@ -52,6 +52,16 @@ export async function explorerRoutes(app: FastifyInstance) {
       return await getBox(id)
     } catch (err) {
       return fail(reply, err, 'Box')
+    }
+  })
+
+  app.get<{ Params: { id: string } }>('/token/:id', async (req, reply) => {
+    const id = req.params.id.toLowerCase()
+    if (!HEX64.test(id)) return reply.code(400).send({ error: 'Invalid token id' })
+    try {
+      return await getToken(id)
+    } catch (err) {
+      return fail(reply, err, 'Token')
     }
   })
 

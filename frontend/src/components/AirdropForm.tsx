@@ -232,7 +232,7 @@ export function AirdropForm() {
           {run.kind === 'done' ? 'Airdrop sent.' : `${run.message} ${run.txIds.length} batch(es) went out; click Resume to send the rest.`}
           <div className="flex flex-wrap gap-3 mt-1">
             {run.txIds.map((id, i) => (
-              <a key={id} className="inline-flex items-center gap-1 text-ergo-orange text-xs hover:underline" href={`https://explorer.ergoplatform.com/en/transactions/${id}`} target="_blank" rel="noopener noreferrer">
+              <a key={id} className="inline-flex items-center gap-1 text-ergo-orange text-xs hover:underline" href={`/tx/${id}`} target="_blank" rel="noopener noreferrer">
                 Batch {i + 1} <ExternalLink size={11} />
               </a>
             ))}

@@ -4,7 +4,7 @@ import type { ContractLabelEntry } from '../hooks/useContractLabels.ts'
 import { truncateAddress } from './wallet.ts'
 
 export interface SearchResult {
-  type: 'token' | 'address'
+  type: 'token' | 'address' | 'chain'
   key: string
   title: string
   subtitle: string

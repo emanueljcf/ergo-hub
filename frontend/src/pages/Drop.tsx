@@ -183,7 +183,7 @@ export function Drop() {
         <div className={`rounded-md border p-3 text-sm ${msg.ok ? 'border-ergo-up/40 bg-ergo-up/10' : 'border-ergo-down/40 bg-ergo-down/10 text-ergo-down'}`}>
           {msg.text}{' '}
           {msg.txId && (
-            <a className="inline-flex items-center gap-1 text-ergo-orange hover:underline" href={`https://explorer.ergoplatform.com/en/transactions/${msg.txId}`} target="_blank" rel="noopener noreferrer">
+            <a className="inline-flex items-center gap-1 text-ergo-orange hover:underline" href={`/tx/${msg.txId}`} target="_blank" rel="noopener noreferrer">
               Transaction <ExternalLink size={11} />
             </a>
           )}
@@ -213,7 +213,7 @@ export function Drop() {
                     <>
                       <NftImage tokenId={r.nftId} name="Your NFT" className="w-12 h-12 rounded flex-none" />
                       <span className="flex-1">Delivered to your wallet.</span>
-                      <a className="text-ergo-orange text-xs" href={`https://explorer.ergoplatform.com/en/token/${r.nftId}`} target="_blank" rel="noopener noreferrer">
+                      <a className="text-ergo-orange text-xs" href={`/token/${r.nftId}`} target="_blank" rel="noopener noreferrer">
                         View
                       </a>
                     </>

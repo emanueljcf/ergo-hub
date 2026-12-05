@@ -1,0 +1,140 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Loader2 } from 'lucide-react'
+import { ExplorerProblem, TxTags, useExplorer } from '../../components/explorer/ExplorerParts.tsx'
+import { bytes, ergOf, OFFICIAL_EXPLORER, shortId, timeAgo, type LiveData } from '../../lib/explorer.ts'
+
+const TARGET_BLOCK_MS = 120_000 // Ergo aims at one block every 2 minutes
+
+function useNow(ms: number) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), ms)
+    return () => clearInterval(t)
+  }, [ms])
+  return now
+}
+
+const clock = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
+// The mempool and the newest blocks, refreshed every 5 seconds. `compact`:
+// the summary shown on the explorer's front page.
+export function LivePanel({ compact = false }: { compact?: boolean }) {
+  const { data, error } = useExplorer<LiveData>('/live', 5_000)
+  const now = useNow(1_000)
+
+  if (error && !data) return <ExplorerProblem error={error} officialHref={OFFICIAL_EXPLORER} what="Live view" />
+  if (!data)
+    return (
+      <p className="text-sm text-ergo-muted flex items-center gap-2">
+        <Loader2 size={14} className="animate-spin" /> Connecting…
+      </p>
+    )
+
+  const last = data.blocks[0]
+  const spans = data.blocks.slice(0, -1).map((b, i) => b.timestamp - data.blocks[i + 1].timestamp)
+  const avg = spans.length ? spans.reduce((a, b) => a + b, 0) / spans.length : TARGET_BLOCK_MS
+  const since = last ? now - last.timestamp : 0
+  const m = data.mempool
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <Card label="Since the last block">
+          <span className={since > 2 * TARGET_BLOCK_MS ? 'text-yellow-300' : ''}>{clock(since)}</span>
+          <span className="block text-xs text-ergo-muted font-normal">recent average {clock(avg)}, target 2:00</span>
+        </Card>
+        <Card label="Waiting in the mempool">
+          {m.count.toLocaleString()} tx{m.count === 1 ? '' : 's'}
+          <span className="block text-xs text-ergo-muted font-normal">{bytes(m.totalSize)}</span>
+        </Card>
+        <Card label="Fees waiting">{ergOf(m.totalFee, 4)} ERG</Card>
+        <Card label="Chain height">
+          {data.tip != null ? (
+            <Link className="text-ergo-orange hover:underline" to={`/block/${last?.id ?? data.tip}`}>
+              {data.tip.toLocaleString()}
+            </Link>
+          ) : (
+            '—'
+          )}
+        </Card>
+      </div>
+
+      {/* Newest blocks, left to right. */}
+      <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]">
+        <div className="flex-none w-28 rounded-md border border-dashed border-ergo-orange/60 p-2 text-xs">
+          <div className="font-semibold text-ergo-orange">Next block</div>
+          <div className="text-ergo-muted mt-1">{m.count} waiting</div>
+          <div className="text-ergo-muted">{clock(since)} so far</div>
+        </div>
+        {data.blocks.map((b) => (
+          <Link key={b.id} to={`/block/${b.id}`} className="flex-none w-28 rounded-md border border-ergo-border bg-ergo-panel p-2 text-xs hover:border-ergo-orange/60">
+            <div className="font-semibold font-mono">{b.height.toLocaleString()}</div>
+            <div className="text-ergo-muted mt-1">{b.txCount ?? '—'} txs</div>
+            <div className="text-ergo-muted">{timeAgo(b.timestamp)}</div>
+            <div className="text-ergo-muted truncate">{b.minerName ?? (b.minerAddress ? shortId(b.minerAddress, 4) : '')}</div>
+          </Link>
+        ))}
+      </div>
+
+      {compact ? (
+        <Link to="/chain-metrics?tab=live" className="text-xs text-ergo-orange hover:underline">
+          See every pending transaction →
+        </Link>
+      ) : (
+        <section className="rounded-md border border-ergo-border bg-ergo-panel overflow-x-auto">
+          {m.txs.length === 0 ? (
+            <p className="p-3 text-sm text-ergo-muted">The mempool is empty: everything sent has made it into a block.</p>
+          ) : (
+            <table className="w-full text-sm tabular-nums">
+              <thead className="text-xs text-ergo-muted text-left">
+                <tr>
+                  <th className="px-3 py-2 font-semibold">Transaction</th>
+                  <th className="px-3 py-2 font-semibold">Sent</th>
+                  <th className="px-3 py-2 font-semibold">What</th>
+                  <th className="px-3 py-2 font-semibold text-right">ERG moved</th>
+                  <th className="px-3 py-2 font-semibold text-right">Fee</th>
+                  <th className="px-3 py-2 font-semibold text-right">nanoERG/byte</th>
+                </tr>
+              </thead>
+              <tbody>
+                {m.txs.map((t) => (
+                  <tr key={t.id} className="border-t border-ergo-border/50">
+                    <td className="px-3 py-2">
+                      <Link to={`/tx/${t.id}`} className="font-mono text-ergo-orange hover:underline">
+                        {shortId(t.id, 6)}
+                      </Link>
+                      <span className="block text-[11px] text-ergo-muted">
+                        {t.inputs} in · {t.outputs} out
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 text-ergo-muted whitespace-nowrap">{timeAgo(t.timestamp)}</td>
+                    <td className="px-3 py-2">
+                      {t.tags.length > 0 ? <TxTags tags={t.tags} /> : <span className="text-xs text-ergo-muted">Transfer</span>}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono">{ergOf(t.value, 3)}</td>
+                    <td className="px-3 py-2 text-right font-mono">{ergOf(t.fee, 4)}</td>
+                    <td className="px-3 py-2 text-right font-mono">{t.feePerByte != null ? Math.round(t.feePerByte).toLocaleString() : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {m.count > m.txs.length && <p className="px-3 py-2 text-xs text-ergo-muted border-t border-ergo-border/50">Showing the newest {m.txs.length} of {m.count}.</p>}
+        </section>
+      )}
+    </div>
+  )
+}
+
+function Card({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="rounded-md border border-ergo-border bg-ergo-panel p-3">
+      <div className="text-xs text-ergo-muted">{label}</div>
+      <div className="text-lg font-semibold mt-0.5 tabular-nums">{children}</div>
+    </div>
+  )
+}

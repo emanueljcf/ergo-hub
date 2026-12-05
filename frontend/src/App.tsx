@@ -15,6 +15,11 @@ const RosenBridge = lazy(() => import('./pages/RosenBridge.tsx').then((m) => ({ 
 const NftMarket = lazy(() => import('./pages/NftMarket.tsx').then((m) => ({ default: m.NftMarket })))
 const Drop = lazy(() => import('./pages/Drop.tsx').then((m) => ({ default: m.Drop })))
 const Create = lazy(() => import('./pages/Create.tsx').then((m) => ({ default: m.Create })))
+const ExplorerHome = lazy(() => import('./pages/explorer/ExplorerHome.tsx').then((m) => ({ default: m.ExplorerHome })))
+const ExplorerTx = lazy(() => import('./pages/explorer/ExplorerTx.tsx').then((m) => ({ default: m.ExplorerTx })))
+const ExplorerBlock = lazy(() => import('./pages/explorer/ExplorerBlock.tsx').then((m) => ({ default: m.ExplorerBlock })))
+const ExplorerToken = lazy(() => import('./pages/explorer/ExplorerToken.tsx').then((m) => ({ default: m.ExplorerToken })))
+const ExplorerBox = lazy(() => import('./pages/explorer/ExplorerBlock.tsx').then((m) => ({ default: m.ExplorerBox })))
 const Status = lazy(() => import('./pages/Status.tsx').then((m) => ({ default: m.Status })))
 
 function PageFallback() {
@@ -54,6 +59,11 @@ export default function App() {
         <Route path="/drop/:collectionId" element={<Drop />} />
         {/* Linked from the status dot in the sidebar/header, not the nav. */}
         <Route path="/status" element={<Status />} />
+        <Route path="/explorer" element={<ExplorerHome />} />
+        <Route path="/tx/:id" element={<ExplorerTx />} />
+        <Route path="/block/:id" element={<ExplorerBlock />} />
+        <Route path="/box/:id" element={<ExplorerBox />} />
+        <Route path="/token/:id" element={<ExplorerToken />} />
         {/* Hidden: reachable only by clicking a wallet address, not from the sidebar. */}
         <Route path="/address/:address" element={<AddressView />} />
         {/* Hidden: isolated diagnostic page for the Spectrum swap

@@ -696,7 +696,7 @@ export function TokenDetail() {
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="text-ergo-muted text-xs font-mono w-4 flex-none">{i + 1}</span>
                       <a
-                        href={`https://explorer.ergoplatform.com/en/addresses/${h.address}`}
+                        href={`/address/${h.address}`}
                         target="_blank"
                         rel="noreferrer"
                         title={h.address}

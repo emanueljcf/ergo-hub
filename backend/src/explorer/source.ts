@@ -30,11 +30,20 @@ const EXPLORER_API = `${EXPLORER_URL}/api`
 
 export class NotFound extends Error {}
 
-async function getJson<T>(url: string, timeoutMs = 20_000): Promise<T> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
-  if (res.status === 404) throw new NotFound(url)
-  if (!res.ok) throw new Error(`${res.status} from ${url.startsWith(NODE_URL) ? 'node' : 'Explorer'}`)
-  return (await res.json()) as T
+// The public Explorer has slow moments (timeouts, 5xx): one more try
+// before giving up. Our own node isn't retried: on failure nodeFirst
+// already moves on to the Explorer.
+async function getJson<T>(url: string, timeoutMs = 25_000, retry = !url.startsWith(NODE_URL)): Promise<T> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
+    if (res.status === 404) throw new NotFound(url)
+    if (!res.ok) throw new Error(`${res.status} from ${url.startsWith(NODE_URL) ? 'node' : 'Explorer'}`)
+    return (await res.json()) as T
+  } catch (err) {
+    if (!retry || err instanceof NotFound || (err instanceof Error && /^4\d\d /.test(err.message))) throw err
+    await new Promise((r) => setTimeout(r, 1_000))
+    return getJson<T>(url, timeoutMs, false)
+  }
 }
 
 // Small TTL cache with in-flight dedupe; bounded so a crawler can't grow it.
@@ -125,10 +134,12 @@ function factsOf(txId: string): TxFacts {
   }
 }
 
-export type XTxView = XTx & XSummary
+export type XBoxView = XTx['inputs'][number] & { label: string | null }
+export type XTxView = Omit<XTx, 'inputs' | 'outputs' | 'dataInputs'> & XSummary & { inputs: XBoxView[]; outputs: XBoxView[]; dataInputs: XBoxView[] }
 
 export function view(tx: XTx): XTxView {
-  return { ...tx, ...describeTx(tx, factsOf(tx.id), { labelOf }) }
+  const named = (boxes: XTx['inputs']) => boxes.map((b) => ({ ...b, label: b.address ? labelOf(b.address) : null }))
+  return { ...tx, ...describeTx(tx, factsOf(tx.id), { labelOf }), inputs: named(tx.inputs), outputs: named(tx.outputs), dataInputs: named(tx.dataInputs) }
 }
 
 // ---- token names for node answers (the node's boxes carry none) ----
@@ -469,4 +480,45 @@ export async function getBox(id: string): Promise<{ createdTxId: string | null; 
     () => getJson<RawBox>(`${EXPLORER_API}/v1/boxes/${id}`),
   )
   return { createdTxId: raw.transactionId ?? null, spentTxId: raw.spentTransactionId ?? null }
+}
+
+// ---- tokens ----
+
+export interface XToken {
+  id: string
+  name: string | null
+  description: string | null
+  decimals: number
+  emissionAmount: string
+  type: string | null
+  boxId: string
+  mintTxId: string | null
+  mintHeight: number | null
+}
+
+const tokenCache = cached<XToken>(() => 10 * 60_000, 300)
+
+export function getToken(id: string): Promise<XToken> {
+  return tokenCache(id, async () => {
+    type RawToken = { id: string; boxId: string; emissionAmount: number; name: string | null; description: string | null; type?: string | null; decimals: number }
+    const raw = await nodeFirst(
+      () => getJson<RawToken>(`${NODE_URL}/blockchain/token/byId/${id}`),
+      () => getJson<RawToken>(`${EXPLORER_API}/v1/tokens/${id}`),
+    )
+    const box = await nodeFirst(
+      () => getJson<RawBox & { inclusionHeight?: number; settlementHeight?: number }>(`${NODE_URL}/blockchain/box/byId/${raw.boxId}`),
+      () => getJson<RawBox & { inclusionHeight?: number; settlementHeight?: number }>(`${EXPLORER_API}/v1/boxes/${raw.boxId}`),
+    ).catch(() => null)
+    return {
+      id: raw.id,
+      name: raw.name,
+      description: raw.description,
+      decimals: raw.decimals,
+      emissionAmount: String(raw.emissionAmount),
+      type: raw.type ?? null,
+      boxId: raw.boxId,
+      mintTxId: box?.transactionId ?? null,
+      mintHeight: box?.inclusionHeight ?? box?.settlementHeight ?? null,
+    }
+  })
 }

@@ -353,7 +353,7 @@ export function NftMarket() {
                         <td className="p-3 text-right font-mono">{erg(t.priceNano)} ERG</td>
                         <td className="p-3 text-ergo-muted text-xs">{t.venue === 'skyharbor' ? 'SkyHarbor' : 'Ergo Hub'}</td>
                         <td className="p-3 text-right text-xs">
-                          <a href={`https://explorer.ergoplatform.com/en/transactions/${t.txId}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-ergo-muted hover:text-ergo-orange">
+                          <a href={`/tx/${t.txId}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-ergo-muted hover:text-ergo-orange">
                             {new Date(t.timestamp).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} <ExternalLink size={10} />
                           </a>
                         </td>

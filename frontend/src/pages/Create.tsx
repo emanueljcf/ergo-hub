@@ -72,7 +72,7 @@ function Result({ step, onReset }: { step: Step; onReset: () => void }) {
           Token id: <span className="font-mono text-ergo-text">{step.tokenId}</span>
         </p>
         <div className="flex gap-4 mt-2">
-          <a className="inline-flex items-center gap-1 text-ergo-orange hover:underline" href={`https://explorer.ergoplatform.com/en/transactions/${step.txId}`} target="_blank" rel="noopener noreferrer">
+          <a className="inline-flex items-center gap-1 text-ergo-orange hover:underline" href={`/tx/${step.txId}`} target="_blank" rel="noopener noreferrer">
             Transaction <ExternalLink size={12} />
           </a>
           <button type="button" className="text-ergo-muted hover:text-ergo-text" onClick={onReset}>

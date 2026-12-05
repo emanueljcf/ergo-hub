@@ -3,7 +3,7 @@ import { storageGet, storageSet } from '../lib/storage.ts'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { ErgoHubLogo } from './ErgoHubLogo.tsx'
 import { RosenIcon } from './RosenIcon.tsx'
-import { Gem, Sparkles, Wallet, Loader2, LayoutGrid, Briefcase, Activity, PanelLeftClose, PanelLeftOpen, LogOut } from 'lucide-react'
+import { Gem, Sparkles, Wallet, Loader2, LayoutGrid, Briefcase, Activity, Blocks, PanelLeftClose, PanelLeftOpen, LogOut } from 'lucide-react'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { useCurrency } from '../hooks/useCurrency.tsx'
 import { usePrices } from '../hooks/usePrices.ts'
@@ -29,6 +29,7 @@ const nav = [
   // stats that don't belong to any one token — real ERG holder counts/
   // history today (see backend prices/ergHolders.ts), more to follow.
   { to: '/chain-metrics', label: 'Chain Metrics', icon: Activity },
+  { to: '/explorer', label: 'Explorer', icon: Blocks },
   { to: '/rosen', label: 'Rosen Bridge', icon: RosenIcon },
   { to: '/nfts', label: 'NFT Market', icon: Gem },
   { to: '/create', label: 'Create', icon: Sparkles },
