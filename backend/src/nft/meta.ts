@@ -199,13 +199,22 @@ async function fetchMeta(tokenId: string): Promise<NftMeta> {
   )
   const parsed = parseNftMetadata(tokenId, info.name ?? 'Unnamed', info.description)
   let image = parsed.image
+  // EIP-4: the issuance box (the mint transaction's output) holds the
+  // content link in R9.
+  const issuance = await explorer<ExplorerBox>(`/api/v1/boxes/${info.boxId}`).catch(() => null)
   if (!image) {
-    // EIP-4: the issuance box (the mint transaction's output) holds the
-    // content link in R9.
-    const issuance = await explorer<ExplorerBox>(`/api/v1/boxes/${info.boxId}`).catch(() => null)
     const r9 = decode(issuance?.additionalRegisters.R9?.serializedValue)
     const link = toHex(r9)
     if (link) image = Buffer.from(link, 'hex').toString('utf8')
+  }
+  // The Explorer's emissionAmount counts only the first output holding the
+  // new token. A token minted into several outputs (a collection token:
+  // one to the creator, one to the drop contract) is not an NFT though
+  // each output holds 1, so the whole mint transaction is summed.
+  let emission: number | null = info.emissionAmount ?? null
+  if (issuance && emission === 1) {
+    const mintTx = await explorer<{ outputs: { assets: { tokenId: string; amount: number }[] }[] }>(`/api/v1/transactions/${issuance.transactionId}`).catch(() => null)
+    if (mintTx) emission = mintTx.outputs.flatMap((o) => o.assets).filter((a) => a.tokenId === tokenId).reduce((t, a) => t + a.amount, 0)
   }
   // The issuer box: the mint transaction's first input, whose id is the
   // token id.
@@ -216,7 +225,7 @@ async function fetchMeta(tokenId: string): Promise<NftMeta> {
     description: parsed.description,
     image,
     collection: parsed.collection,
-    emission: info.emissionAmount ?? null,
+    emission,
     decimals: info.decimals ?? null,
     royalties: issuer ? royaltiesFromIssuer(issuer) : [],
     issuerRegister: issuer ? issuerRegisterHex(issuer) : null,

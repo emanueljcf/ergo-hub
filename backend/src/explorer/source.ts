@@ -509,12 +509,22 @@ export function getToken(id: string): Promise<XToken> {
       () => getJson<RawBox & { inclusionHeight?: number; settlementHeight?: number }>(`${NODE_URL}/blockchain/box/byId/${raw.boxId}`),
       () => getJson<RawBox & { inclusionHeight?: number; settlementHeight?: number }>(`${EXPLORER_API}/v1/boxes/${raw.boxId}`),
     ).catch(() => null)
+    // As in nft/meta.ts: the Explorer counts only the first output holding
+    // the new token; sum every output of the mint transaction.
+    let emission = String(raw.emissionAmount)
+    if (box?.transactionId) {
+      const mint = await nodeFirst(
+        () => getJson<RawTx>(`${NODE_URL}/blockchain/transaction/byId/${box.transactionId}`),
+        () => getJson<RawTx>(`${EXPLORER_API}/v1/transactions/${box.transactionId}`),
+      ).catch(() => null)
+      if (mint) emission = String(mint.outputs.flatMap((o) => o.assets ?? []).filter((a) => a.tokenId === id).reduce((t, a) => t + BigInt(a.amount), 0n))
+    }
     return {
       id: raw.id,
       name: raw.name,
       description: raw.description,
       decimals: raw.decimals,
-      emissionAmount: String(raw.emissionAmount),
+      emissionAmount: emission,
       type: raw.type ?? null,
       boxId: raw.boxId,
       mintTxId: box?.transactionId ?? null,

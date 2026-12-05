@@ -190,7 +190,7 @@ export function CollectionForm({ config }: { config: MintConfig | null }) {
           <input className={input} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Hub Heroes" />
         </div>
         <div>
-          <span className={label}>Description</span>
+          <span className={label}>Collection description (on the collection page, not on each NFT)</span>
           <textarea className={`${input} h-16`} value={description} maxLength={1000} onChange={(e) => setDescription(e.target.value)} />
         </div>
         <div className="grid grid-cols-2 gap-3">
@@ -246,7 +246,7 @@ export function CollectionForm({ config }: { config: MintConfig | null }) {
             <input className={input} value={pattern} onChange={(e) => setPattern(e.target.value)} placeholder={`${name.trim() || 'Hub Heroes'} #{n}`} />
           </div>
           <div>
-            <span className={label}>Item description (optional)</span>
+            <span className={label}>Description written on every NFT (optional)</span>
             <input className={input} value={itemDescription} maxLength={500} onChange={(e) => setItemDescription(e.target.value)} />
           </div>
         </div>
