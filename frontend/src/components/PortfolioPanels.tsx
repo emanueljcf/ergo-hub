@@ -235,10 +235,15 @@ export function PortfolioPanels({
     if (showFiat) return usd != null ? formatFiat(usd, currency, fx) : '—'
     return erg != null ? `${formatAmount(erg, 4)} ERG` : '—'
   }
-  const moneyCompact = (usd: number | null, erg: number | null) => {
-    if (showFiat) return usd != null ? formatCompactFiat(usd, currency, fx) : '—'
-    return erg != null ? formatCompactErg(erg) : '—'
-  }
+  // Total Value tile and the ring's center: ERG stays the headline figure
+  // and a smaller fiat line sits under it — USD while the top selector is
+  // on ERG, otherwise whatever it's set to (USD/EUR/BTC).
+  const sideCurrency: DisplayCurrency = currency === 'ERG' ? 'USD' : currency
+  const totalErgLabel = `${formatAmount(totalValueErg, 4)} ERG`
+  const totalErgCompact = formatCompactErg(totalValueErg)
+  const hasUsd = data.ergValueUsd != null
+  const totalSideLabel = hasUsd ? formatFiat(totalValueUsd, sideCurrency, fx) : '—'
+  const totalSideCompact = hasUsd ? formatCompactFiat(totalValueUsd, sideCurrency, fx) : '—'
 
   // Tracks the cursor across the whole ring+list row (not just the ring
   // itself) so the tooltip can follow it regardless of whether the
@@ -297,7 +302,8 @@ export function PortfolioPanels({
     </>
   ) : (
     <>
-      <span className="font-mono font-bold text-lg leading-tight">{moneyCompact(totalValueUsd, totalValueErg)}</span>
+      <span className="font-mono font-bold text-lg leading-tight">{totalErgCompact}</span>
+      <span className="font-mono text-ergo-muted text-xs mt-0.5">{totalSideCompact}</span>
       <span className="text-ergo-muted text-[0.65rem] mt-0.5">
         {data.tokens.length + 1} asset{data.tokens.length === 0 ? '' : 's'}
       </span>
@@ -310,9 +316,10 @@ export function PortfolioPanels({
         <div className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-4 flex flex-col gap-1.5">
           <span className="text-ergo-muted text-xs uppercase tracking-wider">Total Value</span>
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-mono font-bold text-xl">{money(totalValueUsd, totalValueErg)}</span>
+            <span className="font-mono font-bold text-xl">{totalErgLabel}</span>
             {change24h != null && <ChangeChip value={change24h} />}
           </div>
+          <span className="font-mono text-ergo-muted text-sm">{totalSideLabel}</span>
         </div>
         <KpiTile label="ERG Balance" value={`${formatAmount(data.ergAmount, 4)} ERG`} />
         <KpiTile label="Tokens" value={String(data.tokens.length)} />
