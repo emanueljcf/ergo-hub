@@ -224,7 +224,7 @@ export function RosenBridgeForm() {
                 <ShieldCheck size={14} /> Sent. Rosen’s watchers pick it up after the Ergo transaction confirms; the transfer
                 usually completes within an hour.
               </span>
-              <a href={`https://ergexplorer.com/transactions/${step.txId}`} target="_blank" rel="noopener noreferrer" className="text-ergo-orange hover:underline flex items-center gap-1">
+              <a href={`https://explorer.ergoplatform.com/en/transactions/${step.txId}`} target="_blank" rel="noopener noreferrer" className="text-ergo-orange hover:underline flex items-center gap-1">
                 View transaction <ExternalLink size={11} />
               </a>
             </div>

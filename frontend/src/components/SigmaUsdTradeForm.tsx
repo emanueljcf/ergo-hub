@@ -182,7 +182,7 @@ export function SigmaUsdTradeForm() {
               <span className="flex items-center gap-1.5">
                 <ShieldCheck size={14} /> Sent. It settles in the next block or two.
               </span>
-              <a href={`https://ergexplorer.com/transactions/${step.txId}`} target="_blank" rel="noopener noreferrer" className="text-ergo-orange hover:underline flex items-center gap-1">
+              <a href={`https://explorer.ergoplatform.com/en/transactions/${step.txId}`} target="_blank" rel="noopener noreferrer" className="text-ergo-orange hover:underline flex items-center gap-1">
                 View transaction <ExternalLink size={11} />
               </a>
             </div>

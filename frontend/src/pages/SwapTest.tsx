@@ -156,7 +156,7 @@ export function SwapTest() {
       setSwapDetail('Signed. Submitting…')
       const id = await submitSignedSwap(signed)
       setSwapState('ok')
-      setSwapDetail(`Submitted! txId: ${id}\nhttps://ergexplorer.com/transactions/${id}`)
+      setSwapDetail(`Submitted! txId: ${id}\nhttps://explorer.ergoplatform.com/en/transactions/${id}`)
     } catch (err) {
       setSwapState('error')
       setSwapDetail(errorDetail(err))

@@ -134,7 +134,7 @@ export function BabelForm() {
         <div className={`rounded-md border p-3 text-sm ${msg.ok ? 'border-ergo-up/40 bg-ergo-up/10' : 'border-ergo-down/40 bg-ergo-down/10 text-ergo-down'}`}>
           {msg.text}{' '}
           {msg.txId && (
-            <a className="inline-flex items-center gap-1 text-ergo-orange hover:underline" href={`https://ergexplorer.com/transactions/${msg.txId}`} target="_blank" rel="noopener noreferrer">
+            <a className="inline-flex items-center gap-1 text-ergo-orange hover:underline" href={`https://explorer.ergoplatform.com/en/transactions/${msg.txId}`} target="_blank" rel="noopener noreferrer">
               Transaction <ExternalLink size={11} />
             </a>
           )}

@@ -186,12 +186,12 @@ export function NftTradeModal({ nftId, listings, offers, ownedByMe, onClose, onD
               {meta?.minter && (
                 <div>
                   Minted by{' '}
-                  <a href={`https://ergexplorer.com/addresses/${meta.minter}`} target="_blank" rel="noopener noreferrer" className="font-mono hover:text-ergo-orange">
+                  <a href={`https://explorer.ergoplatform.com/en/addresses/${meta.minter}`} target="_blank" rel="noopener noreferrer" className="font-mono hover:text-ergo-orange">
                     {meta.minterIsContract ? 'a minting contract' : short(meta.minter)}
                   </a>
                 </div>
               )}
-              <a href={`https://ergexplorer.com/token/${nftId}`} target="_blank" rel="noopener noreferrer" className="hover:text-ergo-orange inline-flex items-center gap-1 font-mono">
+              <a href={`https://explorer.ergoplatform.com/en/token/${nftId}`} target="_blank" rel="noopener noreferrer" className="hover:text-ergo-orange inline-flex items-center gap-1 font-mono">
                 {short(nftId)} <ExternalLink size={10} />
               </a>
               {meta?.description && <p className="text-ergo-muted leading-relaxed line-clamp-4">{meta.description}</p>}
@@ -346,7 +346,7 @@ export function NftTradeModal({ nftId, listings, offers, ownedByMe, onClose, onD
                 <span className="flex items-center gap-1.5">
                   <ShieldCheck size={14} /> {step.what}: sent. It shows here once confirmed (a few minutes).
                 </span>
-                <a href={`https://ergexplorer.com/transactions/${step.txId}`} target="_blank" rel="noopener noreferrer" className="text-ergo-orange hover:underline inline-flex items-center gap-1">
+                <a href={`https://explorer.ergoplatform.com/en/transactions/${step.txId}`} target="_blank" rel="noopener noreferrer" className="text-ergo-orange hover:underline inline-flex items-center gap-1">
                   View transaction <ExternalLink size={11} />
                 </a>
               </div>

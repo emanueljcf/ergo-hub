@@ -341,7 +341,7 @@ export function SwapCard({ tokenId, tokenSymbol, expectedPriceErg }: Props) {
 
       {status === 'success' && txId && (
         <a
-          href={`https://ergexplorer.com/transactions/${txId}`}
+          href={`https://explorer.ergoplatform.com/en/transactions/${txId}`}
           target="_blank"
           rel="noreferrer"
           className="flex items-center justify-center gap-1.5 text-xs text-ergo-up hover:underline"
