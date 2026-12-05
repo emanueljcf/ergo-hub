@@ -17,6 +17,7 @@ import { refreshSigmaUsdState } from './prices/sigmausd.js'
 import { rosenSyncLoop } from './prices/rosen.js'
 import { explorerRoutes } from './routes/explorer.js'
 import { chatRoutes } from './routes/chat.js'
+import { gamesRoutes } from './routes/games.js'
 import { mintRoutes } from './routes/mint.js'
 import { hostingLoop } from './mint/hosting.js'
 import { dropsLoop } from './mint/drops.js'
@@ -63,6 +64,7 @@ await app.register(nftRoutes, { prefix: '/api/nft' })
 await app.register(mintRoutes, { prefix: '/api/mint' })
 await app.register(explorerRoutes, { prefix: '/api/explorer' })
 await app.register(chatRoutes, { prefix: '/api/chat' })
+await app.register(gamesRoutes, { prefix: '/api/games' })
 
 const port = Number(process.env.PORT ?? 3002)
 // Loopback by default: both the dev proxy and Caddy reach it locally, so

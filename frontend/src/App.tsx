@@ -17,6 +17,9 @@ const RosenBridge = lazy(() => import('./pages/RosenBridge.tsx').then((m) => ({ 
 const NftMarket = lazy(() => import('./pages/NftMarket.tsx').then((m) => ({ default: m.NftMarket })))
 const Drop = lazy(() => import('./pages/Drop.tsx').then((m) => ({ default: m.Drop })))
 const Create = lazy(() => import('./pages/Create.tsx').then((m) => ({ default: m.Create })))
+const Games = lazy(() => import('./pages/Games.tsx').then((m) => ({ default: m.Games })))
+const ChessGamePage = lazy(() => import('./pages/ChessGamePage.tsx').then((m) => ({ default: m.ChessGamePage })))
+const PlayerPage = lazy(() => import('./pages/ChessGamePage.tsx').then((m) => ({ default: m.PlayerPage })))
 const Status = lazy(() => import('./pages/Status.tsx').then((m) => ({ default: m.Status })))
 
 function PageFallback() {
@@ -57,6 +60,9 @@ export default function App() {
         {/* Linked from the status dot in the sidebar/header, not the nav. */}
         <Route path="/status" element={<Status />} />
         <Route path="/chat" element={<Chat />} />
+        <Route path="/games" element={<Games />} />
+        <Route path="/games/chess/:id" element={<ChessGamePage />} />
+        <Route path="/games/player/:address" element={<PlayerPage />} />
         <Route path="/explorer" element={<ToExplorer kind="home" />} />
         <Route path="/tx/:id" element={<ToExplorer kind="tx" />} />
         <Route path="/block/:id" element={<ToExplorer kind="block" />} />

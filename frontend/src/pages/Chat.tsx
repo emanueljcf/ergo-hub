@@ -3,9 +3,9 @@
 // transaction for Ledger, or the mobile wallet (ErgoPay + ErgoAuth) — see
 // lib/chat.ts and backend routes/chat.ts. Names are short addresses until
 // ErgoNames is live (backend chat/names.ts fills `names` then).
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Link } from 'react-router-dom'
-import qrcode from 'qrcode-generator'
+import { Qr } from '../components/Qr.tsx'
 import { Hash, Loader2, LogOut, MessagesSquare, Plus, Smartphone, Trash2, Ban, Usb, PenLine, X } from 'lucide-react'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { truncateAddress } from '../lib/wallet.ts'
@@ -186,16 +186,6 @@ function SignIn({ rule, onDone }: { rule: string; onDone: () => void }) {
       {error && <p className="text-ergo-down text-sm md:col-span-2">{error}</p>}
     </div>
   )
-}
-
-function Qr({ text }: { text: string }) {
-  const svg = useMemo(() => {
-    const qr = qrcode(0, 'M')
-    qr.addData(text)
-    qr.make()
-    return qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true })
-  }, [text])
-  return <div className="bg-white rounded-md p-1 w-52 h-52 [&>svg]:w-full [&>svg]:h-full" dangerouslySetInnerHTML={{ __html: svg }} />
 }
 
 function MobileSignIn({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {

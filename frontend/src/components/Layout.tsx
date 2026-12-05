@@ -3,7 +3,7 @@ import { storageGet, storageSet } from '../lib/storage.ts'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { ErgoHubLogo } from './ErgoHubLogo.tsx'
 import { RosenIcon } from './RosenIcon.tsx'
-import { Gem, Sparkles, MessagesSquare, Wallet, Loader2, LayoutGrid, Briefcase, Activity, Blocks, PanelLeftClose, PanelLeftOpen, LogOut } from 'lucide-react'
+import { Gem, Sparkles, MessagesSquare, Gamepad2, Wallet, Loader2, LayoutGrid, Briefcase, Activity, Blocks, PanelLeftClose, PanelLeftOpen, LogOut } from 'lucide-react'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { useCurrency } from '../hooks/useCurrency.tsx'
 import { usePrices } from '../hooks/usePrices.ts'
@@ -36,6 +36,7 @@ const nav = [
   { to: '/nfts', label: 'NFT Market', icon: Gem },
   { to: '/create', label: 'Create', icon: Sparkles },
   { to: '/chat', label: 'Chat', icon: MessagesSquare },
+  { to: '/games', label: 'Games', icon: Gamepad2 },
 ]
 
 export function Layout({ children }: Props) {
