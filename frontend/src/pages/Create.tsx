@@ -5,6 +5,8 @@ import { lockExistingTx } from '../lib/tokenLock.ts'
 import { CollectionForm } from '../components/CollectionForm.tsx'
 import { AirdropForm } from '../components/AirdropForm.tsx'
 import { BabelForm } from '../components/BabelForm.tsx'
+import { TraitsEditor } from '../components/NftTraits.tsx'
+import { cleanTraits, EMPTY_TRAITS, hasTraits, type NftTraits } from '../lib/traits.ts'
 import { addressToErgoTree, type WalletBox } from '../lib/rosenBridge.ts'
 import { useWallet } from '../hooks/useWallet.tsx'
 import { loadWallet, signAndSubmit, useLightMeta } from '../hooks/useNftMarket.ts'
@@ -19,6 +21,7 @@ import {
   sha256Hex,
   uploadArweaveFree,
   issuerTx,
+  needsIssuer,
   mintFromIssuerTx,
   MAX_ROYALTY_PER_MILLE,
   type MintParams,
@@ -332,6 +335,9 @@ function NftForm({ config }: { config: MintConfig | null }) {
   // optional shares for other addresses.
   const [royaltyPct, setRoyaltyPct] = useState('5')
   const [extraRoyalties, setExtraRoyalties] = useState<{ id: number; address: string; pct: string }[]>([])
+  // EIP-24 traits (issuer box R6) and the explicit flag (R8).
+  const [traits, setTraits] = useState<NftTraits>(EMPTY_TRAITS)
+  const [explicit, setExplicit] = useState(false)
   // A made issuer box whose mint didn't go through: the next click finishes
   // that mint instead of making (and paying for) another.
   const pendingIssuer = useRef<{ params: MintParams; issuer: WalletBox } | null>(null)
@@ -364,8 +370,16 @@ function NftForm({ config }: { config: MintConfig | null }) {
     if (storage === 'hosted' && hosting && !hosting.enabled) setStorage('own')
   }, [storage, hosting])
 
+  const traitsProblem = useMemo(() => {
+    const t = cleanTraits(traits)
+    if (t.properties.length !== traits.properties.length) return 'Each property needs a trait and a value (or remove it)'
+    if (t.levels.length + t.stats.length !== traits.levels.length + traits.stats.length) return 'Each level or stat needs a name and a whole number from 0 up to its maximum'
+    return null
+  }, [traits])
+
   const problem = useMemo(() => {
     if (!name.trim()) return 'Give it a name'
+    if (traitsProblem) return traitsProblem
     if (storage === 'own') {
       if (!/^(ipfs:\/\/|https:\/\/)\S+$/i.test(ownUrl.trim())) return 'Paste the media link (ipfs://… or https://…)'
       if (ownCoverUrl.trim() && !/^(ipfs:\/\/|https:\/\/)\S+$/i.test(ownCoverUrl.trim())) return 'The cover link must start with ipfs:// or https://'
@@ -376,7 +390,7 @@ function NftForm({ config }: { config: MintConfig | null }) {
     if (storage === 'arweave' && !arweaveFits) return 'Arweave’s free tier takes files up to 105 KB; pick another option'
     if (storage === 'hosted' && hosting && file.size > hosting.maxBytes) return `Files up to ${kb(hosting.maxBytes)}`
     return null
-  }, [name, storage, ownUrl, ownCoverUrl, file, fileKind, arweaveFits, hosting])
+  }, [name, traitsProblem, storage, ownUrl, ownCoverUrl, file, fileKind, arweaveFits, hosting])
 
   async function finishMint() {
     const p = pendingIssuer.current!
@@ -433,16 +447,17 @@ function NftForm({ config }: { config: MintConfig | null }) {
       }
       const shares = royaltyShares(wallet.changeErgoTree)
       if (typeof shares === 'string') throw new Error(shares)
-      if (shares.length === 0) {
+      const extras = { traits: hasTraits(cleanTraits(traits)) ? cleanTraits(traits) : null, explicit }
+      if (!needsIssuer(shares, extras)) {
         setStep({ kind: 'busy', label: 'Waiting for your wallet…' })
         const { tx, tokenId } = mintTx(params)
         const txId = await signAndSubmit(tx)
         setStep({ kind: 'done', txId, tokenId })
         return
       }
-      // With royalties: 1) the issuer box carrying them, 2) the mint.
-      setStep({ kind: 'busy', label: 'Step 1 of 2: sign the royalty record in your wallet…' })
-      const signed = (await window.ergo!.sign_tx(issuerTx({ ...params, royalties: shares }))) as { id: string; outputs: Omit<WalletBox, 'transactionId' | 'index'>[] }
+      // With royalties or traits: 1) the issuer box carrying them, 2) the mint.
+      setStep({ kind: 'busy', label: 'Step 1 of 2: sign the royalty and traits record in your wallet…' })
+      const signed = (await window.ergo!.sign_tx(issuerTx({ ...params, royalties: shares, ...extras }))) as { id: string; outputs: Omit<WalletBox, 'transactionId' | 'index'>[] }
       await window.ergo!.submit_tx(signed)
       pendingIssuer.current = { params, issuer: { ...signed.outputs[0], transactionId: signed.id, index: 0 } as WalletBox }
       await finishMint()
@@ -568,13 +583,26 @@ function NftForm({ config }: { config: MintConfig | null }) {
         </p>
       </div>
 
+      <div className="rounded-md border border-ergo-border p-3 space-y-2">
+        <span className="text-sm font-semibold">Traits (optional)</span>
+        <TraitsEditor value={traits} onChange={setTraits} />
+        <label className="flex items-center gap-2 text-sm pt-1">
+          <input type="checkbox" className="accent-[#FF5722]" checked={explicit} onChange={(e) => setExplicit(e.target.checked)} />
+          Explicit content (marketplaces blur it until the viewer chooses to see it)
+        </label>
+        <p className="text-ergo-muted text-xs">
+          Properties (e.g. Background: Blue), levels and stats (e.g. Power 7 of 10), shown on the NFT’s page and in marketplaces that read EIP-24. Written with the royalty record, so they too need the
+          two signatures and are fixed forever.
+        </p>
+      </div>
+
       <p className="text-ergo-muted text-xs">
         A single NFT (EIP-4) minted to your wallet, with the file’s checksum on-chain. Network fee ~0.0011 ERG plus 0.001 ERG kept with the NFT
         {storage === 'hosted' ? `, plus the ${formatRawAmount(feeNano, 9, 2)} ERG hosting fee` : ''}.
       </p>
       {problem && (name || file || ownUrl) && <p className="text-ergo-muted text-xs">{problem}</p>}
       <SubmitButton ready={!problem} busy={step.kind === 'busy'} text="Mint NFT" />
-      <Result step={step} onReset={() => (setStep({ kind: 'idle' }), setName(''), setDescription(''), setFile(null), setCover(null), setOwnUrl(''), setOwnCoverUrl(''))} />
+      <Result step={step} onReset={() => (setStep({ kind: 'idle' }), setName(''), setDescription(''), setFile(null), setCover(null), setOwnUrl(''), setOwnCoverUrl(''), setTraits(EMPTY_TRAITS), setExplicit(false))} />
     </form>
   )
 }

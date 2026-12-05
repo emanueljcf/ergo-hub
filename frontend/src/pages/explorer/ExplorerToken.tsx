@@ -8,6 +8,8 @@ import { useLightMeta } from '../../hooks/useNftMarket.ts'
 import { formatRawAmount } from '../../lib/spectrumSwap.ts'
 import { officialUrl, shortId } from '../../lib/explorer.ts'
 import { Stat } from './ExplorerTx.tsx'
+import { NftTraitsView } from '../../components/NftTraits.tsx'
+import { fetchJson } from '../../lib/api.ts'
 
 interface XToken {
   id: string
@@ -31,6 +33,19 @@ export function ExplorerToken() {
   const isNft = t != null && t.emissionAmount === '1' && t.decimals === 0
   const meta = useLightMeta(isNft ? [tokenId] : [])[tokenId]
   const [nsfw, setNsfw] = useState<boolean | null>(null)
+  const [rarity, setRarity] = useState<{ rank: number; of: number } | null>(null)
+
+  // Rarity within its drop, when it came from one (the full metadata has it).
+  useEffect(() => {
+    if (!isNft) return
+    let live = true
+    fetchJson<{ rarity?: { rank: number; of: number } | null }>(`/api/nft/meta/${tokenId}`)
+      .then((m) => live && setRarity(m.rarity ?? null))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [isNft, tokenId])
 
   // The image proxy flags nudity in a header: blur those until revealed.
   useEffect(() => {
@@ -62,7 +77,7 @@ export function ExplorerToken() {
       ) : (
         <div className="flex flex-col md:flex-row gap-5">
           {isNft && meta?.hasImage && nsfw != null && (
-            <NftImage tokenId={tokenId} name={t.name ?? ''} sensitive={nsfw} className="w-full md:w-80 aspect-square rounded-md flex-none" />
+            <NftImage tokenId={tokenId} name={t.name ?? ''} sensitive={nsfw || !!meta?.explicit} className="w-full md:w-80 aspect-square rounded-md flex-none" />
           )}
           <div className="flex-1 min-w-0 space-y-4">
             <div>
@@ -71,7 +86,8 @@ export function ExplorerToken() {
               {meta?.collection && <div className="text-sm text-ergo-muted">{meta.collection}</div>}
               <p className="font-mono text-xs text-ergo-muted break-all mt-1">{t.id}</p>
             </div>
-            {t.description && <p className="text-sm whitespace-pre-wrap break-words">{t.description}</p>}
+            {(meta?.description ?? t.description) && <p className="text-sm whitespace-pre-wrap break-words">{meta?.description ?? t.description}</p>}
+            {meta && <NftTraitsView traits={meta.traits} rarity={rarity} explicit={meta.explicit} />}
             <div className="grid grid-cols-2 gap-3">
               <Stat label="Supply">{formatRawAmount(BigInt(t.emissionAmount), t.decimals, t.decimals)}</Stat>
               <Stat label="Decimals">{t.decimals}</Stat>

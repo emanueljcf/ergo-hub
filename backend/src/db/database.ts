@@ -203,6 +203,11 @@ for (const col of ['p2pk_total_nano', 'top10_nano', 'top100_nano']) {
     // Filled in per row by nft/meta.ts (one issuer-box read each), not dropped.
     db.exec('ALTER TABLE nft_meta ADD COLUMN issuer_tokens TEXT')
   }
+  if (cols.length && !cols.some((c) => c.name === 'traits')) {
+    // EIP-24 traits + explicit flag (nft/traits.ts): NULL = not read yet,
+    // backfilled per row by nft/meta.ts like issuer_tokens.
+    db.exec('ALTER TABLE nft_meta ADD COLUMN traits TEXT; ALTER TABLE nft_meta ADD COLUMN explicit INTEGER')
+  }
 }
 
 // Chain Metrics' Network and Activity tabs (prices/chainNetwork.ts,
@@ -292,6 +297,8 @@ db.exec(`
     issuer_tree TEXT,
     issuer_r4 INTEGER,
     issuer_tokens TEXT,
+    traits TEXT,
+    explicit INTEGER,
     fetched_at INTEGER NOT NULL
   );
 

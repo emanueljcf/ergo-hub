@@ -1,3 +1,4 @@
+import { NftTraitsView } from './NftTraits.tsx'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { X, ExternalLink, Loader2, ShieldCheck } from 'lucide-react'
@@ -195,6 +196,7 @@ export function NftTradeModal({ nftId, listings, offers, ownedByMe, onClose, onD
                 {short(nftId)} <ExternalLink size={10} />
               </a>
               {meta?.description && <p className="text-ergo-muted leading-relaxed line-clamp-4">{meta.description}</p>}
+              {meta && <NftTraitsView traits={meta.traits} rarity={meta.rarity} explicit={meta.explicit} />}
               {metaError && <p className="text-ergo-down">Couldn’t load this NFT’s details; trading needs them.</p>}
             </div>
           </div>

@@ -8,6 +8,7 @@ import { issuerAddressOf, minterKeyOf } from '../nft/minter.js'
 import { NFT_OFFER_CONTRACT, NFT_SALE_CONTRACT } from '../nft/contractTrees.js'
 import { getCollections, getMarket, SKYHARBOR_SALE_ADDRESS, SKYHARBOR_SERVICE_TREE_B58 } from '../nft/market.js'
 import { getCachedMeta, getMeta, queueMeta } from '../nft/meta.js'
+import { rarityOf } from '../mint/drops.js'
 import { getServableImage } from '../nft/image.js'
 
 const HEX64 = /^[0-9a-f]{64}$/
@@ -68,7 +69,7 @@ export async function nftRoutes(app: FastifyInstance) {
       const m = getCachedMeta(id)
       if (m) {
         const c = collectionRefOf(m)
-        out[id] = { name: m.name, description: m.description, collection: c.name, collectionId: c.id, verified: c.verified, hasImage: !!m.image, emission: m.emission, decimals: m.decimals, royalties: m.royalties }
+        out[id] = { name: m.name, description: m.description, collection: c.name, collectionId: c.id, verified: c.verified, hasImage: !!m.image, emission: m.emission, decimals: m.decimals, royalties: m.royalties, traits: m.traits, explicit: m.explicit }
       }
     }
     return out
@@ -83,7 +84,9 @@ export async function nftRoutes(app: FastifyInstance) {
     if (!m) return reply.code(502).send({ error: 'Couldn’t load this token’s metadata right now' })
     const minter = m.issuerErgoTree ? issuerAddressOf(m.issuerErgoTree) : null
     const minterKey = m.issuerErgoTree ? minterKeyOf(m.issuerErgoTree) : null
-    return { ...m, minter, minterIsContract: !!minterKey?.startsWith('script:'), collectionRef: collectionRefOf(m) }
+    // Rarity within its drop, when it came from one of ours.
+    const rarity = m.issuerTokens.length === 1 ? await rarityOf(m.issuerTokens[0], m.name).catch(() => null) : null
+    return { ...m, minter, minterIsContract: !!minterKey?.startsWith('script:'), collectionRef: collectionRefOf(m), rarity }
   })
 
   app.get('/image/:tokenId', async (req, reply) => {

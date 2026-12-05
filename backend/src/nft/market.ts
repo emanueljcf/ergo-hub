@@ -165,7 +165,8 @@ export function getMarket() {
       collection: c.name,
       collectionId: c.id,
       verified: c.verified,
-      sensitive: isFlagged(id) === true,
+      // The nudity check, or the creator's own EIP-24 explicit flag.
+      sensitive: isFlagged(id) === true || m.explicit,
       hasImage: !!m.image,
       royaltyPerMille: m.royalties.reduce((s, r) => s + r.perMille, 0),
     }

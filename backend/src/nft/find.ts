@@ -43,7 +43,7 @@ async function describe(tokenId: string, fallbackName: string): Promise<FoundNft
     tokenId,
     name: m?.name ?? fallbackName,
     hasImage: m ? !!m.image : true,
-    sensitive: isFlagged(tokenId) === true,
+    sensitive: isFlagged(tokenId) === true || !!m?.explicit,
     collection: m ? collectionRefOf(m) : null,
   }
 }

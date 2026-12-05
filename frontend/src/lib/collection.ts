@@ -7,6 +7,7 @@ import { blake2b } from 'blakejs'
 import { assembleTx, encodeBytes, MIN_BOX, TX_FEE, type OutputSpec } from './ergoTx.ts'
 import type { WalletBox } from './rosenBridge.ts'
 import type { Wallet } from './nftMarket.ts'
+import { encodeSocialsR6, type Socials } from './traits.ts'
 
 export const DROP_DEPTH = 13
 export const MAX_DROP_ITEMS = 2 ** DROP_DEPTH // 8192
@@ -147,19 +148,22 @@ export function encodeRoyaltiesV2(shares: { ergoTree: string; perMille: number }
 }
 
 // R8 (EIP-24 additional info) of a drop: where its item list is published,
-// so anyone can rebuild the item tree. Fixed for the drop's whole life.
-export function encodeDropInfo(itemsUri: string | null): string {
-  if (!itemsUri) return R8_EMPTY_INFO
-  return `0c3c0e0e01${collBytesValue(hex(utf8('items')))}${collBytesValue(hex(utf8(itemsUri)))}`
+// so anyone can rebuild the item tree, and "explicit" = 01 when the items
+// are explicit (EIP-24; every NFT of the drop has this box as issuer, so
+// marketplaces read it for each). Fixed for the drop's whole life.
+export function encodeDropInfo(itemsUri: string | null, explicit = false): string {
+  const entries = [...(itemsUri ? [['items', hex(utf8(itemsUri))]] : []), ...(explicit ? [['explicit', '01']] : [])]
+  if (!entries.length) return R8_EMPTY_INFO
+  return `0c3c0e0e${vlq(BigInt(entries.length))}${entries.map(([k, v]) => `${collBytesValue(hex(utf8(k)))}${collBytesValue(v)}`).join('')}`
 }
 
-export function dropRegisters(collectionId: string, royalties: { ergoTree: string; perMille: number }[], state: DropState, itemsUri: string | null = null): Record<string, string> {
+export function dropRegisters(collectionId: string, royalties: { ergoTree: string; perMille: number }[], state: DropState, itemsUri: string | null = null, explicit = false): Record<string, string> {
   return {
     R4: encInt(2),
     R5: encodeRoyaltiesV2(royalties),
     R6: R6_EMPTY_TRAITS,
     R7: encodeBytes(collectionId),
-    R8: encodeDropInfo(itemsUri),
+    R8: encodeDropInfo(itemsUri, explicit),
     R9: encodeDropState(state),
   }
 }
@@ -176,6 +180,7 @@ export interface CollectionInfo {
   logoUrl: string
   bannerUrl: string
   category: string
+  socials?: Socials
 }
 
 const encText = (s: string) => encodeBytes(hex(utf8(s)))
@@ -187,7 +192,7 @@ export function collectionIssuerTx(p: { wallet: Wallet; info: CollectionInfo; ho
   const issuer: OutputSpec = {
     value,
     ergoTree: p.wallet.changeErgoTree,
-    registers: { R4: encInt(1), R5: r5, R6: '0c3c0e0e00', R7: '05' + zz(-1n), R8: R8_EMPTY_INFO },
+    registers: { R4: encInt(1), R5: r5, R6: encodeSocialsR6(p.info.socials ?? {}), R7: '05' + zz(-1n), R8: R8_EMPTY_INFO },
   }
   // Ergo Hub hosting of the item media, paid here (lib/mint.ts explains).
   const fee: OutputSpec[] = p.hosting ? [{ value: p.hosting.nano, ergoTree: p.hosting.ergoTree, registers: { R4: encodeBytes(p.hosting.batchId) } }] : []
@@ -203,13 +208,14 @@ export function openDropTx(p: {
   state: Omit<DropState, 'root'>
   items: DropItem[]
   itemsUri: string | null
+  explicit?: boolean
 }) {
   const collectionId = p.issuerBox.boxId
   const tree = DropTree.of(p.items)
   const state: DropState = { ...p.state, root: tree.root, params: { ...p.state.params, left: p.items.length } }
   const outputs: OutputSpec[] = [
     { value: MIN_BOX, ergoTree: p.wallet.changeErgoTree, assets: [{ tokenId: collectionId, amount: 1n }], registers: { R4: encText(p.info.name), R5: encText(p.info.description), R6: encText('0') } },
-    { value: DROP_BOX_VALUE, ergoTree: p.dropErgoTree, assets: [{ tokenId: collectionId, amount: 1n }], registers: dropRegisters(collectionId, p.royalties, state, p.itemsUri) },
+    { value: DROP_BOX_VALUE, ergoTree: p.dropErgoTree, assets: [{ tokenId: collectionId, amount: 1n }], registers: dropRegisters(collectionId, p.royalties, state, p.itemsUri, p.explicit) },
   ]
   // Minted tokens aren't in the inputs: build without, then add them.
   const tx = assembleTx({ forcedInputs: [p.issuerBox], outputs: outputs.map((o) => ({ ...o, assets: [] })), utxos: [], changeErgoTree: p.wallet.changeErgoTree, height: p.wallet.height })

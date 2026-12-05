@@ -13,6 +13,7 @@ import { db } from '../db/database.js'
 import { EXPLORER_URL } from '../ergo/explorerClient.js'
 import { ergoTreeToAddress } from '../ergo/address.js'
 import { parseNftMetadata } from './parseMetadata.js'
+import { explicitFromR8, fromDescription, mergeTraits, traitsFromR6, type NftTraits } from './traits.js'
 
 const require = createRequire(import.meta.url)
 const w = require('ergo-lib-wasm-nodejs') as typeof import('ergo-lib-wasm-nodejs')
@@ -41,6 +42,10 @@ export interface NftMeta {
   // Tokens in the issuer box: under EIP-34, an NFT belongs to a collection
   // when that collection's token is here (only its holder could mint it).
   issuerTokens: string[]
+  // EIP-24 traits (issuer R6, else JSON in the description) and the R8
+  // explicit flag; see traits.ts.
+  traits: NftTraits | null
+  explicit: boolean
 }
 
 interface Row {
@@ -56,12 +61,14 @@ interface Row {
   issuer_tree: string | null
   issuer_r4: number | null
   issuer_tokens: string | null
+  traits: string | null
+  explicit: number | null
 }
 
 const getStmt = db.prepare<{ id: string }, Row>('SELECT * FROM nft_meta WHERE token_id = @id')
 const putStmt = db.prepare(
-  `INSERT OR REPLACE INTO nft_meta (token_id, name, description, image, collection, emission, decimals, royalties, issuer_register, issuer_tree, issuer_r4, issuer_tokens, fetched_at)
-   VALUES (@tokenId, @name, @description, @image, @collection, @emission, @decimals, @royalties, @issuerRegister, @issuerErgoTree, @issuerR4, @issuerTokensJson, @fetchedAt)`,
+  `INSERT OR REPLACE INTO nft_meta (token_id, name, description, image, collection, emission, decimals, royalties, issuer_register, issuer_tree, issuer_r4, issuer_tokens, traits, explicit, fetched_at)
+   VALUES (@tokenId, @name, @description, @image, @collection, @emission, @decimals, @royalties, @issuerRegister, @issuerErgoTree, @issuerR4, @issuerTokensJson, @traitsJson, @explicitInt, @fetchedAt)`,
 )
 
 const fromRow = (r: Row): NftMeta => ({
@@ -77,11 +84,14 @@ const fromRow = (r: Row): NftMeta => ({
   issuerErgoTree: r.issuer_tree,
   issuerR4: r.issuer_r4,
   issuerTokens: r.issuer_tokens ? (JSON.parse(r.issuer_tokens) as string[]) : [],
+  traits: r.traits ? (JSON.parse(r.traits) as NftTraits | null) : null,
+  explicit: r.explicit === 1,
 })
 
 export function getCachedMeta(tokenId: string): NftMeta | null {
   const r = getStmt.get({ id: tokenId })
   if (r && r.issuer_tokens == null) queueIssuerTokens(tokenId)
+  if (r && r.traits == null) queueTraits(tokenId)
   return r ? fromRow(r) : null
 }
 
@@ -117,6 +127,39 @@ interface ExplorerBox {
   creationHeight: number
   assets: { tokenId: string; amount: number }[]
   additionalRegisters: Record<string, { serializedValue: string } | undefined>
+}
+
+// Rows cached before traits were read: one issuer-box + token read each.
+const setTraitsStmt = db.prepare('UPDATE nft_meta SET traits = @traits, explicit = @explicit, description = COALESCE(description, @text) WHERE token_id = @id')
+const traitsQueue = new Set<string>()
+let traitsDraining = false
+function queueTraits(tokenId: string): void {
+  traitsQueue.add(tokenId)
+  if (traitsDraining) return
+  traitsDraining = true
+  void (async () => {
+    try {
+      while (traitsQueue.size) {
+        const id = traitsQueue.values().next().value as string
+        traitsQueue.delete(id)
+        const [issuer, info] = await Promise.all([
+          explorer<ExplorerBox>(`/api/v1/boxes/${id}`).catch(() => null),
+          explorer<{ description: string | null }>(`/api/v1/tokens/${id}`).catch(() => null),
+        ])
+        if (!issuer && !info) continue // try again on a later read
+        const t = traitsOf(issuer, info?.description ?? null)
+        setTraitsStmt.run({ id, traits: JSON.stringify(t.traits), explicit: t.explicit ? 1 : 0, text: t.text })
+      }
+    } finally {
+      traitsDraining = false
+    }
+  })()
+}
+
+function traitsOf(issuer: ExplorerBox | null, rawDescription: string | null): { traits: NftTraits | null; explicit: boolean; text: string | null } {
+  const d = fromDescription(rawDescription)
+  const r6 = issuer ? traitsFromR6(decode(issuer.additionalRegisters.R6?.serializedValue)) : null
+  return { traits: mergeTraits(r6, d.traits), explicit: issuer ? explicitFromR8(decode(issuer.additionalRegisters.R8?.serializedValue)) : false, text: d.text }
 }
 
 async function explorer<T>(path: string): Promise<T> {
@@ -219,10 +262,12 @@ async function fetchMeta(tokenId: string): Promise<NftMeta> {
   // The issuer box: the mint transaction's first input, whose id is the
   // token id.
   const issuer = await explorer<ExplorerBox>(`/api/v1/boxes/${tokenId}`).catch(() => null)
+  const t = traitsOf(issuer, info.description)
   const meta: NftMeta = {
     tokenId,
     name: parsed.name,
-    description: parsed.description,
+    // A JSON description's own "description" text, when it has one.
+    description: parsed.description && parsed.description !== info.description ? parsed.description : (t.text ?? parsed.description),
     image,
     collection: parsed.collection,
     emission,
@@ -235,8 +280,17 @@ async function fetchMeta(tokenId: string): Promise<NftMeta> {
       return typeof r4 === 'number' ? r4 : null
     })(),
     issuerTokens: issuer ? issuer.assets.map((a) => a.tokenId) : [],
+    traits: t.traits,
+    explicit: t.explicit,
   }
-  putStmt.run({ ...meta, royalties: JSON.stringify(meta.royalties), issuerTokensJson: JSON.stringify(meta.issuerTokens), fetchedAt: Date.now() })
+  putStmt.run({
+    ...meta,
+    royalties: JSON.stringify(meta.royalties),
+    issuerTokensJson: JSON.stringify(meta.issuerTokens),
+    traitsJson: JSON.stringify(meta.traits),
+    explicitInt: meta.explicit ? 1 : 0,
+    fetchedAt: Date.now(),
+  })
   return meta
 }
 

@@ -3,6 +3,7 @@
 // rules are what these outputs satisfy; contracts.test.ts proves them by
 // signing); SkyHarbor's sale contract is V1.1 "edits and offers".
 
+import type { NftTraits } from './traits.ts'
 import { assembleTx, encodeBytes, encodeGroupElement, encodeLong, MIN_BOX, TX_FEE, type OutputSpec } from './ergoTx.ts'
 import type { WalletBox } from './rosenBridge.ts'
 
@@ -35,6 +36,9 @@ export interface FullMeta {
   minter?: string | null
   minterIsContract?: boolean
   collectionRef?: { id: string; name: string; verified: boolean }
+  traits?: NftTraits | null
+  explicit?: boolean
+  rarity?: { rank: number; of: number } | null
 }
 
 export interface Wallet {

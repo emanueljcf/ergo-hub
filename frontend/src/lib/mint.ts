@@ -7,6 +7,7 @@ import type { WalletBox } from './rosenBridge.ts'
 import type { Wallet } from './nftMarket.ts'
 import { addressToErgoTree } from './rosenBridge.ts'
 import { lockRegisters, validateSchedule, type LockSchedule } from './tokenLock.ts'
+import { encodeInfoR8, encodeTraitsR6, EXPLICIT_ENTRY, hasTraits, type NftTraits } from './traits.ts'
 
 const utf8Hex = (s: string) => [...new TextEncoder().encode(s)].map((b) => b.toString(16).padStart(2, '0')).join('')
 const vlqHex = (n: number) => {
@@ -151,11 +152,34 @@ export function royaltyRegisters(shares: RoyaltyShare[], minterTree: string): Re
   return { R4: `04${intHex(2)}`, R5: `0c3c0e04${vlqHex(live.length)}${items}` }
 }
 
+// The issuer box's registers: royalties, then, when there are any, traits
+// (R6) and the explicit flag (R8). Registers can't skip a number, so R5 and
+// R7 get empty values when they'd otherwise be missing; a v1 royalty stays v1
+// (R4 alone decides it), which is what SkyHarbor pays.
+export interface IssuerExtras {
+  traits?: NftTraits | null
+  explicit?: boolean
+}
+
+export const needsIssuer = (royalties: RoyaltyShare[], extras: IssuerExtras) => royalties.some((r) => r.perMille > 0) || hasTraits(extras.traits) || !!extras.explicit
+
+export function issuerRegisters(royalties: RoyaltyShare[], minterTree: string, extras: IssuerExtras = {}): Record<string, string> {
+  const regs = royalties.some((r) => r.perMille > 0) ? royaltyRegisters(royalties, minterTree) : { R4: `04${intHex(2)}`, R5: '0c3c0e0400' }
+  if (!hasTraits(extras.traits) && !extras.explicit) return regs
+  return {
+    ...regs,
+    R5: regs.R5 ?? '0c3c0e0400',
+    R6: encodeTraitsR6(extras.traits ?? { properties: [], levels: [], stats: [] }),
+    R7: '0e00',
+    R8: encodeInfoR8(extras.explicit ? [EXPLICIT_ENTRY] : []),
+  }
+}
+
 // Step 1: the issuer box, at the minter's address, funding the whole mint.
-export function issuerTx(p: MintParams & { royalties: RoyaltyShare[] }) {
+export function issuerTx(p: MintParams & { royalties: RoyaltyShare[] } & IssuerExtras) {
   const { outputs } = mintOutputs(p)
   const value = outputs.reduce((sum, o) => sum + o.value, 0n) + TX_FEE
-  const issuer: OutputSpec = { value, ergoTree: p.wallet.changeErgoTree, registers: royaltyRegisters(p.royalties, p.wallet.changeErgoTree) }
+  const issuer: OutputSpec = { value, ergoTree: p.wallet.changeErgoTree, registers: issuerRegisters(p.royalties, p.wallet.changeErgoTree, p) }
   return assembleTx({ forcedInputs: [], outputs: [issuer], utxos: p.wallet.utxos, changeErgoTree: p.wallet.changeErgoTree, height: p.wallet.height })
 }
 

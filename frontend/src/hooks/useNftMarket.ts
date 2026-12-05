@@ -1,3 +1,4 @@
+import type { NftTraits } from '../lib/traits.ts'
 import { useCallback, useEffect, useState } from 'react'
 import { fetchJson } from '../lib/api.ts'
 import { addressToErgoTree, type WalletBox } from '../lib/rosenBridge.ts'
@@ -125,6 +126,8 @@ export interface LightMeta {
   emission: string | number | null
   decimals: string | number | null
   royalties: { perMille: number }[]
+  traits?: NftTraits | null
+  explicit?: boolean
 }
 
 // Metadata for a set of tokens, polled until every one has loaded.
