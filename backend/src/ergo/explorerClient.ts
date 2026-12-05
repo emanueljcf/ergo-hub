@@ -31,7 +31,21 @@ if (EXPLORER_URL !== EXPLORER_FALLBACK_URL && !(globalThis as { __explorerFallba
     const fallbackUrl = EXPLORER_FALLBACK_URL + url.slice(EXPLORER_URL.length)
     const callerSignal = init?.signal ?? undefined
     const path = url.slice(EXPLORER_URL.length)
-    if (Date.now() < primarySkippedUntil || NOT_ON_PRIMARY.some((r) => r.test(path))) return plainFetch(fallbackUrl, init)
+    // The gateway refuses some requests from this server outright (403 to
+    // Node's fetch, seen 2026-12-05), so a fallback error is retried once on
+    // the official API: its outages are mostly seconds-long 503/520s.
+    const viaFallback = async (): Promise<Response> => {
+      try {
+        const res = await plainFetch(fallbackUrl, { ...init, signal: AbortSignal.timeout(30_000) })
+        if (res.ok || res.status === 400) return res
+        void res.body?.cancel()
+      } catch (err) {
+        if (callerSignal?.aborted) throw err
+      }
+      await new Promise((r) => setTimeout(r, 500))
+      return plainFetch(url, { ...init, signal: AbortSignal.timeout(30_000) })
+    }
+    if (Date.now() < primarySkippedUntil || NOT_ON_PRIMARY.some((r) => r.test(path))) return viaFallback()
     try {
       const signal = callerSignal ? AbortSignal.any([callerSignal, AbortSignal.timeout(PRIMARY_TIMEOUT_MS)]) : AbortSignal.timeout(PRIMARY_TIMEOUT_MS)
       const res = await plainFetch(url, { ...init, signal })
@@ -57,7 +71,7 @@ if (EXPLORER_URL !== EXPLORER_FALLBACK_URL && !(globalThis as { __explorerFallba
     }
     // The caller's own timeout may be nearly spent by now; give the
     // fallback a fresh 30s unless the caller cancelled outright.
-    return plainFetch(fallbackUrl, { ...init, signal: AbortSignal.timeout(30_000) })
+    return viaFallback()
   }
 }
 const REQUEST_TIMEOUT_MS = 30_000
