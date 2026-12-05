@@ -3,7 +3,7 @@ import { ExternalLink, Loader2 } from 'lucide-react'
 import { fetchJson } from '../lib/api.ts'
 import { NftImage } from './NftImage.tsx'
 import { VerifiedBadge } from './VerifiedBadge.tsx'
-import { useRefreshKey } from '../lib/refresh.ts'
+import { useRefreshKey } from '../lib/refresh.tsx'
 
 interface Found {
   collections: { id: string; name: string; verified: boolean }[]

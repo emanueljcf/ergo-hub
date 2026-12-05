@@ -1,6 +1,6 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { fetchJson } from '../lib/api.ts'
-import { onRefresh } from '../lib/refresh.ts'
+import { useRefreshKey } from '../lib/refresh.tsx'
 import type { FxRates } from '../lib/tokens.ts'
 
 export interface HolderEntry {
@@ -154,9 +154,6 @@ function load() {
     .finally(() => (inFlight = false))
 }
 
-// The header's refresh button: fetch now (only while someone is listening).
-onRefresh(() => listeners.size > 0 && load())
-
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
   if (listeners.size === 1) {
@@ -173,5 +170,11 @@ function subscribe(listener: () => void): () => void {
 }
 
 export function usePrices(): { data: PricesResponse | null; loading: boolean } {
+  // A page's refresh button (lib/refresh.tsx): fetch again now. Outside a
+  // page (header, footer) the key never changes.
+  const key = useRefreshKey()
+  useEffect(() => {
+    if (key > 0) load()
+  }, [key])
   return useSyncExternalStore(subscribe, () => shared)
 }

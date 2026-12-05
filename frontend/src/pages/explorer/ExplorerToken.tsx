@@ -12,7 +12,7 @@ import { useExplorerSite } from '../../hooks/useExplorerSite.tsx'
 import { CopyButton } from '../../components/explorer/Visual.tsx'
 import { NftTraitsView } from '../../components/NftTraits.tsx'
 import { fetchJson } from '../../lib/api.ts'
-import { useRefreshKey } from '../../lib/refresh.ts'
+import { useRefreshKey } from '../../lib/refresh.tsx'
 
 interface XToken {
   id: string

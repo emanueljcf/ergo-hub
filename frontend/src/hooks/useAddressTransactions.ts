@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { fetchJson } from '../lib/api.ts'
-import { useRefreshKey } from '../lib/refresh.ts'
+import { useRefreshKey } from '../lib/refresh.tsx'
 
 // Present only when this transaction is a real, detected swap by this
 // address — same ledger TokenDetail's own trade feed reads (see

@@ -29,7 +29,7 @@ import {
   type MintConfig,
   type NftKind,
 } from '../lib/mint.ts'
-import { useRefreshKey } from '../lib/refresh.ts'
+import { useRefreshKey } from '../lib/refresh.tsx'
 
 const TABS = [
   { key: 'nft', label: 'NFT', ready: true },

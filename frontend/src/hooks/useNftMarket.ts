@@ -5,7 +5,7 @@ import { addressToErgoTree, type WalletBox } from '../lib/rosenBridge.ts'
 import { pkOfTree } from '../lib/ergoTx.ts'
 import type { FullMeta, MarketConfig, Wallet } from '../lib/nftMarket.ts'
 import { useWallet } from './useWallet.tsx'
-import { useRefreshKey } from '../lib/refresh.ts'
+import { useRefreshKey } from '../lib/refresh.tsx'
 
 export interface ListingMeta {
   name: string

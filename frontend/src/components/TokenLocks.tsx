@@ -7,7 +7,7 @@ import { pkOfTree } from '../lib/ergoTx.ts'
 import { BLOCKS_PER_DAY, BLOCKS_PER_MONTH, claimTx, fullyUnlockedAt, unlockedAt, type LockBox, type LockSchedule } from '../lib/tokenLock.ts'
 import { loadWallet, signAndSubmit, useLightMeta } from '../hooks/useNftMarket.ts'
 import { useWallet } from '../hooks/useWallet.tsx'
-import { useRefreshKey } from '../lib/refresh.ts'
+import { useRefreshKey } from '../lib/refresh.tsx'
 
 const MS_PER_BLOCK = 120_000
 

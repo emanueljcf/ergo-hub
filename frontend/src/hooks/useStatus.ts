@@ -1,6 +1,6 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { fetchJson } from '../lib/api.ts'
-import { onRefresh } from '../lib/refresh.ts'
+import { useRefreshKey } from '../lib/refresh.tsx'
 
 export type NodeState = 'ok' | 'indexing' | 'syncing' | 'stalled' | 'down'
 
@@ -69,9 +69,6 @@ export function refreshStatus() {
     .finally(() => (inFlight = false))
 }
 
-// The header's refresh button: fetch now (only while someone is listening).
-onRefresh(() => listeners.size > 0 && refreshStatus())
-
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
   if (listeners.size === 1) {
@@ -88,6 +85,12 @@ function subscribe(listener: () => void): () => void {
 }
 
 export function useStatus(): Snapshot {
+  // A page's refresh button (lib/refresh.tsx): fetch again now. Outside a
+  // page (header, footer) the key never changes.
+  const key = useRefreshKey()
+  useEffect(() => {
+    if (key > 0) refreshStatus()
+  }, [key])
   return useSyncExternalStore(subscribe, () => shared)
 }
 

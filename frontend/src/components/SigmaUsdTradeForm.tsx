@@ -15,7 +15,7 @@ import {
   type BankBoxes,
   type Coin,
 } from '../lib/sigmaUsd.ts'
-import { useRefreshKey } from '../lib/refresh.ts'
+import { useRefreshKey } from '../lib/refresh.tsx'
 
 const COINS: Record<Coin, { label: string; decimals: number; tokenId: string }> = {
   sigusd: { label: 'SigUSD', decimals: 2, tokenId: SIGUSD_ID },

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Shuffle, LayoutGrid } from 'lucide-react'
 import { fetchJson } from '../lib/api.ts'
 import { formatRawAmount } from '../lib/spectrumSwap.ts'
-import { useRefreshKey } from '../lib/refresh.ts'
+import { useRefreshKey } from '../lib/refresh.tsx'
 
 interface DropSummary {
   collectionId: string

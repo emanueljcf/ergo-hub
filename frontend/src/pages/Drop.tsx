@@ -12,7 +12,7 @@ import { addressToErgoTree, type WalletBox } from '../lib/rosenBridge.ts'
 import { heightToDate, useChainHeight } from '../components/TokenLocks.tsx'
 import { NftImage } from '../components/NftImage.tsx'
 import type { NftTraits } from '../lib/traits.ts'
-import { useRefreshKey } from '../lib/refresh.ts'
+import { useRefreshKey } from '../lib/refresh.tsx'
 
 interface Detail {
   collectionId: string

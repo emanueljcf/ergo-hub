@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronDown, ChevronRight, ExternalLink } from 'lucide-react'
 import { assetAmount, ergOf, ExplorerError, explorerFetch, shortId, signedErg, type XBox, type XDelta, type XTag, type XTx } from '../../lib/explorer.ts'
-import { useRefreshKey } from '../../lib/refresh.ts'
+import { useRefreshKey } from '../../lib/refresh.tsx'
 
 // Fetches an /api/explorer path. A 404 is reported as "not found"; any
 // other failure (our backend or both its sources down) sends the visitor to

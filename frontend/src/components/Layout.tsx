@@ -12,7 +12,8 @@ import { getWalletTier } from '../lib/walletTiers.ts'
 import { formatFiat, formatCompactFiat, formatHashrate } from '../lib/tokens.ts'
 import { CurrencySelector } from './CurrencySelector.tsx'
 import { SearchBar } from './SearchBar.tsx'
-import { RefreshButton } from './RefreshButton.tsx'
+import { RefreshablePage } from './RefreshButton.tsx'
+import { RefreshScope } from '../lib/refresh.tsx'
 import { StatusIndicator } from './StatusIndicator.tsx'
 
 interface Props {
@@ -164,7 +165,6 @@ export function Layout({ children }: Props) {
           </div>
 
           <div className="flex items-center gap-2 md:gap-3 flex-1 md:flex-none justify-end min-w-0">
-            <RefreshButton />
             <CurrencySelector />
             <SearchBar markets={prices?.list ?? []} />
             {wallet.status === 'connected' && wallet.address ? (
@@ -225,7 +225,11 @@ export function Layout({ children }: Props) {
           </div>
         </header>
 
-        <main className="flex-1 min-w-0 pb-16 md:pb-0">{children}</main>
+        <main className="flex-1 min-w-0 pb-16 md:pb-0">
+          <RefreshScope>
+            <RefreshablePage>{children}</RefreshablePage>
+          </RefreshScope>
+        </main>
       </div>
 
       {/* Phones: the sidebar would take most of a 390px screen, so the

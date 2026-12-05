@@ -15,7 +15,7 @@ import {
   type BridgeFeeConfig,
   type WalletBox,
 } from '../lib/rosenBridge.ts'
-import { useRefreshKey } from '../lib/refresh.ts'
+import { useRefreshKey } from '../lib/refresh.tsx'
 
 type Step = { kind: 'idle' } | { kind: 'signing' } | { kind: 'done'; txId: string } | { kind: 'error'; message: string }
 

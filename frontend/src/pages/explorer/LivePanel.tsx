@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useRefreshKey } from '../../lib/refresh.ts'
+import { useRefreshKey } from '../../lib/refresh.tsx'
 import { Link } from 'react-router-dom'
 import { Loader2 } from 'lucide-react'
 import { ExplorerProblem, TxTags, useExplorer } from '../../components/explorer/ExplorerParts.tsx'

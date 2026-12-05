@@ -6,7 +6,7 @@ import { fetchJson } from '../lib/api.ts'
 import { addressToErgoTree, type WalletBox } from '../lib/rosenBridge.ts'
 import { formatRawAmount, parseDecimalToRaw } from '../lib/spectrumSwap.ts'
 import { airdropBatchTx, airdropCost, batches, changeOf, proportional, BATCH, type Recipient } from '../lib/airdrop.ts'
-import { useRefreshKey } from '../lib/refresh.ts'
+import { useRefreshKey } from '../lib/refresh.tsx'
 
 type Mode = 'equal' | 'custom' | 'holders'
 type Run = { kind: 'idle' } | { kind: 'running'; done: number; total: number; txIds: string[] } | { kind: 'done'; txIds: string[] } | { kind: 'error'; message: string; txIds: string[] }

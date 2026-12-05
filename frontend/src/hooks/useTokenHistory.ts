@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { fetchJson } from '../lib/api.ts'
 import type { PeriodChanges } from './usePrices.ts'
 import type { Candle, CandleResolution } from '../lib/tokens.ts'
-import { useRefreshKey } from '../lib/refresh.ts'
+import { useRefreshKey } from '../lib/refresh.tsx'
 
 interface TokenHistory {
   periods: PeriodChanges | null

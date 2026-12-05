@@ -8,7 +8,7 @@ import { pkOfTree } from '../lib/ergoTx.ts'
 import { addressToErgoTree, type WalletBox } from '../lib/rosenBridge.ts'
 import { formatRawAmount, parseDecimalToRaw } from '../lib/spectrumSwap.ts'
 import { createBabelTx, withdrawBabelTx, type BabelBoxInfo } from '../lib/babel.ts'
-import { useRefreshKey } from '../lib/refresh.ts'
+import { useRefreshKey } from '../lib/refresh.tsx'
 
 const input = 'w-full bg-ergo-dark border border-ergo-border rounded-md px-3 py-2 text-sm focus:outline-none focus:border-ergo-orange/60'
 const label = 'block text-xs font-semibold text-ergo-muted mb-1'
