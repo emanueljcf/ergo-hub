@@ -4,6 +4,7 @@ import { ToExplorer } from './components/explorer/UseExplorerSite.tsx'
 import { Layout } from './components/Layout.tsx'
 import { ErrorBoundary } from './components/ErrorBoundary.tsx'
 import { Home } from './pages/Home.tsx'
+import { Chat } from './pages/Chat.tsx'
 
 // Route-level code splitting: Home is the landing page and stays in the
 // initial bundle; everything else (and lightweight-charts, which only
@@ -55,6 +56,7 @@ export default function App() {
         <Route path="/drop/:collectionId" element={<Drop />} />
         {/* Linked from the status dot in the sidebar/header, not the nav. */}
         <Route path="/status" element={<Status />} />
+        <Route path="/chat" element={<Chat />} />
         <Route path="/explorer" element={<ToExplorer kind="home" />} />
         <Route path="/tx/:id" element={<ToExplorer kind="tx" />} />
         <Route path="/block/:id" element={<ToExplorer kind="block" />} />

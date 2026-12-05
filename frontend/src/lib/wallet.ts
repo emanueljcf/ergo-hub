@@ -18,6 +18,9 @@ export interface ErgoContext {
   // reason to depend on that package just for a type declaration.
   sign_tx(tx: unknown): Promise<unknown>
   submit_tx(tx: unknown): Promise<string>
+  // EIP-12 auth (Nautilus): signs `{message};{origin};{unix s};{random hex}`.
+  // Not available for Ledger or read-only wallets.
+  auth?(address: string, message: string): Promise<{ signedMessage: string; proof: string }>
 }
 
 declare global {
