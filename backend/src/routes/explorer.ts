@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { decodeErgoAddressType } from '../ergo/address.js'
 import { scriptInfo } from '../explorer/model.js'
+import { liveWatchers, MAX_WATCHERS, subscribeLive } from '../explorer/liveFeed.js'
 import { getAddressBoxes, getAddressPending, getAddressSummary, getAddressTxs, getBlock, getBlocks, getBox, getMempool, getToken, getTx, NotFound, search, tipHeight } from '../explorer/source.js'
 
 const HEX64 = /^[0-9a-f]{64}$/
@@ -116,6 +117,22 @@ export async function explorerRoutes(app: FastifyInstance) {
     } catch (err) {
       return fail(reply, err, 'Mempool')
     }
+  })
+
+  // The same, pushed as it changes (Server-Sent Events; explorer/liveFeed.ts).
+  app.get('/live/stream', (req, reply) => {
+    if (liveWatchers() >= MAX_WATCHERS) return reply.code(503).send({ error: 'Too many live viewers right now' })
+    reply.hijack()
+    const res = reply.raw
+    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' })
+    res.write('retry: 3000\n\n')
+    const off = subscribeLive((json) => res.write(`data: ${json}\n\n`))
+    // A comment line now and then keeps proxies from closing an idle stream.
+    const ping = setInterval(() => res.write(': ping\n\n'), 20_000)
+    req.raw.on('close', () => {
+      off()
+      clearInterval(ping)
+    })
   })
 
   app.get<{ Querystring: { q?: string } }>('/search', async (req, reply) => {

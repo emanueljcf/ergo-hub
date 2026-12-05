@@ -26,7 +26,7 @@ import {
   type XBlockSummary,
   type XTx,
 } from './model.js'
-import { describeTx, EMISSION_ADDRESS, type TxFacts, type XSummary } from './describe.js'
+import { type XTag, describeTx, EMISSION_ADDRESS, type TxFacts, type XSummary } from './describe.js'
 
 const EXPLORER_API = `${EXPLORER_URL}/api`
 
@@ -35,16 +35,21 @@ export class NotFound extends Error {}
 // The public Explorer has slow moments (timeouts, 5xx): one more try
 // before giving up. Our own node isn't retried: on failure nodeFirst
 // already moves on to the Explorer.
-async function getJson<T>(url: string, timeoutMs = 25_000, retry = !url.startsWith(NODE_URL)): Promise<T> {
+async function getJson<T>(url: string, timeoutMs = 25_000, retry = !url.startsWith(NODE_URL), postBody?: unknown): Promise<T> {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
+    const res = await fetch(
+      url,
+      postBody === undefined
+        ? { signal: AbortSignal.timeout(timeoutMs) }
+        : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(postBody), signal: AbortSignal.timeout(timeoutMs) },
+    )
     if (res.status === 404) throw new NotFound(url)
     if (!res.ok) throw new Error(`${res.status} from ${url.startsWith(NODE_URL) ? 'node' : 'Explorer'}`)
     return (await res.json()) as T
   } catch (err) {
     if (!retry || err instanceof NotFound || (err instanceof Error && /^4\d\d /.test(err.message))) throw err
     await new Promise((r) => setTimeout(r, 1_000))
-    return getJson<T>(url, timeoutMs, false)
+    return getJson<T>(url, timeoutMs, false, postBody)
   }
 }
 
@@ -52,9 +57,10 @@ async function getJson<T>(url: string, timeoutMs = 25_000, retry = !url.startsWi
 function cached<T>(ttlMs: (v: T) => number, max = 500) {
   const store = new Map<string, { v: T; until: number }>()
   const inFlight = new Map<string, Promise<T>>()
-  return async (key: string, load: () => Promise<T>): Promise<T> => {
+  // fresh: skip a stored answer (the live feed, told something changed).
+  return async (key: string, load: () => Promise<T>, fresh = false): Promise<T> => {
     const hit = store.get(key)
-    if (hit && hit.until > Date.now()) return hit.v
+    if (!fresh && hit && hit.until > Date.now()) return hit.v
     const running = inFlight.get(key)
     if (running) return running
     const p = load()
@@ -146,14 +152,26 @@ export function view(tx: XTx): XTxView {
 
 // ---- token names for node answers (the node's boxes carry none) ----
 
+// A token's name and decimals never change once minted.
+const tokenNames = new Map<string, { name: string | null; decimals: number }>()
+
 async function fillTokenMeta(txs: XTx[]): Promise<void> {
   const missing = new Set<string>()
   for (const tx of txs) for (const b of [...tx.inputs, ...tx.outputs, ...tx.dataInputs]) for (const a of b.assets) if (a.name == null) missing.add(a.tokenId)
   const info = new Map<string, { name: string | null; decimals: number }>()
+  for (const id of missing) {
+    const known = tokenNames.get(id)
+    if (known) {
+      info.set(id, known)
+      missing.delete(id)
+    }
+  }
   await mapLimit([...missing].slice(0, 200), 8, async (id) => {
     try {
       const t = await fallbackErgoClient.getTokenInfo(id)
       info.set(id, { name: t.name, decimals: t.decimals })
+      if (tokenNames.size > 20_000) tokenNames.clear()
+      tokenNames.set(id, { name: t.name, decimals: t.decimals })
     } catch {
       // unknown: left without a name
     }
@@ -254,7 +272,7 @@ interface ExplorerBlockItem {
 // (Chain Metrics' pools) has it for recent heights.
 const minerStmt = db.prepare<[number], { address: string }>('SELECT address FROM block_miners WHERE height = ?')
 
-export function getBlocks(offset: number, limit: number): Promise<XBlockSummary[]> {
+export function getBlocks(offset: number, limit: number, fresh = false): Promise<XBlockSummary[]> {
   return blocksCache(`${offset}:${limit}`, () =>
     nodeFirst(
       async () => {
@@ -289,6 +307,7 @@ export function getBlocks(offset: number, limit: number): Promise<XBlockSummary[
         })
       },
     ),
+    fresh,
   )
 }
 
@@ -480,20 +499,51 @@ export interface MempoolView {
 
 const mempoolCache = cached<MempoolView>(() => 4_000, 1)
 
-export function getMempool(): Promise<MempoolView> {
+// The node's mempool lists inputs by id only. A box never changes, so each
+// is looked up once (one request for all new ones) and kept.
+const boxStore = new Map<string, RawBox>()
+async function storeMempoolInputs(ids: string[]): Promise<void> {
+  const missing = [...new Set(ids)].filter((id) => id && !boxStore.has(id))
+  for (let i = 0; i < missing.length; i += 100) {
+    const found = await getJson<RawBox[]>(`${NODE_URL}/utxo/withPool/byIds`, 10_000, false, missing.slice(i, i + 100)).catch(() => [] as RawBox[])
+    if (boxStore.size > 20_000) boxStore.clear()
+    for (const b of found) if (b.boxId) boxStore.set(b.boxId, b)
+  }
+}
+
+// A pending tx's tags; one touching a contract we can't name says so
+// rather than passing for a plain transfer.
+function liteTags(t: XTx): XTag[] {
+  const tags = view(t).tags.filter((g) => g.text !== 'Miner fee')
+  if (tags.length === 0 && [...t.inputs, ...t.outputs].some((b) => b.address && !/^9/.test(b.address) && b.address !== FEE_ADDRESS)) tags.push({ kind: 'contract', text: 'Smart contract' })
+  return tags
+}
+
+export function getMempool(fresh = false): Promise<MempoolView> {
   return mempoolCache('mempool', async () => {
     const { total, txs } = await nodeFirst(
       async () => {
         const raw = await getJson<(RawTx & { inputs: { boxId: string }[] })[]>(`${NODE_URL}/transactions/unconfirmed?offset=0&limit=100`)
-        // Inputs stay as ids here (resolving every one would cost a lookup
-        // per box every few seconds); the tx page resolves them.
-        return { total: raw.length, txs: raw.map((t) => txFrom({ ...t, inputs: t.inputs.map((i) => ({ boxId: i.boxId })) }, true)) }
+        await storeMempoolInputs(raw.flatMap((t) => t.inputs.map((i) => i.boxId ?? '')))
+        // An input not found stays as its id: that tx is shown without tags.
+        return { total: raw.length, txs: raw.map((t) => txFrom({ ...t, inputs: t.inputs.map((i) => boxStore.get(i.boxId ?? '') ?? { boxId: i.boxId }) }, true)) }
       },
       async () => {
         const p = await getJson<{ items: RawTx[]; total: number }>(`${EXPLORER_API}/v0/transactions/unconfirmed?offset=0&limit=100`)
-        return { total: p.total, txs: p.items.map((t) => txFrom(t, true)) }
+        // v0 inputs carry no tokens or registers: fetch each box once (a
+        // few dozen new ones per refresh at most) so tags can be read.
+        const ids = [...new Set(p.items.flatMap((t) => t.inputs.map((i) => i.id ?? i.boxId ?? '')))].filter((id) => id && !boxStore.has(id)).slice(0, 40)
+        await mapLimit(ids, 4, async (id) => {
+          const b = await getJson<RawBox>(`${EXPLORER_API}/v1/boxes/${id}`, 10_000, false).catch(() => null)
+          if (b) {
+            if (boxStore.size > 20_000) boxStore.clear()
+            boxStore.set(id, b)
+          }
+        })
+        return { total: p.total, txs: p.items.map((t) => txFrom({ ...t, inputs: t.inputs.map((i) => boxStore.get(i.id ?? i.boxId ?? '') ?? i) }, true)) }
       },
     )
+    await fillTokenMeta(txs).catch(() => {})
     txs.sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0))
     return {
       count: total,
@@ -508,10 +558,10 @@ export function getMempool(): Promise<MempoolView> {
         inputs: t.inputs.length,
         outputs: t.outputs.length,
         value: String(t.outputs.filter((o) => o.address !== FEE_ADDRESS).reduce((s, o) => s + BigInt(o.value), 0n)),
-        tags: view(t).tags.filter((g) => g.text !== 'Miner fee'),
+        tags: liteTags(t),
       })),
     }
-  })
+  }, fresh)
 }
 
 // ---- search ----

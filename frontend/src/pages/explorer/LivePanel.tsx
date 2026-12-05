@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useRefreshKey } from '../../lib/refresh.ts'
 import { Link } from 'react-router-dom'
 import { Loader2 } from 'lucide-react'
 import { ExplorerProblem, TxTags, useExplorer } from '../../components/explorer/ExplorerParts.tsx'
@@ -24,10 +25,43 @@ const clock = (ms: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
-// The mempool and the newest blocks, refreshed every 5 seconds. `compact`:
-// the summary shown on the explorer's front page.
+// The backend pushes every change (Server-Sent Events). If the stream
+// can't be opened or drops, ask every 5 seconds until it's back.
+function useLive() {
+  const [pushed, setPushed] = useState<(LiveData & { via?: 'push' | 'poll' }) | null>(null)
+  const [streaming, setStreaming] = useState(true)
+  const refresh = useRefreshKey()
+  useEffect(() => {
+    if (typeof EventSource === 'undefined') return setStreaming(false)
+    const es = new EventSource('/api/explorer/live/stream')
+    es.onmessage = (e) => {
+      try {
+        setPushed(JSON.parse(e.data as string))
+        setStreaming(true)
+      } catch {
+        // a malformed message: wait for the next
+      }
+    }
+    // EventSource reconnects on its own; poll meanwhile.
+    es.onerror = () => setStreaming(false)
+    return () => es.close()
+  }, [refresh])
+  const polled = useExplorer<LiveData>(streaming ? null : '/live', 5_000)
+  const data = streaming ? (pushed ?? polled.data) : (polled.data ?? pushed)
+  const how: keyof typeof HOW = streaming && pushed ? (pushed.via === 'push' ? 'instant' : 'stream') : 'poll'
+  return { data, error: data ? null : polled.error, how }
+}
+
+const HOW = {
+  instant: 'Live: updates the moment our node hears of a transaction or block',
+  stream: 'Live: updates within ~3 seconds of a change',
+  poll: 'Updating every 5 seconds',
+} as const
+
+// The mempool and the newest blocks, as they change. `compact`: the
+// summary shown on the explorer's front page.
 export function LivePanel({ compact = false }: { compact?: boolean }) {
-  const { data, error } = useExplorer<LiveData>('/live', 5_000)
+  const { data, error, how } = useLive()
   const now = useNow(1_000)
   const [mode] = useExplorerMode()
   const site = useExplorerSite()
@@ -48,6 +82,10 @@ export function LivePanel({ compact = false }: { compact?: boolean }) {
 
   return (
     <div className="space-y-4">
+      <p className="flex items-center gap-2 text-xs text-ergo-muted">
+        <span className={`w-2 h-2 rounded-full ${how === 'poll' ? 'bg-yellow-400' : 'bg-ergo-up animate-pulse'}`} />
+        {HOW[how]}
+      </p>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Card label="Since the last block">
           <span className={since > 2 * TARGET_BLOCK_MS ? 'text-yellow-300' : ''}>{clock(since)}</span>
@@ -118,7 +156,7 @@ export function LivePanel({ compact = false }: { compact?: boolean }) {
               </thead>
               <tbody>
                 {m.txs.slice(0, compact ? 10 : undefined).map((t) => (
-                  <tr key={t.id} className="border-t border-ergo-border/50">
+                  <tr key={t.id} className="pop-in border-t border-ergo-border/50">
                     <td className="px-3 py-2">
                       <Link to={`/tx/${t.id}`} className="font-mono text-ergo-orange hover:underline">
                         {shortId(t.id, 6)}
@@ -164,11 +202,12 @@ function Card({ label, children }: { label: string; children: React.ReactNode })
 // A pending transaction as a card: what it does, how much, how long ago.
 function PendingCard({ t }: { t: XTxLite }) {
   const { erg } = useUsd()
-  const tag = t.tags.find((x) => !(x.kind === 'contract' && x.text === 'Miner fee'))
+  // The most telling tag: a named action or swap before a contract's name.
+  const tag = t.tags.find((x) => x.kind !== 'contract') ?? t.tags.find((x) => x.text !== 'Miner fee')
   return (
-    <Link to={`/tx/${t.id}`} className="rounded-xl border border-ergo-border bg-ergo-raised/50 p-3 hover:border-ergo-orange/60 min-w-0 block">
+    <Link to={`/tx/${t.id}`} className="pop-in rounded-xl border border-ergo-border bg-ergo-raised/50 p-3 hover:border-ergo-orange/60 min-w-0 block">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold truncate">{tag ? tag.text : 'Transfer'}</span>
+        <span className={`text-xs font-semibold truncate ${tag && tag.kind !== 'contract' ? 'text-ergo-orange' : ''}`}>{tag ? tag.text : 'Transfer'}</span>
         <span className="text-[11px] text-ergo-muted whitespace-nowrap">{timeAgo(t.timestamp)}</span>
       </div>
       <div className="mt-1 font-mono text-lg font-semibold">

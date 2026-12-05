@@ -147,7 +147,7 @@ export function ExplorerMempool() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-xl font-bold tracking-tight">Live</h1>
-          <p className="text-sm text-ergo-muted">Transactions waiting for the next block, and the newest blocks. Refreshes every 5 seconds.</p>
+          <p className="text-sm text-ergo-muted">Transactions waiting for the next block, and the newest blocks, as they happen.</p>
         </div>
         <ModeToggle page />
       </div>
