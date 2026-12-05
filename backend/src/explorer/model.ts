@@ -3,10 +3,11 @@
 // confirmed data, v0 for its mempool), and the node's own mempool. Pure: no
 // network, no database, safe to import from tests.
 import { createRequire } from 'node:module'
+import { blake2b } from 'blakejs'
 import { ergoTreeToAddress } from '../ergo/address.js'
 
 const require = createRequire(import.meta.url)
-const { Constant } = require('ergo-lib-wasm-nodejs') as typeof import('ergo-lib-wasm-nodejs')
+const { Constant, ErgoTree } = require('ergo-lib-wasm-nodejs') as typeof import('ergo-lib-wasm-nodejs')
 
 // The miner-fee contract: a transaction's fee is the ERG it pays into this.
 export const FEE_ERGO_TREE =
@@ -33,6 +34,7 @@ export interface XRegister {
 export interface XBox {
   boxId: string
   address: string
+  ergoTree: string
   value: string
   assets: XAsset[]
   registers: XRegister[]
@@ -214,6 +216,7 @@ export function boxFrom(raw: RawBox, role: 'input' | 'output'): XBox {
   return {
     boxId: raw.boxId ?? raw.id ?? '',
     address,
+    ergoTree: tree ?? '',
     value: String(raw.value ?? 0),
     assets: (raw.assets ?? []).map((a) => ({
       tokenId: a.tokenId,
@@ -323,4 +326,39 @@ export function blockFrom(h: RawHeader, txs: XTx[], nextId: string | null, miner
     nextId,
     txs,
   }
+}
+
+// ---- scripts ----
+
+// What can be read from an ErgoTree without a decompiler: its header, its
+// constants (decoded like registers), and the hash of its template (the
+// tree with constants taken out), which is the same for every box locked by
+// the same contract code with different parameters.
+export interface XScript {
+  size: number
+  version: number
+  constantSegregation: boolean
+  hasSize: boolean
+  kind: 'P2PK' | 'P2SH' | 'P2S' | 'Miner fee'
+  templateHash: string | null
+  constants: XRegister[]
+}
+
+export function scriptInfo(treeHex: string): XScript {
+  const header = parseInt(treeHex.slice(0, 2), 16)
+  const kind = treeHex === FEE_ERGO_TREE ? 'Miner fee' : /^0008cd0[23][0-9a-f]{64}$/.test(treeHex) ? 'P2PK' : /^00ea02d193b4cbe4e3010e040004300e18[0-9a-f]{48}d40801$/.test(treeHex) ? 'P2SH' : 'P2S'
+  const out: XScript = { size: treeHex.length / 2, version: header & 0x07, constantSegregation: (header & 0x10) !== 0, hasSize: (header & 0x08) !== 0, kind, templateHash: null, constants: [] }
+  try {
+    const tree = ErgoTree.from_base16_bytes(treeHex)
+    const tpl = tree.template_bytes()
+    out.templateHash = Buffer.from(blake2b(tpl, undefined, 32)).toString('hex')
+    const n = Math.min(tree.constants_len(), 200)
+    for (let i = 0; i < n; i++) {
+      const c = tree.get_constant(i)
+      if (c) out.constants.push(renderRegister(`#${i}`, c.encode_to_base16()))
+    }
+  } catch {
+    // not parseable by this ergo-lib: header facts only
+  }
+  return out
 }

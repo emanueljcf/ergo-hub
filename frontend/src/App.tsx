@@ -16,6 +16,7 @@ const NftMarket = lazy(() => import('./pages/NftMarket.tsx').then((m) => ({ defa
 const Drop = lazy(() => import('./pages/Drop.tsx').then((m) => ({ default: m.Drop })))
 const Create = lazy(() => import('./pages/Create.tsx').then((m) => ({ default: m.Create })))
 const ExplorerHome = lazy(() => import('./pages/explorer/ExplorerHome.tsx').then((m) => ({ default: m.ExplorerHome })))
+const ExplorerAddress = lazy(() => import('./pages/explorer/ExplorerAddress.tsx').then((m) => ({ default: m.ExplorerAddress })))
 const ExplorerTx = lazy(() => import('./pages/explorer/ExplorerTx.tsx').then((m) => ({ default: m.ExplorerTx })))
 const ExplorerBlock = lazy(() => import('./pages/explorer/ExplorerBlock.tsx').then((m) => ({ default: m.ExplorerBlock })))
 const ExplorerToken = lazy(() => import('./pages/explorer/ExplorerToken.tsx').then((m) => ({ default: m.ExplorerToken })))
@@ -66,6 +67,7 @@ export default function App() {
         <Route path="/token/:id" element={<ExplorerToken />} />
         {/* Hidden: reachable only by clicking a wallet address, not from the sidebar. */}
         <Route path="/address/:address" element={<AddressView />} />
+        <Route path="/explorer/address/:address" element={<ExplorerAddress />} />
         {/* Hidden: isolated diagnostic page for the Spectrum swap
         integration (see SwapTest.tsx) — deliberately not reachable from
         any nav or button, so it can be iterated on without needing it to

@@ -5,7 +5,7 @@ import { useContractLabels } from '../hooks/useContractLabels.ts'
 import { searchSite, type SearchResult } from '../lib/search.ts'
 import type { MarketListEntry } from '../hooks/usePrices.ts'
 import { explorerFetch, type SearchHit } from '../lib/explorer.ts'
-import { HIT_LABEL, hitPath } from '../pages/explorer/ExplorerHome.tsx'
+import { HIT_LABEL, hitPath } from './explorer/ExplorerSearch.tsx'
 
 // A 64-hex id may be a transaction, block, token or box, and a number a
 // block height: those are asked of the explorer (backend/src/explorer).

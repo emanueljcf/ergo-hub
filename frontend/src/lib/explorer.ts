@@ -31,6 +31,7 @@ export interface XRegister {
 export interface XBox {
   boxId: string
   address: string
+  ergoTree?: string
   value: string
   assets: XAsset[]
   registers: XRegister[]
@@ -150,10 +151,10 @@ export function signedErg(nano: string): string {
   return `${n > 0n ? '+' : n < 0n ? '−' : ''}${ergOf(n < 0n ? -n : n)}`
 }
 
-export function assetAmount(a: XAsset, signed = false): string {
+export function assetAmount(a: XAsset, signed = false, digits = 4): string {
   const n = BigInt(a.amount)
   const abs = n < 0n ? -n : n
-  const s = formatRawAmount(abs, a.decimals ?? 0, 4)
+  const s = formatRawAmount(abs, a.decimals ?? 0, digits)
   return signed ? `${n > 0n ? '+' : n < 0n ? '−' : ''}${s}` : s
 }
 
@@ -174,3 +175,27 @@ export function bytes(n: number | null): string {
   if (n == null) return '—'
   return n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(2)} MB` : n >= 1024 ? `${(n / 1024).toFixed(1)} KB` : `${n} B`
 }
+
+export interface XAddressSummary {
+  address: string
+  type: 'P2PK' | 'P2SH' | 'P2S'
+  label: string | null
+  ergoTree: string
+  balance: { nanoErg: string; tokens: XAsset[] }
+  pending: { nanoErg: string } | null
+  txCount: number
+  first: { txId: string; height: number | null; timestamp: number | null; fundedBy: { address: string; label: string | null } | null } | null
+  last: { txId: string; height: number | null; timestamp: number | null } | null
+}
+
+export interface XScript {
+  size: number
+  version: number
+  constantSegregation: boolean
+  hasSize: boolean
+  kind: 'P2PK' | 'P2SH' | 'P2S' | 'Miner fee'
+  templateHash: string | null
+  constants: XRegister[]
+}
+
+export const isFeeAddress = (a: string) => a.startsWith('2iHkR7CWvD1R4j1yZg5bkeDRQavjAaVPeTDFGGLZduHyfWMuY')

@@ -15,6 +15,8 @@ import { SKYHARBOR_SALE_ADDRESS } from '../nft/market.js'
 import {
   blockFrom,
   blockSummaryFrom,
+  boxFrom,
+  type XAsset,
   FEE_ADDRESS,
   txFrom,
   type RawBox,
@@ -354,6 +356,92 @@ export function getAddressTxs(address: string, offset: number, limit: number): P
       },
     )
     return { total: page.total, items: page.items.map(view) }
+  })
+}
+
+// An address at a glance: balance, tokens, how many transactions, the
+// first one (and who funded it) and the latest.
+export interface XAddressSummary {
+  address: string
+  type: 'P2PK' | 'P2SH' | 'P2S'
+  label: string | null
+  ergoTree: string
+  balance: { nanoErg: string; tokens: XAsset[] }
+  pending: { nanoErg: string } | null
+  txCount: number
+  first: { txId: string; height: number | null; timestamp: number | null; fundedBy: { address: string; label: string | null } | null } | null
+  last: { txId: string; height: number | null; timestamp: number | null } | null
+}
+
+interface RawBalance {
+  confirmed?: { nanoErgs: number; tokens: { tokenId: string; amount: number; decimals?: number; name?: string | null }[] }
+  unconfirmed?: { nanoErgs: number } | null
+}
+
+const summaryCache = cached<XAddressSummary>(() => 20_000, 300)
+
+export function getAddressSummary(address: string): Promise<XAddressSummary> {
+  return summaryCache(address, async () => {
+    const balP = nodeFirst(
+      async () => {
+        const res = await fetch(`${NODE_URL}/blockchain/balance`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(address), signal: AbortSignal.timeout(15_000) })
+        if (!res.ok) throw new Error(`node ${res.status}`)
+        return (await res.json()) as RawBalance
+      },
+      () => getJson<RawBalance>(`${EXPLORER_API}/v1/addresses/${address}/balance/total`, 30_000),
+    )
+    const [bal, head] = await Promise.all([balP, getAddressTxs(address, 0, 1)])
+    let first: XAddressSummary['first'] = null
+    let last: XAddressSummary['last'] = null
+    if (head.total > 0) {
+      const tail = head.total > 1 ? await getAddressTxs(address, head.total - 1, 1) : head
+      // Sources list newest first or oldest first: the lower height is the first.
+      const ends = [head.items[0], tail.items[0]].filter(Boolean).sort((a, b) => (a.height ?? Infinity) - (b.height ?? Infinity))
+      const f = ends[0]
+      const l = ends[ends.length - 1]
+      if (f) {
+        const funder =
+          f.deltas.filter((d) => d.address !== address && BigInt(d.erg) < 0n).sort((a, b) => (BigInt(a.erg) < BigInt(b.erg) ? -1 : 1))[0]?.address ??
+          f.inputs.find((i) => i.address && i.address !== address)?.address ??
+          null
+        first = { txId: f.id, height: f.height, timestamp: f.timestamp, fundedBy: funder ? { address: funder, label: labelOf(funder) } : null }
+      }
+      if (l) last = { txId: l.id, height: l.height, timestamp: l.timestamp }
+    }
+    const tokens: XAsset[] = (bal.confirmed?.tokens ?? []).map((t) => ({ tokenId: t.tokenId, amount: String(t.amount), name: t.name ?? null, decimals: t.decimals ?? null }))
+    const type = decodeErgoAddressType(address)
+    return {
+      address,
+      type: type === 1 ? 'P2PK' : type === 2 ? 'P2SH' : 'P2S',
+      label: labelOf(address),
+      ergoTree: addressToErgoTree(address) ?? '',
+      balance: { nanoErg: String(bal.confirmed?.nanoErgs ?? 0), tokens },
+      pending: bal.unconfirmed && bal.unconfirmed.nanoErgs ? { nanoErg: String(bal.unconfirmed.nanoErgs) } : null,
+      txCount: head.total,
+      first,
+      last,
+    }
+  })
+}
+
+// An address's unspent boxes, as they sit on chain.
+const boxesCache = cached<{ total: number; items: XBoxView[] }>(() => 20_000, 200)
+export function getAddressBoxes(address: string, offset: number, limit: number): Promise<{ total: number; items: XBoxView[] }> {
+  return boxesCache(`${address}:${offset}:${limit}`, async () => {
+    const page = await nodeFirst(
+      async () => {
+        const items = await getJson<RawBox[]>(`${NODE_URL}/blockchain/box/unspent/byAddress/${address}?offset=${offset}&limit=${limit}&sortDirection=desc`)
+        const boxes = items.map((b) => boxFrom(b, 'output'))
+        const fake = { inputs: [], outputs: boxes, dataInputs: [] } as unknown as XTx
+        await fillTokenMeta([fake])
+        return { total: offset + items.length + (items.length === limit ? 1 : 0), items: boxes }
+      },
+      async () => {
+        const p = await getJson<{ items: RawBox[]; total: number }>(`${EXPLORER_API}/v1/boxes/unspent/byAddress/${address}?offset=${offset}&limit=${limit}`, 30_000)
+        return { total: p.total, items: p.items.map((b) => boxFrom(b, 'output')) }
+      },
+    )
+    return { total: page.total, items: page.items.map((b) => ({ ...b, label: labelOf(b.address) })) }
   })
 }
 

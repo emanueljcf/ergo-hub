@@ -1,0 +1,13 @@
+[Unit]
+Description=Ergo Hub explorer site (Vite dev server on :5181, proxies /api to the backend)
+After=network-online.target ergo-hub-backend.service
+
+[Service]
+WorkingDirectory=/home/submarine/ergo-hub/frontend
+Environment=PATH=/home/submarine/.nvm/versions/node/v22.23.0/bin:/usr/bin:/bin
+ExecStart=/home/submarine/.nvm/versions/node/v22.23.0/bin/node node_modules/vite/bin/vite.js --config vite.explorer.config.ts
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

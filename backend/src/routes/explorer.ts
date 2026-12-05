@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { decodeErgoAddressType } from '../ergo/address.js'
-import { getAddressPending, getAddressTxs, getBlock, getBlocks, getBox, getMempool, getToken, getTx, NotFound, search, tipHeight } from '../explorer/source.js'
+import { scriptInfo } from '../explorer/model.js'
+import { getAddressBoxes, getAddressPending, getAddressSummary, getAddressTxs, getBlock, getBlocks, getBox, getMempool, getToken, getTx, NotFound, search, tipHeight } from '../explorer/source.js'
 
 const HEX64 = /^[0-9a-f]{64}$/
 
@@ -63,6 +64,35 @@ export async function explorerRoutes(app: FastifyInstance) {
     } catch (err) {
       return fail(reply, err, 'Token')
     }
+  })
+
+  const validAddress = (a: string) => a.length <= 10_000 && decodeErgoAddressType(a) != null
+
+  app.get<{ Params: { address: string } }>('/address/:address', async (req, reply) => {
+    if (!validAddress(req.params.address)) return reply.code(400).send({ error: 'Invalid address' })
+    try {
+      return await getAddressSummary(req.params.address)
+    } catch (err) {
+      return fail(reply, err, 'Address')
+    }
+  })
+
+  app.get<{ Params: { address: string }; Querystring: { offset?: string; limit?: string } }>('/address/:address/boxes', async (req, reply) => {
+    if (!validAddress(req.params.address)) return reply.code(400).send({ error: 'Invalid address' })
+    const offset = Math.max(0, Math.min(Number(req.query.offset ?? 0) || 0, 1_000_000))
+    const limit = Math.max(1, Math.min(Number(req.query.limit ?? 20) || 20, 50))
+    try {
+      return await getAddressBoxes(req.params.address, offset, limit)
+    } catch (err) {
+      return fail(reply, err, 'Address')
+    }
+  })
+
+  // An ErgoTree's header, constants and template hash (advanced mode).
+  app.post<{ Body: { ergoTree?: unknown } }>('/script', async (req, reply) => {
+    const t = req.body?.ergoTree
+    if (typeof t !== 'string' || !/^[0-9a-f]{2,40000}$/.test(t) || t.length % 2) return reply.code(400).send({ error: 'Invalid ErgoTree' })
+    return scriptInfo(t)
   })
 
   app.get<{ Params: { address: string }; Querystring: { offset?: string; limit?: string } }>('/address/:address/txs', async (req, reply) => {

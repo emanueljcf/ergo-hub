@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "dev:explorer": "vite --config vite.explorer.config.ts",
+    "build:explorer": "tsc && vite build --config vite.explorer.config.ts",
     "preview": "vite preview",
     "fetch-token-logos": "node scripts/fetch-token-logos.mjs"
   },

@@ -8,6 +8,8 @@ import { useLightMeta } from '../../hooks/useNftMarket.ts'
 import { formatRawAmount } from '../../lib/spectrumSwap.ts'
 import { officialUrl, shortId } from '../../lib/explorer.ts'
 import { Stat } from './ExplorerTx.tsx'
+import { useExplorerSite } from '../../hooks/useExplorerSite.tsx'
+import { CopyButton } from '../../components/explorer/Visual.tsx'
 import { NftTraitsView } from '../../components/NftTraits.tsx'
 import { fetchJson } from '../../lib/api.ts'
 
@@ -29,6 +31,8 @@ export function ExplorerToken() {
   const tokenId = id.toLowerCase()
   const valid = /^[0-9a-f]{64}$/.test(tokenId)
   const { data: prices } = usePrices()
+  const site = useExplorerSite()
+  const market = valid && prices?.list.some((m) => m.tokenId === tokenId)
   const { data: t, error } = useExplorer<XToken>(valid ? `/token/${tokenId}` : null)
   const isNft = t != null && t.emissionAmount === '1' && t.decimals === 0
   const meta = useLightMeta(isNft ? [tokenId] : [])[tokenId]
@@ -59,11 +63,13 @@ export function ExplorerToken() {
     }
   }, [isNft, meta?.hasImage, tokenId])
 
-  if (valid && prices?.list.some((m) => m.tokenId === tokenId)) return <Navigate to={`/tokens/${tokenId}`} replace />
+  // In the Hub a token with a market opens its market page; the standalone
+  // explorer shows the token and links there.
+  if (market && !site.standalone) return <Navigate to={`/tokens/${tokenId}`} replace />
 
   return (
     <div className="px-3 py-4 md:px-6 md:py-6 space-y-4 max-w-5xl">
-      <Link to="/explorer" className="text-xs text-ergo-muted hover:text-ergo-orange">
+      <Link to={site.home} className="text-xs text-ergo-muted hover:text-ergo-orange">
         ← Explorer
       </Link>
       {!valid ? (
@@ -84,7 +90,19 @@ export function ExplorerToken() {
               <div className="text-xs text-ergo-muted">{isNft ? 'NFT' : 'Token'}</div>
               <h1 className="text-xl font-bold tracking-tight break-words">{t.name || shortId(t.id)}</h1>
               {meta?.collection && <div className="text-sm text-ergo-muted">{meta.collection}</div>}
-              <p className="font-mono text-xs text-ergo-muted break-all mt-1">{t.id}</p>
+              <p className="font-mono text-xs text-ergo-muted break-all mt-1">
+                {t.id} <CopyButton text={t.id} />
+              </p>
+              {market && (
+                <a href={site.hub(`/tokens/${tokenId}`)} className="inline-flex items-center gap-1 text-xs text-ergo-orange hover:underline mt-1">
+                  Price, chart and trades on Ergo Hub <ExternalLink size={11} />
+                </a>
+              )}
+              {isNft && site.standalone && (
+                <a href={site.hub(`/nfts`)} className="block text-xs text-ergo-muted hover:text-ergo-orange mt-1">
+                  Buy, sell or make an offer on Ergo Hub’s NFT market
+                </a>
+              )}
             </div>
             {(meta?.description ?? t.description) && <p className="text-sm whitespace-pre-wrap break-words">{meta?.description ?? t.description}</p>}
             {meta && <NftTraitsView traits={meta.traits} rarity={rarity} explicit={meta.explicit} />}

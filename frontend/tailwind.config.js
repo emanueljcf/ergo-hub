@@ -1,6 +1,6 @@
 /** @type {import('tailwindcss').Config} */
 export default {
-  content: ['./index.html', './src/**/*.{ts,tsx}'],
+  content: ['./index.html', './explorer.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
       // Self-hosted (index.css) instead of the default system-font-mono

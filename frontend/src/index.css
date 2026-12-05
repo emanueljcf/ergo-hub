@@ -44,3 +44,18 @@ body {
 ::-webkit-scrollbar-thumb {
   @apply bg-ergo-border rounded;
 }
+
+/* Explorer: the moving dashes on easy mode's flow arrows. */
+@keyframes flow-dash {
+  to {
+    stroke-dashoffset: -22;
+  }
+}
+.flow-dash {
+  animation: flow-dash 1s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .flow-dash {
+    animation: none;
+  }
+}

@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Loader2 } from 'lucide-react'
 import { ExplorerProblem, TxTags, useExplorer } from '../../components/explorer/ExplorerParts.tsx'
+import { useExplorerMode } from '../../hooks/useExplorerMode.ts'
+import { useExplorerSite } from '../../hooks/useExplorerSite.tsx'
+import { usd, useUsd } from '../../components/explorer/Visual.tsx'
+import type { XTxLite } from '../../lib/explorer.ts'
 import { bytes, ergOf, OFFICIAL_EXPLORER, shortId, timeAgo, type LiveData } from '../../lib/explorer.ts'
 
 const TARGET_BLOCK_MS = 120_000 // Ergo aims at one block every 2 minutes
@@ -25,6 +29,8 @@ const clock = (ms: number) => {
 export function LivePanel({ compact = false }: { compact?: boolean }) {
   const { data, error } = useExplorer<LiveData>('/live', 5_000)
   const now = useNow(1_000)
+  const [mode] = useExplorerMode()
+  const site = useExplorerSite()
 
   if (error && !data) return <ExplorerProblem error={error} officialHref={OFFICIAL_EXPLORER} what="Live view" />
   if (!data)
@@ -80,10 +86,19 @@ export function LivePanel({ compact = false }: { compact?: boolean }) {
         ))}
       </div>
 
-      {compact ? (
-        <Link to="/chain-metrics?tab=live" className="text-xs text-ergo-orange hover:underline">
-          See every pending transaction →
-        </Link>
+      {mode === 'easy' ? (
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold">Happening now</h2>
+          {m.txs.length === 0 ? (
+            <p className="text-sm text-ergo-muted">Nothing waiting: everything sent has made it into a block.</p>
+          ) : (
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {m.txs.slice(0, compact ? 9 : 60).map((t) => (
+                <PendingCard key={t.id} t={t} />
+              ))}
+            </div>
+          )}
+        </section>
       ) : (
         <section className="rounded-md border border-ergo-border bg-ergo-panel overflow-x-auto">
           {m.txs.length === 0 ? (
@@ -98,10 +113,11 @@ export function LivePanel({ compact = false }: { compact?: boolean }) {
                   <th className="px-3 py-2 font-semibold text-right">ERG moved</th>
                   <th className="px-3 py-2 font-semibold text-right">Fee</th>
                   <th className="px-3 py-2 font-semibold text-right">nanoERG/byte</th>
+                  <th className="px-3 py-2 font-semibold text-right">Size</th>
                 </tr>
               </thead>
               <tbody>
-                {m.txs.map((t) => (
+                {m.txs.slice(0, compact ? 10 : undefined).map((t) => (
                   <tr key={t.id} className="border-t border-ergo-border/50">
                     <td className="px-3 py-2">
                       <Link to={`/tx/${t.id}`} className="font-mono text-ergo-orange hover:underline">
@@ -118,6 +134,7 @@ export function LivePanel({ compact = false }: { compact?: boolean }) {
                     <td className="px-3 py-2 text-right font-mono">{ergOf(t.value, 3)}</td>
                     <td className="px-3 py-2 text-right font-mono">{ergOf(t.fee, 4)}</td>
                     <td className="px-3 py-2 text-right font-mono">{t.feePerByte != null ? Math.round(t.feePerByte).toLocaleString() : '—'}</td>
+                    <td className="px-3 py-2 text-right">{bytes(t.size)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -125,6 +142,11 @@ export function LivePanel({ compact = false }: { compact?: boolean }) {
           )}
           {m.count > m.txs.length && <p className="px-3 py-2 text-xs text-ergo-muted border-t border-ergo-border/50">Showing the newest {m.txs.length} of {m.count}.</p>}
         </section>
+      )}
+      {compact && m.txs.length > 0 && (
+        <Link to={site.live} className="text-xs text-ergo-orange hover:underline">
+          See every pending transaction →
+        </Link>
       )}
     </div>
   )
@@ -136,5 +158,25 @@ function Card({ label, children }: { label: string; children: React.ReactNode })
       <div className="text-xs text-ergo-muted">{label}</div>
       <div className="text-lg font-semibold mt-0.5 tabular-nums">{children}</div>
     </div>
+  )
+}
+
+// A pending transaction as a card: what it does, how much, how long ago.
+function PendingCard({ t }: { t: XTxLite }) {
+  const { erg } = useUsd()
+  const tag = t.tags.find((x) => !(x.kind === 'contract' && x.text === 'Miner fee'))
+  return (
+    <Link to={`/tx/${t.id}`} className="rounded-xl border border-ergo-border bg-ergo-raised/50 p-3 hover:border-ergo-orange/60 min-w-0 block">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold truncate">{tag ? tag.text : 'Transfer'}</span>
+        <span className="text-[11px] text-ergo-muted whitespace-nowrap">{timeAgo(t.timestamp)}</span>
+      </div>
+      <div className="mt-1 font-mono text-lg font-semibold">
+        {ergOf(t.value, 3)} <span className="text-xs text-ergo-muted">ERG</span> <span className="text-xs text-ergo-muted font-sans font-normal">{usd(erg(BigInt(t.value)))}</span>
+      </div>
+      <div className="text-[11px] text-ergo-muted">
+        {t.inputs} in → {t.outputs} out · fee {ergOf(t.fee, 4)} ERG
+      </div>
+    </Link>
   )
 }

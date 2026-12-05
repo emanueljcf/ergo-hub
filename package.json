@@ -12,7 +12,9 @@
     "hub:logs": "journalctl --user -u ergo-hub-backend -f",
     "hub:status": "systemctl --user status ergo-hub-backend",
     "site:restart": "systemctl --user restart ergo-hub-frontend",
-    "site:logs": "journalctl --user -u ergo-hub-frontend -f"
+    "site:logs": "journalctl --user -u ergo-hub-frontend -f",
+    "explorer:restart": "systemctl --user restart ergo-hub-explorer",
+    "explorer:logs": "journalctl --user -u ergo-hub-explorer -f"
   },
   "devDependencies": {
     "concurrently": "^8.2.2"
