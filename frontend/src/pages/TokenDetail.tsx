@@ -478,14 +478,14 @@ export function TokenDetail() {
         <section className="bg-ergo-panel border border-ergo-chrome/20 rounded-lg p-4 min-w-0 xl:col-start-1 xl:row-start-1">
           {hasChartData ? (
             <>
-              <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
-                {/* OHLC/volume legend — populated on crosshair hover, hidden
-                otherwise (matches TradingView's own convention rather than
-                showing a stale "latest bar" value that could be mistaken
-                for live). */}
-                <div className="font-mono text-xs text-ergo-muted min-h-[1rem]">
-                  {crosshairInfo && (
-                    <span className="flex items-center gap-3 flex-wrap">
+              {/* OHLC/volume legend — populated on crosshair hover, hidden
+              otherwise (matches TradingView's own convention rather than
+              showing a stale "latest bar" value that could be mistaken
+              for live). Its own line, always reserved and never wrapping,
+              so hovering doesn't push the chart up and down. */}
+              <div className="font-mono text-xs text-ergo-muted h-5 mb-1 overflow-hidden whitespace-nowrap">
+                {crosshairInfo && (
+                  <span className="flex items-center gap-3">
                       <span>{formatCandleTime(crosshairInfo.time, selectedRange.resolution)}</span>
                       <span>
                         O <span className="text-ergo-text">{formatChartPrice(crosshairInfo.open)}</span>
@@ -506,7 +506,8 @@ export function TokenDetail() {
                       )}
                     </span>
                   )}
-                </div>
+              </div>
+              <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
                 <div className="flex items-center flex-wrap justify-end gap-x-2 gap-y-1.5 ml-auto">
                   {rangeChangePct != null && <ChangeChip value={rangeChangePct} />}
                   {/* Chart-only currency toggle — see chartCurrency's own
