@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react'
-import { Routes, Route } from 'react-router-dom'
+import { Routes, Route, useParams } from 'react-router-dom'
+import { OnExplorerSite } from './components/explorer/UseExplorerSite.tsx'
 import { Layout } from './components/Layout.tsx'
 import { ErrorBoundary } from './components/ErrorBoundary.tsx'
 import { Home } from './pages/Home.tsx'
@@ -39,6 +40,16 @@ const SwapTest = import.meta.env.DEV
   ? lazy(() => import('./pages/SwapTest.tsx').then((m) => ({ default: m.SwapTest })))
   : null
 
+// The explorer address view: on the standalone site it's /address/:address.
+function ExplorerAddressOnSite() {
+  const { address = '' } = useParams()
+  return (
+    <OnExplorerSite to={`/address/${address}`}>
+      <ExplorerAddress />
+    </OnExplorerSite>
+  )
+}
+
 export default function App() {
   return (
     <Layout>
@@ -60,14 +71,14 @@ export default function App() {
         <Route path="/drop/:collectionId" element={<Drop />} />
         {/* Linked from the status dot in the sidebar/header, not the nav. */}
         <Route path="/status" element={<Status />} />
-        <Route path="/explorer" element={<ExplorerHome />} />
-        <Route path="/tx/:id" element={<ExplorerTx />} />
-        <Route path="/block/:id" element={<ExplorerBlock />} />
-        <Route path="/box/:id" element={<ExplorerBox />} />
-        <Route path="/token/:id" element={<ExplorerToken />} />
+        <Route path="/explorer" element={<OnExplorerSite to="/"><ExplorerHome /></OnExplorerSite>} />
+        <Route path="/tx/:id" element={<OnExplorerSite><ExplorerTx /></OnExplorerSite>} />
+        <Route path="/block/:id" element={<OnExplorerSite><ExplorerBlock /></OnExplorerSite>} />
+        <Route path="/box/:id" element={<OnExplorerSite><ExplorerBox /></OnExplorerSite>} />
+        <Route path="/token/:id" element={<OnExplorerSite><ExplorerToken /></OnExplorerSite>} />
         {/* Hidden: reachable only by clicking a wallet address, not from the sidebar. */}
         <Route path="/address/:address" element={<AddressView />} />
-        <Route path="/explorer/address/:address" element={<ExplorerAddress />} />
+        <Route path="/explorer/address/:address" element={<ExplorerAddressOnSite />} />
         {/* Hidden: isolated diagnostic page for the Spectrum swap
         integration (see SwapTest.tsx) — deliberately not reachable from
         any nav or button, so it can be iterated on without needing it to
