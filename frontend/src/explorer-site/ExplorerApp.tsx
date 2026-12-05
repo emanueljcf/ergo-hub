@@ -22,7 +22,9 @@ const NAV = [
 export function ExplorerApp() {
   const site = useExplorerSite()
   const { pathname } = useLocation()
-  useEffect(() => window.scrollTo(0, 0), [pathname])
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
   return (
     <div className="min-h-screen flex flex-col bg-ergo-dark text-ergo-text">
       <header className="sticky top-0 z-40 border-b border-ergo-border bg-ergo-dark/90 backdrop-blur">
