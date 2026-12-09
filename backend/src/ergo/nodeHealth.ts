@@ -43,13 +43,32 @@ export const NO_NEW_BLOCK_MS = 30 * 60_000
 const HEALTH_TTL_MS = 30_000
 const TIMEOUT_MS = 5_000
 
+// Resolves `fallback` after `ms` if `p` hasn't settled by then.
+function withDeadline<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), ms)
+  })
+  return Promise.race([p, deadline]).finally(() => clearTimeout(timer))
+}
+
+// The abort signal alone is not enough: on 2026-12-05 one probe fetch hung
+// for 3.5 days despite AbortSignal.timeout, and because every caller shares
+// the in-flight probe, /api/status and every node-or-Explorer read hung
+// with it. A plain timer race guarantees each request gives up.
 async function getJson<T>(url: string): Promise<T | null> {
-  try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) })
-    return res.ok ? ((await res.json()) as T) : null
-  } catch {
-    return null
-  }
+  const ctrl = new AbortController()
+  const run = (async () => {
+    try {
+      const res = await fetch(url, { signal: ctrl.signal })
+      return res.ok ? ((await res.json()) as T) : null
+    } catch {
+      return null
+    }
+  })()
+  const out = await withDeadline(run, TIMEOUT_MS, null)
+  ctrl.abort()
+  return out
 }
 
 export interface NodeInfo {
@@ -165,8 +184,17 @@ export function onNodeHealthChange(fn: (prev: NodeHealth | null, next: NodeHealt
 // the cached result expired.
 export function getNodeHealth(): Promise<NodeHealth> {
   if (current && Date.now() - current.checkedAt < HEALTH_TTL_MS) return Promise.resolve(current)
-  inFlight ??= probe()
-    .then((next) => {
+  // Belt and braces: even if probe() itself never settles, callers get an
+  // answer and the next call starts a fresh probe.
+  inFlight ??= withDeadline(probe(), TIMEOUT_MS * 2, null)
+    .then((result) => {
+      const next: NodeHealth = result ?? {
+        ...(current ?? { fullHeight: null, headersHeight: null, indexedHeight: null, networkHeight: null, explorerHeight: null, peersCount: null }),
+        state: 'down',
+        reason: 'Health check timed out',
+        checkedAt: Date.now(),
+        lastBlockSeenAt,
+      }
       const prev = current
       current = next
       if (prev?.state !== next.state) onChange?.(prev, next)
